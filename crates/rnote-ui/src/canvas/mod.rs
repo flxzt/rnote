@@ -1,5 +1,6 @@
 // Modules
 mod canvaslayout;
+mod cursor;
 pub(crate) mod imexport;
 mod input;
 
@@ -9,6 +10,7 @@ pub(crate) use input::reject_pointer_input;
 
 // Imports
 use crate::boxed::WidgetFlagsBoxed;
+use crate::canvas::cursor::CursorToolIndicator;
 use crate::{RnAppWindow, config, env};
 use chrono::prelude::*;
 use futures::StreamExt;
@@ -70,6 +72,7 @@ mod imp {
         pub(crate) hscroll_policy: Cell<ScrollablePolicy>,
         pub(crate) vscroll_policy: Cell<ScrollablePolicy>,
         pub(crate) regular_cursor_icon_name: RefCell<String>,
+        #[allow(unused)] // temporary until settings toggle for tool specific cursor hints exists
         pub(crate) regular_cursor: RefCell<gdk::Cursor>,
         pub(crate) drawing_cursor_icon_name: RefCell<String>,
         pub(crate) drawing_cursor: RefCell<gdk::Cursor>,
@@ -228,7 +231,7 @@ mod imp {
             obj.set_can_focus(true);
             obj.set_focusable(true);
 
-            obj.set_cursor(Some(&*self.regular_cursor.borrow()));
+            obj.update_cursor();
 
             obj.add_controller(self.pointer_controller.clone());
             obj.add_controller(self.key_controller.clone());
@@ -403,57 +406,19 @@ mod imp {
                         value.get().expect("The value needs to be of type `bool`");
                     self.show_drawing_cursor.replace(show_drawing_cursor);
 
-                    if self.drawing_cursor_enabled.get() {
-                        if show_drawing_cursor {
-                            obj.set_cursor(Some(&*self.drawing_cursor.borrow()));
-                        } else {
-                            obj.set_cursor(Some(&*self.invisible_cursor.borrow()));
-                        }
-                    } else {
-                        obj.set_cursor(Some(&*self.regular_cursor.borrow()));
-                    }
+                    obj.update_cursor();
                 }
                 "regular-cursor" => {
                     let icon_name = value.get().unwrap();
                     self.regular_cursor_icon_name.replace(icon_name);
 
-                    let cursor = gdk::Cursor::from_texture(
-                        &gdk::Texture::from_resource(
-                            (String::from(config::APP_IDPATH)
-                                + &format!(
-                                    "icons/scalable/actions/{}.svg",
-                                    self.regular_cursor_icon_name.borrow()
-                                ))
-                                .as_str(),
-                        ),
-                        32,
-                        32,
-                        gdk::Cursor::from_name("default", None).as_ref(),
-                    );
-
-                    self.regular_cursor.replace(cursor);
-
-                    obj.set_cursor(Some(&*self.regular_cursor.borrow()));
+                    obj.update_cursor();
                 }
                 "drawing-cursor" => {
                     let icon_name = value.get().unwrap();
                     self.drawing_cursor_icon_name.replace(icon_name);
 
-                    let cursor = gdk::Cursor::from_texture(
-                        &gdk::Texture::from_resource(
-                            (String::from(config::APP_IDPATH)
-                                + &format!(
-                                    "icons/scalable/actions/{}.svg",
-                                    self.drawing_cursor_icon_name.borrow()
-                                ))
-                                .as_str(),
-                        ),
-                        32,
-                        32,
-                        gdk::Cursor::from_name("default", None).as_ref(),
-                    );
-
-                    self.drawing_cursor.replace(cursor);
+                    obj.update_cursor();
                 }
                 _ => unimplemented!(),
             }
@@ -1024,14 +989,21 @@ impl RnCanvas {
         };
         self.imp().drawing_cursor_enabled.set(drawing_cursor);
 
-        if drawing_cursor {
+        self.update_cursor();
+    }
+
+    pub(crate) fn update_cursor(&self) {
+        if self.imp().drawing_cursor_enabled.get() {
             if self.imp().show_drawing_cursor.get() {
                 self.set_cursor(Some(&*self.imp().drawing_cursor.borrow()));
             } else {
                 self.set_cursor(Some(&*self.imp().invisible_cursor.borrow()));
             }
         } else {
-            self.set_cursor(Some(&*self.imp().regular_cursor.borrow()));
+            let tool = CursorToolIndicator::from_engine(&self.engine_ref());
+            let cursor =
+                cursor::build_tool_cursor(&self.imp().regular_cursor_icon_name.borrow(), tool);
+            self.set_cursor(Some(&cursor));
         }
     }
 

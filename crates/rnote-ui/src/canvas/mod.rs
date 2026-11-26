@@ -418,6 +418,21 @@ mod imp {
                     let icon_name = value.get().unwrap();
                     self.drawing_cursor_icon_name.replace(icon_name);
 
+                    let cursor = gdk::Cursor::from_texture(
+                        &gdk::Texture::from_resource(
+                            (String::from(config::APP_IDPATH)
+                                + &format!(
+                                    "icons/scalable/actions/{}.svg",
+                                    self.drawing_cursor_icon_name.borrow()
+                                ))
+                                .as_str(),
+                        ),
+                        32,
+                        32,
+                        gdk::Cursor::from_name("default", None).as_ref(),
+                    );
+
+                    self.drawing_cursor.replace(cursor);
                     obj.update_cursor();
                 }
                 _ => unimplemented!(),

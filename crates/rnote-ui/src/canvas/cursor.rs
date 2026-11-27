@@ -1,12 +1,17 @@
-use adw::{
-    gdk::{self, prelude::TextureExtManual},
-    glib::{self},
-};
-use gtk4::cairo;
-use gtk4::prelude::*;
+use gtk4::{cairo, gdk, glib, prelude::*};
 use rnote_engine::{Engine, pens::PenStyle};
 
 use crate::config;
+
+/// hotspot coordinates for the 64x64 cursor svgs
+const CURSOR_HOTSPOT_X: i32 = 32;
+const CURSOR_HOTSPOT_Y: i32 = 32;
+
+/// offset in pixels for placing the 16x16 tool indicator onto the 64x64 cursor
+const TOOL_INDICATOR_OFFSET_X: f64 = 40.;
+const TOOL_INDICATOR_OFFSET_Y: f64 = 40.;
+
+const TOOL_INDICATOR_OPACITY: f64 = 0.8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CursorToolIndicator {
@@ -44,36 +49,151 @@ impl CursorToolIndicator {
     }
 }
 
-pub(crate) fn build_tool_cursor(
-    base_cursor_icon_name: &str,
-    tool: CursorToolIndicator,
-) -> gdk::Cursor {
+#[derive(Debug)]
+pub(crate) struct CanvasCursor {
+    pub(crate) regular_cursor_icon_name: String,
+    pub(crate) regular_cursor: gdk::Cursor,
+    pub(crate) drawing_cursor_icon_name: String,
+    pub(crate) drawing_cursor: gdk::Cursor,
+    pub(crate) invisible_cursor: gdk::Cursor,
+
+    pub(crate) tool_indicator: Option<CursorToolIndicator>,
+    pub(crate) drawing_cursor_enabled: bool,
+    pub(crate) show_drawing_cursor: bool,
+}
+
+impl Default for CanvasCursor {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
+
+impl CanvasCursor {
+    pub(crate) fn new(tool_indicator: Option<CursorToolIndicator>) -> Self {
+        let regular_cursor_icon_name = String::from("cursor-dot-medium");
+        let regular_cursor = build_cursor(&regular_cursor_icon_name, tool_indicator);
+        let drawing_cursor_icon_name = String::from("cursor-dot-small");
+        let drawing_cursor = build_cursor(&drawing_cursor_icon_name, None);
+        let invisible_cursor = build_cursor("cursor-invisible", None);
+        Self {
+            regular_cursor_icon_name,
+            regular_cursor,
+            drawing_cursor_icon_name,
+            drawing_cursor,
+            invisible_cursor,
+            tool_indicator: None,
+            drawing_cursor_enabled: false,
+            show_drawing_cursor: false,
+        }
+    }
+
+    pub(crate) fn active_cursor(&self) -> &gdk::Cursor {
+        if self.drawing_cursor_enabled {
+            if self.show_drawing_cursor {
+                &self.drawing_cursor
+            } else {
+                &self.invisible_cursor
+            }
+        } else {
+            &self.regular_cursor
+        }
+    }
+
+    /// returns Some only if cursor has changed and needs to update
+    pub(crate) fn set_regular_cursor_icon_name(&mut self, name: String) -> Option<gdk::Cursor> {
+        if self.regular_cursor_icon_name == name {
+            return None;
+        }
+        self.regular_cursor_icon_name = name;
+        self.regular_cursor = build_cursor(&self.regular_cursor_icon_name, self.tool_indicator);
+        (!self.drawing_cursor_enabled).then_some(self.regular_cursor.clone())
+    }
+
+    /// returns Some only if cursor has changed and needs to update
+    pub(crate) fn set_drawing_cursor_icon_name(&mut self, name: String) -> Option<gdk::Cursor> {
+        if self.drawing_cursor_icon_name == name {
+            return None;
+        }
+        self.drawing_cursor_icon_name = name;
+        self.drawing_cursor = build_cursor(&self.drawing_cursor_icon_name, None);
+        (self.drawing_cursor_enabled && self.show_drawing_cursor)
+            .then_some(self.drawing_cursor.clone())
+    }
+
+    /// returns Some only if cursor has changed and needs to update
+    pub(crate) fn set_tool_indicator(
+        &mut self,
+        tool: Option<CursorToolIndicator>,
+    ) -> Option<gdk::Cursor> {
+        if self.tool_indicator == tool {
+            return None;
+        }
+        self.tool_indicator = tool;
+        self.regular_cursor = build_cursor(&self.regular_cursor_icon_name, self.tool_indicator);
+        (!self.drawing_cursor_enabled).then_some(self.regular_cursor.clone())
+    }
+
+    pub(crate) fn set_drawing_enabled(&mut self, enabled: bool) -> Option<gdk::Cursor> {
+        if self.drawing_cursor_enabled == enabled {
+            return None;
+        }
+        self.drawing_cursor_enabled = enabled;
+        Some(self.active_cursor().clone())
+    }
+
+    /// returns Some only if cursor has changed and needs to update
+    pub(crate) fn set_show_drawing_cursor(&mut self, show: bool) -> Option<gdk::Cursor> {
+        if self.show_drawing_cursor == show {
+            return None;
+        }
+        self.show_drawing_cursor = show;
+        self.drawing_cursor_enabled
+            .then_some(self.active_cursor().clone())
+    }
+}
+
+fn build_cursor(base_cursor_icon_name: &str, tool: Option<CursorToolIndicator>) -> gdk::Cursor {
     let base_texture = gdk::Texture::from_resource(&format!(
         "{}icons/scalable/actions/{}.svg",
         config::APP_IDPATH,
         base_cursor_icon_name
     ));
-    let tool_indicator = gdk::Texture::from_resource(&format!(
-        "{}icons/scalable/actions/{}.svg",
-        config::APP_IDPATH,
-        tool.icon_name()
-    ));
+    if let Some(tool) = tool {
+        let tool_indicator = gdk::Texture::from_resource(&format!(
+            "{}icons/scalable/actions/{}.svg",
+            config::APP_IDPATH,
+            tool.icon_name()
+        ));
 
-    gdk::Cursor::from_texture(
-        &combine_cursor_textures(&base_texture, &tool_indicator),
-        32,
-        32,
-        gdk::Cursor::from_name("default", None).as_ref(),
-    )
+        gdk::Cursor::from_texture(
+            &combine_cursor_textures(&base_texture, &tool_indicator),
+            CURSOR_HOTSPOT_X,
+            CURSOR_HOTSPOT_Y,
+            gdk::Cursor::from_name("default", None).as_ref(),
+        )
+    } else {
+        gdk::Cursor::from_texture(
+            &base_texture,
+            CURSOR_HOTSPOT_X,
+            CURSOR_HOTSPOT_Y,
+            gdk::Cursor::from_name("default", None).as_ref(),
+        )
+    }
 }
 
 fn combine_cursor_textures(
     base_cursor: &gdk::Texture,
     tool_indicator: &gdk::Texture,
 ) -> gdk::Texture {
-    overlay_textures(base_cursor, tool_indicator, 40., 40., 0.8)
-        .unwrap()
-        .into()
+    overlay_textures(
+        base_cursor,
+        tool_indicator,
+        TOOL_INDICATOR_OFFSET_X,
+        TOOL_INDICATOR_OFFSET_Y,
+        TOOL_INDICATOR_OPACITY,
+    )
+    .unwrap()
+    .into()
 }
 
 fn overlay_textures(

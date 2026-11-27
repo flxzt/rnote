@@ -11,7 +11,7 @@ pub(crate) use input::reject_pointer_input;
 // Imports
 use crate::boxed::WidgetFlagsBoxed;
 use crate::canvas::cursor::CursorToolIndicator;
-use crate::{RnAppWindow, config, env};
+use crate::{RnAppWindow, env};
 use chrono::prelude::*;
 use futures::StreamExt;
 use gettextrs::gettext;
@@ -71,17 +71,11 @@ mod imp {
         pub(crate) workaround_kinetic_scrolling_pending: Cell<bool>,
         pub(crate) hscroll_policy: Cell<ScrollablePolicy>,
         pub(crate) vscroll_policy: Cell<ScrollablePolicy>,
-        pub(crate) regular_cursor_icon_name: RefCell<String>,
-        #[allow(unused)] // temporary until settings toggle for tool specific cursor hints exists
-        pub(crate) regular_cursor: RefCell<gdk::Cursor>,
-        pub(crate) drawing_cursor_icon_name: RefCell<String>,
-        pub(crate) drawing_cursor: RefCell<gdk::Cursor>,
-        pub(crate) invisible_cursor: RefCell<gdk::Cursor>,
+        pub(crate) cursor: RefCell<cursor::CanvasCursor>,
         pub(crate) pointer_controller: EventControllerLegacy,
         pub(crate) key_controller: EventControllerKey,
         pub(crate) key_controller_im_context: IMMulticontext,
         pub(crate) drop_target: DropTarget,
-        pub(crate) drawing_cursor_enabled: Cell<bool>,
 
         pub(crate) engine: RefCell<Engine>,
         pub(crate) engine_task_handler_handle: RefCell<Option<glib::JoinHandle<()>>>,
@@ -96,7 +90,6 @@ mod imp {
         pub(crate) unsaved_changes: Cell<bool>,
         pub(crate) empty: Cell<bool>,
         pub(crate) touch_drawing: Cell<bool>,
-        pub(crate) show_drawing_cursor: Cell<bool>,
         pub(crate) text_input_enabled: Cell<bool>,
 
         pub(crate) last_export_dir: RefCell<Option<gio::File>>,
@@ -125,40 +118,6 @@ mod imp {
             // the order here is important: first files, then text
             drop_target.set_types(&[gio::File::static_type(), glib::types::Type::STRING]);
 
-            let regular_cursor_icon_name = String::from("cursor-dot-medium");
-            let regular_cursor = gdk::Cursor::from_texture(
-                &gdk::Texture::from_resource(
-                    (String::from(config::APP_IDPATH)
-                        + "icons/scalable/actions/cursor-dot-medium.svg")
-                        .as_str(),
-                ),
-                32,
-                32,
-                gdk::Cursor::from_name("default", None).as_ref(),
-            );
-            let drawing_cursor_icon_name = String::from("cursor-dot-small");
-            let drawing_cursor = gdk::Cursor::from_texture(
-                &gdk::Texture::from_resource(
-                    (String::from(config::APP_IDPATH)
-                        + "icons/scalable/actions/cursor-dot-small.svg")
-                        .as_str(),
-                ),
-                32,
-                32,
-                gdk::Cursor::from_name("default", None).as_ref(),
-            );
-
-            let invisible_cursor = gdk::Cursor::from_texture(
-                &gdk::Texture::from_resource(
-                    (String::from(config::APP_IDPATH)
-                        + "icons/scalable/actions/cursor-invisible.svg")
-                        .as_str(),
-                ),
-                32,
-                32,
-                gdk::Cursor::from_name("default", None).as_ref(),
-            );
-
             let engine = Engine::default();
 
             Self {
@@ -171,16 +130,13 @@ mod imp {
                 workaround_kinetic_scrolling_pending: Cell::new(false),
                 hscroll_policy: Cell::new(ScrollablePolicy::Minimum),
                 vscroll_policy: Cell::new(ScrollablePolicy::Minimum),
-                regular_cursor: RefCell::new(regular_cursor),
-                regular_cursor_icon_name: RefCell::new(regular_cursor_icon_name),
-                drawing_cursor: RefCell::new(drawing_cursor),
-                drawing_cursor_icon_name: RefCell::new(drawing_cursor_icon_name),
-                invisible_cursor: RefCell::new(invisible_cursor),
+                cursor: RefCell::new(cursor::CanvasCursor::new(Some(
+                    CursorToolIndicator::from_engine(&engine),
+                ))),
                 pointer_controller,
                 key_controller,
                 key_controller_im_context,
                 drop_target,
-                drawing_cursor_enabled: Cell::new(false),
 
                 engine: RefCell::new(engine),
                 engine_task_handler_handle: RefCell::new(None),
@@ -196,7 +152,6 @@ mod imp {
                 unsaved_changes: Cell::new(false),
                 empty: Cell::new(true),
                 touch_drawing: Cell::new(false),
-                show_drawing_cursor: Cell::new(false),
                 text_input_enabled: Cell::new(false),
 
                 last_export_dir: RefCell::new(None),
@@ -231,7 +186,7 @@ mod imp {
             obj.set_can_focus(true);
             obj.set_focusable(true);
 
-            obj.update_cursor();
+            obj.set_cursor(Some(self.cursor.borrow().active_cursor()));
 
             obj.add_controller(self.pointer_controller.clone());
             obj.add_controller(self.key_controller.clone());
@@ -346,9 +301,9 @@ mod imp {
                 "hscroll-policy" => self.hscroll_policy.get().to_value(),
                 "vscroll-policy" => self.vscroll_policy.get().to_value(),
                 "touch-drawing" => self.touch_drawing.get().to_value(),
-                "show-drawing-cursor" => self.show_drawing_cursor.get().to_value(),
-                "regular-cursor" => self.regular_cursor_icon_name.borrow().to_value(),
-                "drawing-cursor" => self.drawing_cursor_icon_name.borrow().to_value(),
+                "show-drawing-cursor" => self.cursor.borrow().show_drawing_cursor.to_value(),
+                "regular-cursor" => self.cursor.borrow().regular_cursor_icon_name.to_value(),
+                "drawing-cursor" => self.cursor.borrow().drawing_cursor_icon_name.to_value(),
                 _ => unimplemented!(),
             }
         }
@@ -404,36 +359,33 @@ mod imp {
                 "show-drawing-cursor" => {
                     let show_drawing_cursor: bool =
                         value.get().expect("The value needs to be of type `bool`");
-                    self.show_drawing_cursor.replace(show_drawing_cursor);
-
-                    obj.update_cursor();
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_show_drawing_cursor(show_drawing_cursor)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
                 }
                 "regular-cursor" => {
                     let icon_name = value.get().unwrap();
-                    self.regular_cursor_icon_name.replace(icon_name);
-
-                    obj.update_cursor();
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_regular_cursor_icon_name(icon_name)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
                 }
                 "drawing-cursor" => {
                     let icon_name = value.get().unwrap();
-                    self.drawing_cursor_icon_name.replace(icon_name);
-
-                    let cursor = gdk::Cursor::from_texture(
-                        &gdk::Texture::from_resource(
-                            (String::from(config::APP_IDPATH)
-                                + &format!(
-                                    "icons/scalable/actions/{}.svg",
-                                    self.drawing_cursor_icon_name.borrow()
-                                ))
-                                .as_str(),
-                        ),
-                        32,
-                        32,
-                        gdk::Cursor::from_name("default", None).as_ref(),
-                    );
-
-                    self.drawing_cursor.replace(cursor);
-                    obj.update_cursor();
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_drawing_cursor_icon_name(icon_name)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
                 }
                 _ => unimplemented!(),
             }
@@ -833,7 +785,7 @@ impl RnCanvas {
 
     #[allow(unused)]
     pub(crate) fn set_show_drawing_cursor(&self, show_drawing_cursor: bool) {
-        if self.imp().show_drawing_cursor.get() != show_drawing_cursor {
+        if self.imp().cursor.borrow().show_drawing_cursor != show_drawing_cursor {
             self.set_property("show-drawing-cursor", show_drawing_cursor.to_value());
         }
     }
@@ -999,25 +951,24 @@ impl RnCanvas {
 
     /// Switches between the regular and the drawing cursor
     pub(crate) fn enable_drawing_cursor(&self, drawing_cursor: bool) {
-        if drawing_cursor == self.imp().drawing_cursor_enabled.get() {
-            return;
-        };
-        self.imp().drawing_cursor_enabled.set(drawing_cursor);
-
-        self.update_cursor();
+        if let Some(cursor) = self
+            .imp()
+            .cursor
+            .borrow_mut()
+            .set_drawing_enabled(drawing_cursor)
+        {
+            self.set_cursor(Some(&cursor));
+        }
     }
 
     pub(crate) fn update_cursor(&self) {
-        if self.imp().drawing_cursor_enabled.get() {
-            if self.imp().show_drawing_cursor.get() {
-                self.set_cursor(Some(&*self.imp().drawing_cursor.borrow()));
-            } else {
-                self.set_cursor(Some(&*self.imp().invisible_cursor.borrow()));
-            }
-        } else {
-            let tool = CursorToolIndicator::from_engine(&self.engine_ref());
-            let cursor =
-                cursor::build_tool_cursor(&self.imp().regular_cursor_icon_name.borrow(), tool);
+        let tool = CursorToolIndicator::from_engine(&self.engine_ref());
+        if let Some(cursor) = self
+            .imp()
+            .cursor
+            .borrow_mut()
+            .set_tool_indicator(Some(tool))
+        {
             self.set_cursor(Some(&cursor));
         }
     }

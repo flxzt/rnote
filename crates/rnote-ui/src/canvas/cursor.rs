@@ -216,9 +216,29 @@ fn overlay_textures(
     cr.paint()?;
 
     cr.save()?;
-    cr.translate(offset_x, offset_y);
-    cr.set_source_surface(&overlay_surface, 0.0, 0.0)?;
+    cr.push_group();
+
+    // light outline
+    cr.set_source_rgb(0.945, 0.945, 0.945);
+    for (dx, dy) in [
+        (-1., -1.),
+        (0., -1.),
+        (1., -1.),
+        (-1., 0.),
+        (1., 0.),
+        (-1., 1.),
+        (0., 1.),
+        (1., 1.),
+    ] {
+        cr.mask_surface(&overlay_surface, offset_x + dx, offset_y + dy)?;
+    }
+
+    // dark core
+    cr.set_source_rgb(0.247, 0.247, 0.247);
+    cr.mask_surface(&overlay_surface, offset_x, offset_y)?;
+    cr.pop_group_to_source()?;
     cr.paint_with_alpha(opacity)?;
+
     cr.restore()?;
 
     drop(cr);

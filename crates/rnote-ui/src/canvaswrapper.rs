@@ -2,9 +2,9 @@
 use crate::{RnAppWindow, RnCanvas, RnContextMenu, canvas::reject_pointer_input};
 use gtk4::{
     CompositeTemplate, CornerType, EventControllerMotion, EventControllerScroll,
-    EventControllerScrollFlags, EventSequenceState, GestureClick, GestureDrag, GestureLongPress,
-    GestureRotate, GestureZoom, PropagationPhase, ScrolledWindow, Widget, gdk, glib, glib::clone,
-    graphene, prelude::*, subclass::prelude::*,
+    EventControllerScrollFlags, EventSequenceState, Gesture, GestureClick, GestureDrag,
+    GestureLongPress, GestureRotate, GestureZoom, PropagationPhase, ScrolledWindow, Widget, gdk,
+    glib, glib::clone, graphene, prelude::*, subclass::prelude::*,
 };
 use once_cell::sync::Lazy;
 use p2d::math::Vector2;
@@ -23,6 +23,127 @@ struct Connections {
     appwindow_righthanded_bind: Option<glib::Binding>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ViewGestureMode {
+    #[default]
+    Undecided,
+    Zoom,
+    ZoomRotation,
+}
+
+/// The scale change required before committing to zooming.
+const GESTURE_ZOOM_ACTIVATION: f64 = 0.06;
+/// The rotation required before committing to zooming and rotating.
+const GESTURE_ROTATION_ACTIVATION: f64 = 6_f64.to_radians();
+
+#[derive(Clone, Copy, Debug)]
+struct ViewGestureState {
+    scale: f64,
+    rotation: f64,
+    start_zoom: f64,
+    start_rotation: f64,
+    anchor: Vector2,
+    mode: ViewGestureMode,
+}
+
+impl ViewGestureState {
+    fn pick_mode(&mut self) {
+        if self.mode != ViewGestureMode::Undecided {
+            return;
+        }
+
+        let zoom_score = (self.scale - 1.0).abs() / GESTURE_ZOOM_ACTIVATION;
+
+        // Use the shortest angular distance for the decision.
+        let rotation = self.rotation.min(std::f64::consts::TAU - self.rotation);
+        let rotation_score = rotation / GESTURE_ROTATION_ACTIVATION;
+
+        if rotation_score >= 1.0 && rotation_score > zoom_score {
+            self.mode = ViewGestureMode::ZoomRotation;
+        } else if zoom_score >= 1.0 {
+            self.mode = ViewGestureMode::Zoom;
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct ViewGestureTracker {
+    state: Cell<Option<ViewGestureState>>,
+}
+
+impl ViewGestureTracker {
+    fn gesture_center(gesture: &impl IsA<Gesture>, camera: &Camera) -> Vector2 {
+        gesture
+            .bounding_box_center()
+            .map(|(x, y)| Vector2::new(x, y))
+            .unwrap_or_else(|| camera.size() * 0.5)
+    }
+
+    fn begin(&self, canvas: &RnCanvas, gesture: &impl IsA<Gesture>) {
+        if self.state.get().is_some() {
+            return;
+        }
+
+        let center = Self::gesture_center(gesture, &canvas.engine_ref().camera);
+
+        self.state.set(Some(ViewGestureState {
+            scale: 1.0,
+            rotation: 0.0,
+            start_zoom: canvas.engine_ref().camera.total_zoom(),
+            start_rotation: canvas.engine_ref().camera.rotation(),
+            anchor: canvas
+                .engine_ref()
+                .camera
+                .transform()
+                .inverse()
+                .transform_point2(center),
+            mode: ViewGestureMode::Undecided,
+        }));
+    }
+
+    fn end(&self) {
+        self.state.set(None);
+    }
+
+    fn update(
+        &self,
+        canvas: &RnCanvas,
+        gesture: &impl IsA<Gesture>,
+        mutate: impl FnOnce(&mut ViewGestureState),
+    ) {
+        let Some(mut state) = self.state.get() else {
+            return;
+        };
+
+        mutate(&mut state);
+        state.pick_mode();
+        self.state.set(Some(state));
+
+        let center = Self::gesture_center(gesture, &canvas.engine_ref().camera);
+
+        // Always apply zoom.
+        let new_zoom = (state.start_zoom * state.scale).clamp(Camera::ZOOM_MIN, Camera::ZOOM_MAX);
+        let mut widget_flags = canvas.engine_mut().zoom_w_timeout(new_zoom);
+
+        // Only apply rotation if it wins the decision.
+        if state.mode == ViewGestureMode::ZoomRotation {
+            let new_rotation = state.start_rotation + state.rotation;
+            widget_flags |= canvas.engine_mut().camera_set_rotation(new_rotation);
+        }
+
+        // Keep the initial center point under the current center.
+        let new_offset = canvas
+            .engine_ref()
+            .camera
+            .document_to_view_transform()
+            .transform_point2(state.anchor)
+            - center;
+        widget_flags |= canvas.engine_mut().camera_set_offset_expand(new_offset);
+
+        canvas.emit_handle_widget_flags(widget_flags);
+    }
+}
+
 mod imp {
     use super::*;
 
@@ -36,6 +157,7 @@ mod imp {
         pub(crate) inertial_scrolling: Cell<bool>,
         pub(crate) pointer_pos: Cell<Option<Vector2>>,
         pub(crate) last_contextmenu_pos: Cell<Option<Vector2>>,
+        gesture_tracker: ViewGestureTracker,
 
         pub(crate) pointer_motion_controller: EventControllerMotion,
         pub(crate) canvas_drag_gesture: GestureDrag,
@@ -141,6 +263,7 @@ mod imp {
                 inertial_scrolling: Cell::new(true),
                 pointer_pos: Cell::new(None),
                 last_contextmenu_pos: Cell::new(None),
+                gesture_tracker: ViewGestureTracker::default(),
 
                 pointer_motion_controller,
                 canvas_drag_gesture,
@@ -584,14 +707,7 @@ mod imp {
 
             // Canvas gesture zooming with dragging
             {
-                let zoom_begin = Rc::new(Cell::new(1_f64));
-                let bbcenter_previous: Rc<Cell<Option<Vector2>>> = Rc::new(Cell::new(None));
-
                 self.canvas_zoom_gesture.connect_begin(clone!(
-                    #[strong]
-                    zoom_begin,
-                    #[strong]
-                    bbcenter_previous,
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |gesture, _| {
@@ -600,57 +716,22 @@ mod imp {
                         // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/187
                         canvaswrapper.imp().workaround_disable_kinetic_scrolling();
 
-                        let current_zoom = canvaswrapper.canvas().engine_ref().camera.total_zoom();
-                        zoom_begin.set(current_zoom);
-
-                        bbcenter_previous.set(
-                            gesture
-                                .bounding_box_center()
-                                .map(|(x, y)| Vector2::new(x, y)),
-                        );
+                        let canvas = canvaswrapper.canvas();
+                        canvaswrapper.imp().gesture_tracker.begin(&canvas, gesture);
                     }
                 ));
 
                 self.canvas_zoom_gesture.connect_scale_changed(clone!(
-                    #[strong]
-                    zoom_begin,
-                    #[strong]
-                    bbcenter_previous,
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |gesture, scale| {
                         let canvas = canvaswrapper.canvas();
-                        let old_zoom = canvas.engine_ref().camera.total_zoom();
-                        let new_zoom =
-                            (zoom_begin.get() * scale).clamp(Camera::ZOOM_MIN, Camera::ZOOM_MAX);
-
-                        let mut widget_flags = canvas.engine_mut().zoom_w_timeout(new_zoom);
-
-                        let bbcenter_current = gesture
-                            .bounding_box_center()
-                            .map(|(x, y)| Vector2::new(x, y));
-
-                        let screen_offset = bbcenter_current
-                            .unwrap_or_else(|| canvas.engine_ref().camera.size() * 0.5);
-
-                        let camera_offset = canvas.engine_ref().camera.offset();
-                        let mut new_camera_offset = (((camera_offset + screen_offset) / old_zoom)
-                            * new_zoom)
-                            - screen_offset;
-
-                        if let Some(bbcenter_current) = bbcenter_current {
-                            let bbcenter_previous = bbcenter_previous
-                                .replace(Some(bbcenter_current))
-                                .unwrap_or(bbcenter_current);
-
-                            new_camera_offset -= bbcenter_current - bbcenter_previous;
-                        }
-
-                        widget_flags |= canvas
-                            .engine_mut()
-                            .camera_set_offset_expand(new_camera_offset);
-
-                        canvas.emit_handle_widget_flags(widget_flags);
+                        canvaswrapper
+                            .imp()
+                            .gesture_tracker
+                            .update(&canvas, gesture, |state| {
+                                state.scale = scale;
+                            });
                     }
                 ));
 
@@ -660,6 +741,8 @@ mod imp {
                     move |_gesture, _event_sequence| {
                         // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/187
                         canvaswrapper.imp().workaround_restore_kinetic_scrolling();
+
+                        canvaswrapper.imp().gesture_tracker.end();
 
                         let widget_flags = canvaswrapper
                             .canvas()
@@ -678,6 +761,8 @@ mod imp {
                         // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/187
                         canvaswrapper.imp().workaround_restore_kinetic_scrolling();
 
+                        canvaswrapper.imp().gesture_tracker.end();
+
                         let widget_flags = canvaswrapper
                             .canvas()
                             .engine_mut()
@@ -691,71 +776,28 @@ mod imp {
 
             // Canvas gesture rotating
             {
-                let rotation_begin = Rc::new(Cell::new(0_f64));
-                let bbcenter_begin: Rc<Cell<Option<Vector2>>> = Rc::new(Cell::new(None));
-
                 self.canvas_rotate_gesture.connect_begin(clone!(
-                    #[strong]
-                    rotation_begin,
-                    #[strong]
-                    bbcenter_begin,
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |gesture, _| {
                         gesture.set_state(EventSequenceState::Claimed);
 
-                        let current_rotation =
-                            canvaswrapper.canvas().engine_ref().camera.rotation();
-                        rotation_begin.set(current_rotation);
-
-                        bbcenter_begin.set(
-                            gesture
-                                .bounding_box_center()
-                                .map(|(x, y)| Vector2::new(x, y)),
-                        );
+                        let canvas = canvaswrapper.canvas();
+                        canvaswrapper.imp().gesture_tracker.begin(&canvas, gesture);
                     }
                 ));
 
                 self.canvas_rotate_gesture.connect_angle_changed(clone!(
-                    #[strong]
-                    rotation_begin,
-                    #[strong]
-                    bbcenter_begin,
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |gesture, _angle, angle_delta| {
                         let canvas = canvaswrapper.canvas();
-                        let camera_size = canvas.engine_ref().camera.size();
-
-                        let new_rotation = rotation_begin.get() + angle_delta;
-
-                        // pivot point in surface coordinates (pointer with fallback to center)
-                        let screen_pivot = gesture
-                            .bounding_box_center()
-                            .map(|(x, y)| Vector2::new(x, y))
-                            .or_else(|| bbcenter_begin.get())
-                            .unwrap_or_else(|| camera_size * 0.5);
-
-                        // calculate pivot point in document coordinates
-                        let transform_inv = canvas.engine_ref().camera.transform().inverse();
-                        let document_pivot = transform_inv.transform_point2(screen_pivot);
-
-                        // apply rotation
-                        let mut widget_flags =
-                            canvas.engine_mut().camera_set_rotation(new_rotation);
-
-                        // transform pivot point back into view coordinates with new rotation (without offset)
-                        // and calculate the offset needed for fixating the pivot point
-                        let transform = canvas.engine_ref().camera.document_to_view_transform();
-                        let new_camera_offset =
-                            transform.transform_point2(document_pivot) - screen_pivot;
-
-                        // apply offset
-                        widget_flags |= canvas
-                            .engine_mut()
-                            .camera_set_offset_expand(new_camera_offset);
-
-                        canvas.emit_handle_widget_flags(widget_flags);
+                        canvaswrapper
+                            .imp()
+                            .gesture_tracker
+                            .update(&canvas, gesture, |state| {
+                                state.rotation = angle_delta;
+                            });
                     }
                 ));
 
@@ -763,6 +805,8 @@ mod imp {
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |_gesture, _event_sequence| {
+                        canvaswrapper.imp().gesture_tracker.end();
+
                         let widget_flags = canvaswrapper
                             .canvas()
                             .engine_mut()
@@ -778,6 +822,9 @@ mod imp {
                     obj,
                     move |gesture, _event_sequence| {
                         gesture.set_state(EventSequenceState::Denied);
+
+                        canvaswrapper.imp().gesture_tracker.end();
+
                         let widget_flags = canvaswrapper
                             .canvas()
                             .engine_mut()

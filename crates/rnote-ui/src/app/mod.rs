@@ -28,8 +28,17 @@ mod imp {
     impl Default for RnApp {
         fn default() -> Self {
             let app_settings = gio::SettingsSchemaSource::default().and_then(|schema_source| {
+                // Devel builds use an app id with a ".Devel" suffix. When their
+                // schema is not installed, fall back to the release schema so
+                // settings still load and persist.
+                let schema = schema_source.lookup(config::APP_ID, true).or_else(|| {
+                    config::APP_ID
+                        .strip_suffix(".Devel")
+                        .and_then(|release_app_id| schema_source.lookup(release_app_id, true))
+                })?;
+
                 Some(gio::Settings::new_full(
-                    &schema_source.lookup(config::APP_ID, true)?,
+                    &schema,
                     None::<&gio::SettingsBackend>,
                     None,
                 ))

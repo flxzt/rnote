@@ -37,8 +37,6 @@ impl RnAppWindow {
     /// We can then either toggle the state through activating the action, or set the state explicitly through
     /// `action.change_state(<request>)`
     pub(crate) fn setup_actions(&self) {
-        let action_fullscreen = gio::PropertyAction::new("fullscreen", self, "fullscreened");
-        self.add_action(&action_fullscreen);
         let action_open_settings = gio::SimpleAction::new("open-settings", None);
         self.add_action(&action_open_settings);
         let action_about = gio::SimpleAction::new("about", None);
@@ -55,6 +53,8 @@ impl RnAppWindow {
         self.add_action(&action_toggle_overview);
         let action_devel_menu = gio::SimpleAction::new("devel-menu", None);
         self.add_action(&action_devel_menu);
+        let action_interactive_debug = gio::SimpleAction::new("interactive-debug", None);
+        self.add_action(&action_interactive_debug);
         let action_new_tab = gio::SimpleAction::new("new-tab", None);
         self.add_action(&action_new_tab);
         let action_debug_export_engine_state =
@@ -171,6 +171,8 @@ impl RnAppWindow {
         self.add_action(&action_drawing_pad_pressed_button_3);
 
         // Property Actions
+        let action_fullscreen = gio::PropertyAction::new("fullscreen", self, "fullscreened");
+        self.add_action(&action_fullscreen);
         let action_righthanded = gio::PropertyAction::new("righthanded", self, "righthanded");
         self.add_action(&action_righthanded);
         let action_touch_drawing = gio::PropertyAction::new("touch-drawing", self, "touch-drawing");
@@ -289,6 +291,11 @@ impl RnAppWindow {
         // Developer settings
         // Its enabled state toggles the visibility of the developer settings menu entry.
         action_devel_menu.set_enabled(false);
+
+        // Open GTK inspector
+        action_interactive_debug.connect_activate(move |_, _| {
+            Window::set_interactive_debugging(true);
+        });
 
         // Create page
         action_new_tab.connect_activate(clone!(

@@ -44,8 +44,12 @@
             <attribute name="hidden-when">action-disabled</attribute>
             <section>
               <item>
-                <attribute name="label" translatable="yes">Visual _Debugging</attribute>
+                <attribute name="label" translatable="yes">_Visual Debugging</attribute>
                 <attribute name="action">win.visual-debug</attribute>
+              </item>
+              <item>
+                <attribute name="label" translatable="yes">_Interactive Debugging (GTK Inspector)</attribute>
+                <attribute name="action">win.interactive-debug</attribute>
               </item>
               <item>
                 <attribute name="label" translatable="yes">Export Engine _State</attribute>

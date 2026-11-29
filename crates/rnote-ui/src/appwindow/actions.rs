@@ -77,6 +77,12 @@ impl RnAppWindow {
         self.add_action(&action_zoomin);
         let action_zoomout = gio::SimpleAction::new("zoom-out", None);
         self.add_action(&action_zoomout);
+        let action_rotation_reset = gio::SimpleAction::new("rotation-reset", None);
+        self.add_action(&action_rotation_reset);
+        let action_rotate_ccw = gio::SimpleAction::new("rotate-ccw", None);
+        self.add_action(&action_rotate_ccw);
+        let action_rotate_cw = gio::SimpleAction::new("rotate-cw", None);
+        self.add_action(&action_rotate_cw);
         let action_add_page_to_doc = gio::SimpleAction::new("add-page-to-doc", None);
         self.add_action(&action_add_page_to_doc);
         let action_remove_page_from_doc = gio::SimpleAction::new("remove-page-from-doc", None);
@@ -182,9 +188,12 @@ impl RnAppWindow {
         let action_snap_positions =
             gio::PropertyAction::new("snap-positions", self, "snap-positions");
         self.add_action(&action_snap_positions);
-        let action_block_pinch_zoom =
-            gio::PropertyAction::new("block-pinch-zoom", self, "block-pinch-zoom");
-        self.add_action(&action_block_pinch_zoom);
+        let action_disable_zoom_gesture =
+            gio::PropertyAction::new("disable-zoom-gesture", self, "disable-zoom-gesture");
+        self.add_action(&action_disable_zoom_gesture);
+        let action_disable_rotation_gesture =
+            gio::PropertyAction::new("disable-rotation-gesture", self, "disable-rotation-gesture");
+        self.add_action(&action_disable_rotation_gesture);
         let action_respect_borders =
             gio::PropertyAction::new("respect-borders", self, "respect-borders");
         self.add_action(&action_respect_borders);
@@ -770,6 +779,64 @@ impl RnAppWindow {
             }
         ));
 
+        // Rotation reset
+        action_rotation_reset.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                let Some(canvas) = appwindow.active_tab_canvas() else {
+                    return;
+                };
+                let viewport_center = canvas.engine_ref().camera.viewport_center();
+                let mut widget_flags = canvas.engine_mut().camera_set_rotation(0.0);
+                widget_flags |= canvas
+                    .engine_mut()
+                    .camera
+                    .set_viewport_center(viewport_center);
+                appwindow.handle_widget_flags(widget_flags, &canvas)
+            }
+        ));
+
+        // Rotate counterclockwise
+        action_rotate_ccw.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                let Some(canvas) = appwindow.active_tab_canvas() else {
+                    return;
+                };
+                let viewport_center = canvas.engine_ref().camera.viewport_center();
+                let new_rotation =
+                    canvas.engine_ref().camera.rotation() - RnCanvas::ROTATION_SCROLL_STEP;
+                let mut widget_flags = canvas.engine_mut().camera_set_rotation(new_rotation);
+                widget_flags |= canvas
+                    .engine_mut()
+                    .camera
+                    .set_viewport_center(viewport_center);
+                appwindow.handle_widget_flags(widget_flags, &canvas)
+            }
+        ));
+
+        // Rotate clockwise
+        action_rotate_cw.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                let Some(canvas) = appwindow.active_tab_canvas() else {
+                    return;
+                };
+                let viewport_center = canvas.engine_ref().camera.viewport_center();
+                let new_rotation =
+                    canvas.engine_ref().camera.rotation() + RnCanvas::ROTATION_SCROLL_STEP;
+                let mut widget_flags = canvas.engine_mut().camera_set_rotation(new_rotation);
+                widget_flags |= canvas
+                    .engine_mut()
+                    .camera
+                    .set_viewport_center(viewport_center);
+                appwindow.handle_widget_flags(widget_flags, &canvas)
+            }
+        ));
+
         // Add page to doc in fixed size mode
         action_add_page_to_doc.connect_activate(clone!(
             #[weak(rename_to=appwindow)]
@@ -1202,6 +1269,9 @@ impl RnAppWindow {
         );
         app.set_accels_for_action("win.zoom-reset", &["<Ctrl>0", "<Ctrl>KP_0"]);
         app.set_accels_for_action("win.zoom-out", &["<Ctrl>minus", "<Ctrl>KP_Subtract"]);
+        app.set_accels_for_action("win.rotate-ccw", &["<Alt>Left"]);
+        app.set_accels_for_action("win.rotate-cw", &["<Alt>Right"]);
+        app.set_accels_for_action("win.rotation-reset", &["<Alt>0", "<Alt>KP_0"]);
         app.set_accels_for_action("win.import-file", &["<Ctrl><Shift>i"]);
         app.set_accels_for_action("win.undo", &["<Ctrl>z"]);
         app.set_accels_for_action("win.redo", &["<Ctrl><Shift>z"]);

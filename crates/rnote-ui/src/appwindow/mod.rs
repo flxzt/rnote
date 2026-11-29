@@ -150,13 +150,26 @@ impl RnAppWindow {
     }
 
     #[allow(unused)]
-    pub(crate) fn block_pinch_zoom(&self) -> bool {
-        self.property::<bool>("block-pinch-zoom")
+    pub(crate) fn disable_zoom_gesture(&self) -> bool {
+        self.property::<bool>("disable-zoom-gesture")
     }
 
     #[allow(unused)]
-    pub(crate) fn set_block_pinch_zoom(&self, block_pinch_zoom: bool) {
-        self.set_property("block-pinch-zoom", block_pinch_zoom.to_value());
+    pub(crate) fn set_disable_zoom_gesture(&self, disable_zoom_gesture: bool) {
+        self.set_property("disable-zoom-gesture", disable_zoom_gesture.to_value());
+    }
+
+    #[allow(unused)]
+    pub(crate) fn disable_rotation_gesture(&self) -> bool {
+        self.property::<bool>("disable-rotation-gesture")
+    }
+
+    #[allow(unused)]
+    pub(crate) fn set_disable_rotation_gesture(&self, disable_rotation_gesture: bool) {
+        self.set_property(
+            "disable-rotation-gesture",
+            disable_rotation_gesture.to_value(),
+        );
     }
 
     #[allow(unused)]
@@ -353,23 +366,21 @@ impl RnAppWindow {
         if widget_flags.view_modified {
             canvas.queue_allocate();
         }
-        if widget_flags.zoomed_temporarily {
+        if widget_flags.refresh_canvasmenu {
             let total_zoom = canvas.engine_ref().camera.total_zoom();
+            let rotation = canvas.engine_ref().camera.rotation();
 
             self.main_header()
                 .canvasmenu()
                 .refresh_zoom_reset_label(total_zoom);
-            canvas.queue_resize();
+
+            self.main_header()
+                .canvasmenu()
+                .refresh_rotation_reset_label(rotation);
         }
-        if widget_flags.zoomed {
-            let total_zoom = canvas.engine_ref().camera.total_zoom();
+        if widget_flags.update_old_viewport {
             let viewport = canvas.engine_ref().camera.viewport();
-
             canvas.canvas_layout_manager().update_old_viewport(viewport);
-            self.main_header()
-                .canvasmenu()
-                .refresh_zoom_reset_label(total_zoom);
-            canvas.queue_resize();
         }
         if widget_flags.deselect_color_setters {
             self.overlays().colorpicker().deselect_setters();
@@ -815,6 +826,7 @@ impl RnAppWindow {
             let pen_sounds = canvas.engine_ref().pen_sounds();
             let snap_positions = self.engine_config().read().snap_positions;
             let total_zoom = canvas.engine_ref().camera.total_zoom();
+            let rotation = canvas.engine_ref().camera.rotation();
             let can_undo = canvas.engine_ref().can_undo();
             let can_redo = canvas.engine_ref().can_redo();
             let visual_debug = self.engine_config().read().visual_debug;
@@ -830,6 +842,9 @@ impl RnAppWindow {
             self.main_header()
                 .canvasmenu()
                 .refresh_zoom_reset_label(total_zoom);
+            self.main_header()
+                .canvasmenu()
+                .refresh_rotation_reset_label(rotation);
             self.set_pen_style(pen_style);
             self.set_pen_sounds(pen_sounds);
             self.set_snap_positions(snap_positions);

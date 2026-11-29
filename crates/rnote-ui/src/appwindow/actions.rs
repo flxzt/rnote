@@ -1266,6 +1266,9 @@ impl RnAppWindow {
         );
         app.set_accels_for_action("win.zoom-reset", &["<Ctrl>0", "<Ctrl>KP_0"]);
         app.set_accels_for_action("win.zoom-out", &["<Ctrl>minus", "<Ctrl>KP_Subtract"]);
+        app.set_accels_for_action("win.rotate-ccw", &["<Alt>Left"]);
+        app.set_accels_for_action("win.rotate-cw", &["<Alt>Right"]);
+        app.set_accels_for_action("win.rotation-reset", &["<Alt>0", "<Alt>KP_0"]);
         app.set_accels_for_action("win.import-file", &["<Ctrl><Shift>i"]);
         app.set_accels_for_action("win.undo", &["<Ctrl>z"]);
         app.set_accels_for_action("win.redo", &["<Ctrl><Shift>z"]);

@@ -150,13 +150,26 @@ impl RnAppWindow {
     }
 
     #[allow(unused)]
-    pub(crate) fn block_pinch_zoom(&self) -> bool {
-        self.property::<bool>("block-pinch-zoom")
+    pub(crate) fn disable_zoom_gesture(&self) -> bool {
+        self.property::<bool>("disable-zoom-gesture")
     }
 
     #[allow(unused)]
-    pub(crate) fn set_block_pinch_zoom(&self, block_pinch_zoom: bool) {
-        self.set_property("block-pinch-zoom", block_pinch_zoom.to_value());
+    pub(crate) fn set_disable_zoom_gesture(&self, disable_zoom_gesture: bool) {
+        self.set_property("disable-zoom-gesture", disable_zoom_gesture.to_value());
+    }
+
+    #[allow(unused)]
+    pub(crate) fn disable_rotation_gesture(&self) -> bool {
+        self.property::<bool>("disable-rotation-gesture")
+    }
+
+    #[allow(unused)]
+    pub(crate) fn set_disable_rotation_gesture(&self, disable_rotation_gesture: bool) {
+        self.set_property(
+            "disable-rotation-gesture",
+            disable_rotation_gesture.to_value(),
+        );
     }
 
     #[allow(unused)]

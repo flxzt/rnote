@@ -188,9 +188,12 @@ impl RnAppWindow {
         let action_snap_positions =
             gio::PropertyAction::new("snap-positions", self, "snap-positions");
         self.add_action(&action_snap_positions);
-        let action_block_pinch_zoom =
-            gio::PropertyAction::new("block-pinch-zoom", self, "block-pinch-zoom");
-        self.add_action(&action_block_pinch_zoom);
+        let action_disable_zoom_gesture =
+            gio::PropertyAction::new("disable-zoom-gesture", self, "disable-zoom-gesture");
+        self.add_action(&action_disable_zoom_gesture);
+        let action_disable_rotation_gesture =
+            gio::PropertyAction::new("disable-rotation-gesture", self, "disable-rotation-gesture");
+        self.add_action(&action_disable_rotation_gesture);
         let action_respect_borders =
             gio::PropertyAction::new("respect-borders", self, "respect-borders");
         self.add_action(&action_respect_borders);

@@ -41,9 +41,14 @@
             <attribute name="action">win.touch-drawing</attribute>
           </item>
           <item>
-            <attribute name="label" translatable="yes">Block Pinch to _Zoom</attribute>
+            <attribute name="label" translatable="yes">Disable _Zoom Gesture</attribute>
             <attribute name="toggle" />
-            <attribute name="action">win.block-pinch-zoom</attribute>
+            <attribute name="action">win.disable-zoom-gesture</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Disable _Rotation Gesture</attribute>
+            <attribute name="toggle" />
+            <attribute name="action">win.disable-rotation-gesture</attribute>
           </item>
         </section>
         <section>

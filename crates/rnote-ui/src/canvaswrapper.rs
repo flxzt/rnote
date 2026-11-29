@@ -17,7 +17,8 @@ use std::time::Instant;
 
 #[derive(Debug, Default)]
 struct Connections {
-    appwindow_block_pinch_zoom_bind: Option<glib::Binding>,
+    appwindow_disable_zoom_gesture_bind: Option<glib::Binding>,
+    appwindow_disable_rotation_gesture_bind: Option<glib::Binding>,
     appwindow_show_scrollbars_bind: Option<glib::Binding>,
     appwindow_inertial_scrolling_bind: Option<glib::Binding>,
     appwindow_righthanded_bind: Option<glib::Binding>,
@@ -153,7 +154,8 @@ mod imp {
         pub(super) connections: RefCell<Connections>,
         pub(crate) canvas_touch_drawing_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(crate) show_scrollbars: Cell<bool>,
-        pub(crate) block_pinch_zoom: Cell<bool>,
+        pub(crate) disable_zoom_gesture: Cell<bool>,
+        pub(crate) disable_rotation_gesture: Cell<bool>,
         pub(crate) inertial_scrolling: Cell<bool>,
         pub(crate) pointer_pos: Cell<Option<Vector2>>,
         pub(crate) last_contextmenu_pos: Cell<Option<Vector2>>,
@@ -259,7 +261,8 @@ mod imp {
                 connections: RefCell::new(Connections::default()),
                 canvas_touch_drawing_handler: RefCell::new(None),
                 show_scrollbars: Cell::new(false),
-                block_pinch_zoom: Cell::new(false),
+                disable_zoom_gesture: Cell::new(false),
+                disable_rotation_gesture: Cell::new(false),
                 inertial_scrolling: Cell::new(true),
                 pointer_pos: Cell::new(None),
                 last_contextmenu_pos: Cell::new(None),
@@ -376,7 +379,10 @@ mod imp {
                     glib::ParamSpecBoolean::builder("show-scrollbars")
                         .default_value(false)
                         .build(),
-                    glib::ParamSpecBoolean::builder("block-pinch-zoom")
+                    glib::ParamSpecBoolean::builder("disable-zoom-gesture")
+                        .default_value(false)
+                        .build(),
+                    glib::ParamSpecBoolean::builder("disable-rotation-gesture")
                         .default_value(false)
                         .build(),
                     glib::ParamSpecBoolean::builder("inertial-scrolling")
@@ -390,7 +396,8 @@ mod imp {
         fn property(&self, _id: usize, pspec: &glib::ParamSpec) -> glib::Value {
             match pspec.name() {
                 "show-scrollbars" => self.show_scrollbars.get().to_value(),
-                "block-pinch-zoom" => self.block_pinch_zoom.get().to_value(),
+                "disable-zoom-gesture" => self.disable_zoom_gesture.get().to_value(),
+                "disable-rotation-gesture" => self.disable_rotation_gesture.get().to_value(),
                 "inertial-scrolling" => self.inertial_scrolling.get().to_value(),
                 _ => unimplemented!(),
             }
@@ -407,11 +414,19 @@ mod imp {
                     self.scroller.hscrollbar().set_visible(show_scrollbars);
                     self.scroller.vscrollbar().set_visible(show_scrollbars);
                 }
-                "block-pinch-zoom" => {
-                    let block_pinch_zoom = value
+                "disable-zoom-gesture" => {
+                    let disable_zoom_gesture = value
                         .get::<bool>()
                         .expect("The value needs to be of type `bool`");
-                    self.block_pinch_zoom.replace(block_pinch_zoom);
+                    self.disable_zoom_gesture.replace(disable_zoom_gesture);
+                    self.canvas_touch_gestures_update();
+                }
+                "disable-rotation-gesture" => {
+                    let disable_rotation_gesture = value
+                        .get::<bool>()
+                        .expect("The value needs to be of type `bool`");
+                    self.disable_rotation_gesture
+                        .replace(disable_rotation_gesture);
                     self.canvas_touch_gestures_update();
                 }
                 "inertial-scrolling" => {
@@ -431,17 +446,19 @@ mod imp {
 
     impl RnCanvasWrapper {
         fn canvas_touch_gestures_update(&self) {
-            if !self.block_pinch_zoom.get() && !self.canvas.touch_drawing() {
-                self.canvas_zoom_gesture
-                    .set_propagation_phase(PropagationPhase::Capture);
-                self.canvas_rotate_gesture
-                    .set_propagation_phase(PropagationPhase::Capture);
-            } else {
-                self.canvas_zoom_gesture
-                    .set_propagation_phase(PropagationPhase::None);
-                self.canvas_rotate_gesture
-                    .set_propagation_phase(PropagationPhase::None);
-            }
+            let touch_drawing = self.canvas.touch_drawing();
+            let propagation_phase = |blocked: bool| {
+                if blocked || touch_drawing {
+                    PropagationPhase::None
+                } else {
+                    PropagationPhase::Capture
+                }
+            };
+
+            self.canvas_zoom_gesture
+                .set_propagation_phase(propagation_phase(self.disable_zoom_gesture.get()));
+            self.canvas_rotate_gesture
+                .set_propagation_phase(propagation_phase(self.disable_rotation_gesture.get()));
         }
 
         fn canvas_kinetic_scrolling_update(&self) {
@@ -1077,13 +1094,23 @@ impl RnCanvasWrapper {
         self.set_property("show-scrollbars", show_scrollbars.to_value());
     }
     #[allow(unused)]
-    pub(crate) fn block_pinch_zoom(&self) -> bool {
-        self.property::<bool>("block-pinch-zoom")
+    pub(crate) fn disable_zoom_gesture(&self) -> bool {
+        self.property::<bool>("disable-zoom-gesture")
     }
 
     #[allow(unused)]
-    pub(crate) fn set_block_pinch_zoom(&self, block_pinch_zoom: bool) {
-        self.set_property("block-pinch-zoom", block_pinch_zoom);
+    pub(crate) fn set_disable_zoom_gesture(&self, disable_zoom_gesture: bool) {
+        self.set_property("disable-zoom-gesture", disable_zoom_gesture);
+    }
+
+    #[allow(unused)]
+    pub(crate) fn disable_rotation_gesture(&self) -> bool {
+        self.property::<bool>("disable-rotation-gesture")
+    }
+
+    #[allow(unused)]
+    pub(crate) fn set_disable_rotation_gesture(&self, disable_rotation_gesture: bool) {
+        self.set_property("disable-rotation-gesture", disable_rotation_gesture);
     }
 
     #[allow(unused)]
@@ -1128,8 +1155,13 @@ impl RnCanvasWrapper {
     pub(crate) fn init_reconnect(&self, appwindow: &RnAppWindow) {
         self.imp().canvas.init_reconnect(appwindow);
 
-        let appwindow_block_pinch_zoom_bind = appwindow
-            .bind_property("block-pinch-zoom", self, "block_pinch_zoom")
+        let appwindow_disable_zoom_gesture_bind = appwindow
+            .bind_property("disable-zoom-gesture", self, "disable_zoom_gesture")
+            .sync_create()
+            .build();
+
+        let appwindow_disable_rotation_gesture_bind = appwindow
+            .bind_property("disable-rotation-gesture", self, "disable_rotation_gesture")
             .sync_create()
             .build();
 
@@ -1163,10 +1195,16 @@ impl RnCanvasWrapper {
 
         let mut connections = self.imp().connections.borrow_mut();
         if let Some(old) = connections
-            .appwindow_block_pinch_zoom_bind
-            .replace(appwindow_block_pinch_zoom_bind)
+            .appwindow_disable_zoom_gesture_bind
+            .replace(appwindow_disable_zoom_gesture_bind)
         {
             old.unbind()
+        }
+        if let Some(old) = connections
+            .appwindow_disable_rotation_gesture_bind
+            .replace(appwindow_disable_rotation_gesture_bind)
+        {
+            old.unbind();
         }
         if let Some(old) = connections
             .appwindow_show_scrollbars_bind
@@ -1196,7 +1234,10 @@ impl RnCanvasWrapper {
         self.canvas().disconnect_connections();
 
         let mut connections = self.imp().connections.borrow_mut();
-        if let Some(old) = connections.appwindow_block_pinch_zoom_bind.take() {
+        if let Some(old) = connections.appwindow_disable_zoom_gesture_bind.take() {
+            old.unbind();
+        }
+        if let Some(old) = connections.appwindow_disable_rotation_gesture_bind.take() {
             old.unbind();
         }
         if let Some(old) = connections.appwindow_show_scrollbars_bind.take() {

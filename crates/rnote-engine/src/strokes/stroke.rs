@@ -4,7 +4,7 @@ use super::brushstroke::BrushStroke;
 use super::content::GeneratedContentImages;
 use super::shapestroke::ShapeStroke;
 use super::vectorimage::VectorImage;
-use super::{Content, TextStroke};
+use super::{Content, CropEdges, TextStroke};
 use crate::Engine;
 use crate::Image;
 use crate::Svg;
@@ -215,6 +215,19 @@ impl Stroke {
             Stroke::ShapeStroke(_) => StrokeLayer::UserLayer(0),
             Stroke::TextStroke(_) => StrokeLayer::UserLayer(0),
             Stroke::VectorImage(_) | Stroke::BitmapImage(_) => StrokeLayer::Image,
+        }
+    }
+
+    /// Returns a cropped copy of an image stroke, or `None` if this is not an image.
+    pub fn cropped(&self, crop_edges: CropEdges) -> Option<Self> {
+        match self {
+            Stroke::VectorImage(vector_image) => vector_image
+                .cropped(crop_edges)
+                .map(Stroke::VectorImage),
+            Stroke::BitmapImage(bitmap_image) => bitmap_image
+                .cropped(crop_edges)
+                .map(Stroke::BitmapImage),
+            _ => None,
         }
     }
 

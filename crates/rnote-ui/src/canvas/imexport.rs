@@ -209,6 +209,16 @@ impl RnCanvas {
         Ok(())
     }
 
+    /// Inserts an already-deserialized StrokeContent at the given position.
+    /// Used for pasting stickers.
+    pub(crate) fn paste_stroke_content(&self, content: StrokeContent, target_pos: Vector2) {
+        let widget_flags = self
+            .engine_mut()
+            .insert_stroke_content(content, target_pos, ImageSizeOption::RespectOriginalSize);
+
+        self.emit_handle_widget_flags(widget_flags);
+    }
+
     /// Saves the document as draft to the given app cache directory.
     ///
     /// Returns:

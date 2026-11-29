@@ -18,6 +18,14 @@
             <attribute name="label" translatable="yes">_Paste</attribute>
             <attribute name="action">win.clipboard-paste-contextmenu</attribute>
           </item>
+          <item>
+            <attribute name="label" translatable="yes">Save as _Sticker</attribute>
+            <attribute name="action">win.save-as-sticker</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">_Crop Image…</attribute>
+            <attribute name="action">win.crop-image</attribute>
+          </item>
         </menu>
       </object>
     </child>

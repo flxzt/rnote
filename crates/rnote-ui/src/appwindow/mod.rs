@@ -15,7 +15,7 @@ use gtk4::{Application, IconTheme, Widget, gdk, gio, glib, glib::clone};
 use p2d::math::Vector2;
 use rnote_compose::Color;
 use rnote_engine::document::DocumentConfig;
-use rnote_engine::engine::{EngineConfig, EngineConfigShared};
+use rnote_engine::engine::{EngineConfig, EngineConfigShared, StrokeContent};
 use rnote_engine::ext::GdkRGBAExt;
 use rnote_engine::pens::PenMode;
 use rnote_engine::pens::PenStyle;
@@ -1086,5 +1086,26 @@ impl RnAppWindow {
         }
 
         Ok(())
+    }
+
+    /// Loads a sticker from the sticker directory by filename.
+    /// Returns the deserialized StrokeContent if successful.
+    pub(crate) fn load_sticker(&self, filename: &str) -> Option<StrokeContent> {
+        let stickers_dir = match crate::env::stickers_dir() {
+            Ok(d) => d,
+            Err(e) => {
+                error!("Failed to get stickers dir: {e:?}");
+                return None;
+            }
+        };
+        let sticker_path = stickers_dir.join(filename);
+
+        if !sticker_path.exists() {
+            error!("Sticker file not found: {}", sticker_path.display());
+            return None;
+        }
+
+        let content_str = std::fs::read_to_string(&sticker_path).ok()?;
+        serde_json::from_str(&content_str).ok()
     }
 }

@@ -92,6 +92,104 @@ pub(crate) async fn dialog_save_doc_as(appwindow: &RnAppWindow, canvas: &RnCanva
     }
 }
 
+pub(crate) async fn dialog_export_doc_pdf_quick(appwindow: &RnAppWindow, canvas: &RnCanvas) {
+    let mut doc_export_prefs = appwindow
+        .engine_config()
+        .read()
+        .export_prefs
+        .doc_export_prefs;
+    doc_export_prefs.export_format = DocExportFormat::Pdf;
+
+    // Reuse the last PDF target so pressing the button again just overwrites
+    // the existing file instead of asking for a folder every time. When the
+    // document itself already has a file, export next to it.
+    let file = if let Some(file) = canvas.last_export_pdf_file() {
+        file
+    } else if let Some(file) = default_pdf_file_for_document(canvas) {
+        canvas.set_last_export_pdf_file(Some(file.clone()));
+        file
+    } else {
+        let filedialog = create_filedialog_export_doc(appwindow, canvas, &doc_export_prefs);
+        let Ok(file) = filedialog.save_future(Some(appwindow)).await else {
+            debug!("Did not export document as PDF (dialog dismissed or error)");
+            return;
+        };
+        canvas.set_last_export_pdf_file(Some(file.clone()));
+        file
+    };
+
+    appwindow.overlays().progressbar_start_pulsing();
+
+    let file_title = crate::utils::default_file_title_for_export(
+        Some(file.clone()),
+        Some(&canvas::OUTPUT_FILE_NEW_TITLE),
+        None,
+    );
+
+    if let Err(e) = canvas
+        .export_doc(&file, file_title, Some(doc_export_prefs))
+        .await
+    {
+        error!("Exporting document as PDF failed, Err: `{e:?}`");
+        // Forget the target so the next press can ask for a new location.
+        canvas.set_last_export_pdf_file(None);
+        appwindow
+            .overlays()
+            .dispatch_toast_error(&gettext("Exporting document as PDF failed"));
+        appwindow.overlays().progressbar_abort();
+        return;
+    }
+
+    appwindow.overlays().dispatch_toast_w_button(
+        &gettext("Exported PDF successfully"),
+        &gettext("View in file manager"),
+        clone!(
+            #[weak]
+            appwindow,
+            move |_reload_toast| {
+                let Some(folder_path_string) = file
+                    .parent()
+                    .and_then(|p| p.path())
+                    .and_then(|p| p.into_os_string().into_string().ok())
+                else {
+                    error!("Failed to get the parent folder of the output file `{file:?}.");
+                    appwindow
+                        .overlays()
+                        .dispatch_toast_error(&gettext("Failed to view the file in the file manager"));
+                    return;
+                };
+
+                if let Err(e) = open::that_detached(&folder_path_string) {
+                    error!(
+                        "Opening the parent folder '{folder_path_string}' in the file manager failed, Err: {e:?}"
+                    );
+                    appwindow
+                        .overlays()
+                        .dispatch_toast_error(&gettext("Failed to view the file in the file manager"));
+                }
+            }
+        ),
+        crate::overlays::TEXT_TOAST_TIMEOUT_DEFAULT,
+    );
+    appwindow.overlays().progressbar_finish();
+}
+
+/// The PDF file next to the document's output file, e.g. `notes.rnote` -> `notes.pdf`.
+fn default_pdf_file_for_document(canvas: &RnCanvas) -> Option<gio::File> {
+    let output_file = canvas.output_file()?;
+    let parent = output_file.parent()?;
+    let file_stem = output_file
+        .basename()?
+        .file_stem()?
+        .to_string_lossy()
+        .to_string();
+    if file_stem.is_empty() {
+        return None;
+    }
+
+    Some(parent.child(format!("{file_stem}.pdf")))
+}
+
 pub(crate) async fn dialog_export_doc_w_prefs(appwindow: &RnAppWindow, canvas: &RnCanvas) {
     let builder = Builder::from_resource(
         (String::from(config::APP_IDPATH) + "ui/dialogs/export.ui").as_str(),

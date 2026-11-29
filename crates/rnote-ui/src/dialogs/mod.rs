@@ -1,4 +1,5 @@
 // Modules
+pub(crate) mod crop;
 pub(crate) mod export;
 pub(crate) mod import;
 

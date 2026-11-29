@@ -8,7 +8,7 @@
     </property>
     <property name="hexpand">false</property>
     <property name="vexpand">false</property>
-      <child>
+    <child>
       <object class="GtkBox" id="toolstyle_togglebox">
         <property name="orientation">vertical</property>
         <property name="homogeneous">false</property>
@@ -84,8 +84,80 @@
             </style>
           </object>
         </child>
+        <child>
+          <object class="GtkSeparator">
+            <property name="orientation">vertical</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkMenuButton" id="stickers_menubutton">
+            <property name="icon-name">sticker-symbolic</property>
+            <property name="direction">right</property>
+            <property name="tooltip_text" translatable="yes">Stickers</property>
+            <property name="popover">stickers_popover</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
       </object>
     </child>
+
+    <object class="GtkPopover" id="stickers_popover">
+      <child>
+        <object class="GtkBox">
+          <property name="orientation">vertical</property>
+          <property name="width-request">260</property>
+          <property name="margin-top">6</property>
+          <property name="margin-bottom">6</property>
+          <property name="margin-start">6</property>
+          <property name="margin-end">6</property>
+          <property name="spacing">6</property>
+          <child>
+            <object class="GtkLabel">
+              <property name="label" translatable="yes">Stickers</property>
+              <property name="halign">start</property>
+              <style>
+                <class name="title-4" />
+              </style>
+            </object>
+          </child>
+          <child>
+            <object class="GtkScrolledWindow" id="sticker_scrolledwindow">
+              <property name="min-content-height">260</property>
+              <property name="hscrollbar-policy">never</property>
+              <property name="vscrollbar-policy">automatic</property>
+              <child>
+                <object class="GtkFlowBox" id="sticker_flowbox">
+                  <property name="homogeneous">true</property>
+                  <property name="column-spacing">6</property>
+                  <property name="row-spacing">6</property>
+                  <property name="selection-mode">none</property>
+                  <property name="max-children-per-line">3</property>
+                </object>
+              </child>
+            </object>
+          </child>
+          <child>
+            <object class="GtkLabel" id="sticker_empty_label">
+              <property name="label" translatable="yes">No stickers saved yet.
+Select something with the selection tool, then right-click or long-press and choose "Save as Sticker".</property>
+              <property name="wrap">true</property>
+              <property name="justify">center</property>
+              <property name="vexpand">true</property>
+              <property name="valign">center</property>
+              <property name="margin-top">6</property>
+              <property name="margin-bottom">6</property>
+              <property name="margin-start">6</property>
+              <property name="margin-end">6</property>
+              <style>
+                <class name="dim-label" />
+              </style>
+            </object>
+          </child>
+        </object>
+      </child>
+    </object>
 
     <object class="GtkPopover" id="verticalspace_popover">
       <child>

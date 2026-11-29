@@ -1,6 +1,7 @@
 // Imports
 use crate::config;
 use anyhow::Context;
+use gtk4::glib;
 use path_absolutize::Absolutize;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
@@ -113,6 +114,24 @@ pub(crate) fn drafts_dir() -> anyhow::Result<PathBuf> {
         debug!("Created drafts directory '{}'", drafts_dir.display());
     }
     Ok(drafts_dir)
+}
+
+/// Directory where saved stickers (stroke content + thumbnail) are stored.
+///
+/// This lives in the user data directory so stickers survive clearing caches.
+pub(crate) fn stickers_dir() -> anyhow::Result<PathBuf> {
+    let stickers_dir = glib::user_data_dir()
+        .join(config::APP_NAME)
+        .join("stickers");
+    if !stickers_dir.exists() {
+        debug!(
+            "Stickers directory '{}' not yet present, creating..",
+            stickers_dir.display()
+        );
+        fs::create_dir_all(&stickers_dir)?;
+        debug!("Created stickers directory '{}'", stickers_dir.display());
+    }
+    Ok(stickers_dir)
 }
 
 /// depending on the target platform we need to set some env vars on startup

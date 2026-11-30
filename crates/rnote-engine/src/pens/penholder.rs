@@ -583,3 +583,317 @@ fn new_pen(pen_style: PenStyle) -> Pen {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Engine;
+    use p2d::math::Vector2;
+    use rnote_compose::penpath::Element;
+    use std::collections::HashSet;
+
+    fn el(x: f64, y: f64) -> Element {
+        Element::new(Vector2::new(x, y), 1.0)
+    }
+
+    fn erase_stroke(engine: &mut Engine, x: f64, now: Instant) {
+        for i in 0..5 {
+            let _ = engine.handle_pen_event(
+                PenEvent::Down {
+                    element: el(x + i as f64, 10.0),
+                    modifier_keys: HashSet::new(),
+                },
+                None,
+                now,
+            );
+        }
+        let _ = engine.handle_pen_event(
+            PenEvent::Up {
+                element: el(x + 5.0, 10.0),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            now,
+        );
+    }
+
+    /// The temporary style override of a held button must survive finished strokes.
+    ///
+    /// A stylus barrel button is pressed once, but multiple strokes can be drawn while it is held.
+    #[test]
+    fn temporary_override_survives_finished_stroke() {
+        let mut engine = Engine::default();
+        let now = Instant::now();
+
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+
+        // Barrel button pressed. Default shortcut: eraser, temporary.
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusPrimaryButton, now);
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Eraser(_)));
+
+        // First stroke while the button is still held.
+        erase_stroke(&mut engine, 10.0, now);
+        assert!(
+            matches!(engine.penholder.current_pen_ref(), Pen::Eraser(_)),
+            "eraser override was dropped after the first finished stroke"
+        );
+
+        // Second stroke while the button is still held.
+        erase_stroke(&mut engine, 30.0, now);
+        assert!(
+            matches!(engine.penholder.current_pen_ref(), Pen::Eraser(_)),
+            "eraser override was dropped after the second finished stroke"
+        );
+
+        // Releasing the button ends the override and restores the previous pen.
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusPrimaryButton));
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+        assert_eq!(
+            engine.config.read().pens_config.pen_mode_pen_style,
+            PenStyle::Brush,
+            "the base pen style must not be changed by a temporary override"
+        );
+
+        // Releasing an unrelated button must not end the override of the held one.
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusPrimaryButton, now);
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusSecondaryButton));
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Eraser(_)));
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusPrimaryButton));
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+    }
+
+    fn pen_stroke(engine: &mut Engine, points: &[(f64, f64)], now: Instant) {
+        let (last, rest) = points.split_last().unwrap();
+        for &(x, y) in rest {
+            let _ = engine.handle_pen_event(
+                PenEvent::Down {
+                    element: el(x, y),
+                    modifier_keys: HashSet::new(),
+                },
+                None,
+                now,
+            );
+        }
+        let _ = engine.handle_pen_event(
+            PenEvent::Up {
+                element: el(last.0, last.1),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            now,
+        );
+    }
+
+    /// Draws a brush stroke and returns the number of strokes in the store.
+    fn draw_brush_stroke(engine: &mut Engine, now: Instant) -> usize {
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+        let points: Vec<(f64, f64)> = (0..20).map(|i| (100.0 + i as f64 * 5.0, 100.0)).collect();
+        pen_stroke(engine, &points, now);
+        engine.store.stroke_keys_as_rendered().len()
+    }
+
+    fn rectangle_select(engine: &mut Engine, from: (f64, f64), to: (f64, f64), now: Instant) {
+        let points: Vec<(f64, f64)> = (0..=10)
+            .map(|i| {
+                let t = i as f64 / 10.0;
+                (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t)
+            })
+            .collect();
+        pen_stroke(engine, &points, now);
+    }
+
+    /// Holding the stylus button that is mapped to a temporary selector and boxing strokes must
+    /// select them, and the selection must stay usable after the button is released
+    /// (like upstream, where the selector override lasts until the selection is finished).
+    #[test]
+    fn temporary_selector_selection_survives_button_release() {
+        let mut engine = Engine::default();
+        let now = Instant::now();
+        engine.config.write().pens_config.selector_config.style =
+            crate::pens::pensconfig::selectorconfig::SelectorStyle::Rectangle;
+
+        assert_eq!(draw_brush_stroke(&mut engine, now), 1);
+
+        // Barrel button held. Default shortcut: selector, temporary.
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusSecondaryButton, now);
+        assert!(matches!(
+            engine.penholder.current_pen_ref(),
+            Pen::Selector(_)
+        ));
+
+        // Box the stroke while holding the button.
+        rectangle_select(&mut engine, (50.0, 50.0), (250.0, 150.0), now);
+        assert!(matches!(
+            engine.penholder.current_pen_ref(),
+            Pen::Selector(_)
+        ));
+        assert_eq!(
+            engine.store.selection_keys_as_rendered().len(),
+            1,
+            "boxing a stroke with the held selector button must select it"
+        );
+
+        // Releasing the button must keep the selection and the selector, so it can be moved.
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusSecondaryButton));
+        assert!(
+            matches!(engine.penholder.current_pen_ref(), Pen::Selector(_)),
+            "releasing the button must not drop the selector while a selection is active"
+        );
+        assert_eq!(
+            engine.store.selection_keys_as_rendered().len(),
+            1,
+            "releasing the button must not deselect the selection"
+        );
+
+        // Drag the selection (without the button) - it must move. The first down event starts
+        // the translation, the following down events move it by 10 each.
+        let bounds_before = engine
+            .store
+            .bounds_for_strokes(&engine.store.selection_keys_as_rendered())
+            .unwrap();
+        pen_stroke(
+            &mut engine,
+            &[
+                (150.0, 100.0),
+                (160.0, 110.0),
+                (170.0, 120.0),
+                (180.0, 130.0),
+            ],
+            now,
+        );
+        assert!(matches!(
+            engine.penholder.current_pen_ref(),
+            Pen::Selector(_)
+        ));
+        let bounds_after = engine
+            .store
+            .bounds_for_strokes(&engine.store.selection_keys_as_rendered())
+            .unwrap();
+        assert!(
+            (bounds_after.mins.x - bounds_before.mins.x - 20.0).abs() < 1.0,
+            "the selection must be movable after the button release: {bounds_before:?} -> {bounds_after:?}"
+        );
+
+        // Tapping outside of the selection finishes it and returns to the previous pen.
+        pen_stroke(&mut engine, &[(600.0, 500.0), (600.0, 500.0)], now);
+        assert!(engine.store.selection_keys_as_rendered().is_empty());
+        assert!(
+            matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)),
+            "the selector override must end when the selection is finished"
+        );
+        assert_eq!(
+            engine.config.read().pens_config.pen_mode_pen_style,
+            PenStyle::Brush
+        );
+    }
+
+    /// After a selection made with the held button, pressing the button again and boxing other
+    /// strokes must make a new selection (see #888).
+    #[test]
+    fn temporary_selector_new_selection_with_button_again() {
+        let mut engine = Engine::default();
+        let now = Instant::now();
+        engine.config.write().pens_config.selector_config.style =
+            crate::pens::pensconfig::selectorconfig::SelectorStyle::Rectangle;
+
+        assert_eq!(draw_brush_stroke(&mut engine, now), 1);
+        let points: Vec<(f64, f64)> = (0..20).map(|i| (100.0 + i as f64 * 5.0, 300.0)).collect();
+        pen_stroke(&mut engine, &points, now);
+        let keys = engine.store.stroke_keys_as_rendered();
+        assert_eq!(keys.len(), 2);
+
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusSecondaryButton, now);
+        rectangle_select(&mut engine, (50.0, 50.0), (250.0, 150.0), now);
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusSecondaryButton));
+        let first_selection = engine.store.selection_keys_as_rendered();
+        assert_eq!(first_selection.len(), 1);
+
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusSecondaryButton, now);
+        rectangle_select(&mut engine, (50.0, 250.0), (250.0, 350.0), now);
+        let second_selection = engine.store.selection_keys_as_rendered();
+        assert_eq!(second_selection.len(), 1);
+        assert_ne!(first_selection, second_selection);
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusSecondaryButton));
+        assert!(matches!(
+            engine.penholder.current_pen_ref(),
+            Pen::Selector(_)
+        ));
+    }
+
+    /// An empty selector box while the button is held keeps the selector until the release.
+    #[test]
+    fn temporary_selector_empty_box_ends_on_release() {
+        let mut engine = Engine::default();
+        let now = Instant::now();
+        engine.config.write().pens_config.selector_config.style =
+            crate::pens::pensconfig::selectorconfig::SelectorStyle::Rectangle;
+
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusSecondaryButton, now);
+        rectangle_select(&mut engine, (400.0, 400.0), (450.0, 450.0), now);
+        // Still held: the selector stays for another try.
+        assert!(matches!(
+            engine.penholder.current_pen_ref(),
+            Pen::Selector(_)
+        ));
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusSecondaryButton));
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+    }
+
+    /// Releasing the eraser button in the middle of a stroke ends the override once the stroke is
+    /// finished.
+    #[test]
+    fn temporary_override_released_mid_stroke_ends_on_finish() {
+        let mut engine = Engine::default();
+        let now = Instant::now();
+
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusPrimaryButton, now);
+        let _ = engine.handle_pen_event(
+            PenEvent::Down {
+                element: el(10.0, 10.0),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            now,
+        );
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusPrimaryButton));
+        let _ = engine.handle_pen_event(
+            PenEvent::Up {
+                element: el(20.0, 10.0),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            now,
+        );
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+    }
+
+    /// A keyboard shortcut set to temporary mode must also end on key release.
+    #[test]
+    fn temporary_override_ends_on_shortcut_key_release() {
+        let mut engine = Engine::default();
+        let now = Instant::now();
+
+        engine.config.write().pens_config.shortcuts.insert(
+            ShortcutKey::KeyboardCtrlSpace,
+            ShortcutAction::ChangePenStyle {
+                style: PenStyle::Tools,
+                mode: ShortcutMode::Temporary,
+            },
+        );
+
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::KeyboardCtrlSpace, now);
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Tools(_)));
+
+        // The space key is released, the ctrl modifier keys are released afterwards.
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::KeyboardCtrlSpace));
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+
+        // A modifier release without a registered shortcut only ends an override that was
+        // armed by a keyboard shortcut.
+        let _ = engine.handle_pressed_shortcut_key(ShortcutKey::StylusPrimaryButton, now);
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Eraser(_)));
+        let _ = engine.handle_released_shortcut_key(None);
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Eraser(_)));
+        let _ = engine.handle_released_shortcut_key(Some(ShortcutKey::StylusPrimaryButton));
+        assert!(matches!(engine.penholder.current_pen_ref(), Pen::Brush(_)));
+    }
+}

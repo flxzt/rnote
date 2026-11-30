@@ -46,6 +46,9 @@ pub struct PenHolder {
     toggle_pen_style: Option<PenStyle>,
     #[serde(skip)]
     prev_shortcut_key: Option<ShortcutKey>,
+    /// The shortcut key that armed the currently active temporary style override.
+    #[serde(skip)]
+    held_temporary_shortcut_key: Option<ShortcutKey>,
 }
 
 impl Default for PenHolder {
@@ -58,6 +61,7 @@ impl Default for PenHolder {
             progress: PenProgress::Idle,
             toggle_pen_style: None,
             prev_shortcut_key: None,
+            held_temporary_shortcut_key: None,
         }
     }
 }
@@ -272,6 +276,7 @@ impl PenHolder {
             match action {
                 ShortcutAction::ChangePenStyle { style, mode } => match mode {
                     ShortcutMode::Temporary => {
+                        self.held_temporary_shortcut_key = Some(shortcut_key);
                         widget_flags |= self.change_style_override(Some(style), engine_view);
                     }
                     ShortcutMode::Permanent => {
@@ -310,6 +315,44 @@ impl PenHolder {
         widget_flags.redraw = true;
 
         (propagate, widget_flags)
+    }
+
+    /// Handle a released shortcut key.
+    ///
+    /// Ends a still active temporary style override, which was armed by the released shortcut.
+    ///
+    /// `shortcut_key` is `None` when the released key was not a registered shortcut, e.g. the
+    /// modifier keys that are released after a keyboard shortcut.
+    pub fn handle_released_shortcut_key(
+        &mut self,
+        shortcut_key: Option<ShortcutKey>,
+        engine_view: &mut EngineViewMut,
+    ) -> WidgetFlags {
+        let mut widget_flags = WidgetFlags::default();
+
+        // Only end overrides that were armed by this shortcut, so that e.g. releasing an
+        // unrelated keyboard key does not end a temporary override of a still held button.
+        let release = match (shortcut_key, self.held_temporary_shortcut_key) {
+            (Some(key), Some(held_key)) => key == held_key,
+            // An unregistered key release can only come from the keyboard, so it can only end
+            // overrides that were armed by a keyboard shortcut.
+            (None, Some(held_key)) => matches!(held_key, ShortcutKey::KeyboardCtrlSpace),
+            _ => false,
+        };
+
+        if release {
+            self.held_temporary_shortcut_key = None;
+
+            // If the overriding pen is still in progress, e.g. the selector holds a selection that
+            // was made while the shortcut was held, or a stroke is still being drawn, ending the
+            // override now would cancel it. In that case the override is taken once the pen has
+            // finished (see `handle_pen_progress()`).
+            if self.progress != PenProgress::InProgress {
+                widget_flags |= self.change_style_override(None, engine_view);
+            }
+        }
+
+        widget_flags
     }
 
     /// Fetch clipboard content from the current pen.
@@ -469,16 +512,18 @@ impl PenHolder {
     ) -> WidgetFlags {
         let mut widget_flags = WidgetFlags::default();
 
-        match progress {
-            PenProgress::Idle => {}
-            PenProgress::InProgress => {}
-            PenProgress::Finished => {
-                // take the style override when pen is finished
-                if self.pen_mode_state.take_style_override().is_some() {
-                    widget_flags.refresh_ui = true;
-                    widget_flags |= self.reinstall_pen_current_style(engine_view);
-                }
-            }
+        // While the shortcut that armed a temporary style override is held, the override lasts
+        // across finished strokes, and ends when the shortcut is released
+        // (see `handle_released_shortcut_key()`).
+        //
+        // If the shortcut was already released while the pen was still in progress (e.g. the
+        // selector with an active selection), the override is taken once the pen has finished.
+        if progress == PenProgress::Finished
+            && self.held_temporary_shortcut_key.is_none()
+            && self.pen_mode_state.take_style_override().is_some()
+        {
+            widget_flags.refresh_ui = true;
+            widget_flags |= self.reinstall_pen_current_style(engine_view);
         }
 
         self.progress = progress;
@@ -537,3 +582,4 @@ fn new_pen(pen_style: PenStyle) -> Pen {
         PenStyle::Tools => Pen::Tools(Tools::default()),
     }
 }
+

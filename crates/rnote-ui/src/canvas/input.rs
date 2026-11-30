@@ -149,6 +149,20 @@ pub(crate) fn handle_pointer_controller_event(
                     handle_pen_event = true;
                 }
             };
+
+            // End a temporary style override that was armed by the released shortcut button,
+            // e.g. the eraser that is active while the stylus barrel button is held.
+            let handle_shortcut_key_release = if is_stylus {
+                gdk_button == gdk::BUTTON_SECONDARY || gdk_button == gdk::BUTTON_MIDDLE
+            } else {
+                gdk_button == gdk::BUTTON_SECONDARY
+            };
+            if handle_shortcut_key_release {
+                let shortcut_key = retrieve_button_shortcut_key(gdk_button, is_stylus);
+                widget_flags |= canvas
+                    .engine_mut()
+                    .handle_released_shortcut_key(shortcut_key);
+            }
         }
         gdk::EventType::ProximityIn => {
             pen_state = PenState::Proximity;
@@ -286,11 +300,19 @@ pub(crate) fn handle_key_controller_key_pressed(
 }
 
 pub(crate) fn handle_key_controller_key_released(
-    _canvas: &RnCanvas,
+    canvas: &RnCanvas,
     gdk_key: gdk::Key,
     gdk_modifiers: gdk::ModifierType,
 ) {
     trace!("canvas event key released - gdk_key: {gdk_key:?}, gdk_modifiers: {gdk_modifiers:?}");
+
+    // End a temporary style override that was armed by the released shortcut key. Pass `None`
+    // when the released key is not a registered shortcut, e.g. the modifiers released after it.
+    let shortcut_key = retrieve_keyboard_shortcut_key(gdk_key, gdk_modifiers);
+    let widget_flags = canvas
+        .engine_mut()
+        .handle_released_shortcut_key(shortcut_key);
+    canvas.emit_handle_widget_flags(widget_flags);
 }
 
 pub(crate) fn handle_imcontext_text_commit(canvas: &RnCanvas, text: &str) {

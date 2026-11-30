@@ -63,9 +63,22 @@ fn decompress_from_gzip(compressed: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
     Ok(bytes)
 }
 
-/// The rnote file wrapper.
-///
-/// Used to extract and match the version up front, before deserializing the data.
+/// The rnote file version, deserialized without retaining the document data.
+#[derive(Debug, Deserialize)]
+struct RnotefileVersion {
+    #[serde(rename = "version")]
+    version: semver::Version,
+}
+
+/// The rnote file wrapper for the current file version.
+#[derive(Debug, Deserialize)]
+#[serde(rename = "rnotefile_wrapper")]
+struct RnotefileCurrentWrapper {
+    #[serde(rename = "data")]
+    data: RnoteFileMaj0Min15,
+}
+
+/// The rnote file wrapper used when upgrading older file versions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename = "rnotefile_wrapper")]
 struct RnotefileWrapper {
@@ -86,20 +99,28 @@ impl RnoteFile {
 
 impl FileFormatLoader for RnoteFile {
     fn load_from_bytes(bytes: &[u8]) -> anyhow::Result<Self> {
-        let wrapper = serde_json::from_slice::<RnotefileWrapper>(
-            &decompress_from_gzip(bytes).context("decompressing bytes failed.")?,
-        )
-        .context("deserializing RnotefileWrapper from bytes failed.")?;
-        debug!("loading rnote file v'{}'", wrapper.version);
+        let decompressed = decompress_from_gzip(bytes).context("decompressing bytes failed.")?;
+        let version = serde_json::from_slice::<RnotefileVersion>(&decompressed)
+            .context("deserializing RnotefileVersion from bytes failed.")?
+            .version;
+        debug!("loading rnote file v'{}'", version);
 
-        // Conversions for older file format versions happen here
+        // The current file version is deserialized straight into the engine snapshot,
+        // without building an intermediate JSON value tree.
         if semver::VersionReq::parse(">=0.15.0")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&version)
         {
-            ijson::from_value::<RnoteFileMaj0Min15>(&wrapper.data)
-                .context("deserializing RnoteFileMaj0Min15 failed.")
-        } else if semver::VersionReq::parse(">=0.13.0")
+            return serde_json::from_slice::<RnotefileCurrentWrapper>(&decompressed)
+                .map(|wrapper| wrapper.data)
+                .context("deserializing RnoteFileMaj0Min15 failed.");
+        }
+
+        let wrapper = serde_json::from_slice::<RnotefileWrapper>(&decompressed)
+            .context("deserializing RnotefileWrapper from bytes failed.")?;
+
+        // Conversions for older file format versions happen here
+        if semver::VersionReq::parse(">=0.13.0")
             .unwrap()
             .matches(&wrapper.version)
         {
@@ -160,9 +181,15 @@ impl FileFormatLoader for RnoteFile {
 
 impl FileFormatSaver for RnoteFile {
     fn save_as_bytes(&self, _file_name: &str) -> anyhow::Result<Vec<u8>> {
-        let wrapper = RnotefileWrapper {
+        #[derive(Serialize)]
+        struct RnotefileWrapperRef<'a> {
+            version: semver::Version,
+            data: &'a RnoteFile,
+        }
+
+        let wrapper = RnotefileWrapperRef {
             version: semver::Version::parse(Self::SEMVER).unwrap(),
-            data: ijson::to_value(self).context("converting RnoteFile to JSON value failed.")?,
+            data: self,
         };
         let compressed = compress_to_gzip(
             &serde_json::to_vec(&wrapper).context("Serializing RnoteFileWrapper failed.")?,
@@ -172,3 +199,4 @@ impl FileFormatSaver for RnoteFile {
         Ok(compressed)
     }
 }
+

@@ -1,4 +1,5 @@
 // Imports
+use crate::engine::EngineSnapshot;
 use crate::fileformats::rnoteformat::maj0min13::RnoteFileMaj0Min13;
 use anyhow::anyhow;
 use ijson::IValue;
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct RnoteFileMaj0Min15 {
     /// A snapshot of the engine.
     #[serde(rename = "engine_snapshot")]
-    pub engine_snapshot: ijson::IValue,
+    pub engine_snapshot: EngineSnapshot,
 }
 
 impl TryFrom<RnoteFileMaj0Min13> for RnoteFileMaj0Min15 {
@@ -108,7 +109,7 @@ impl TryFrom<RnoteFileMaj0Min13> for RnoteFileMaj0Min15 {
         //dbg!(&value);
 
         Ok(Self {
-            engine_snapshot: value.engine_snapshot,
+            engine_snapshot: ijson::from_value(&value.engine_snapshot)?,
         })
     }
 }

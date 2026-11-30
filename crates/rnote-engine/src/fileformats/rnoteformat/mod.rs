@@ -200,3 +200,75 @@ impl FileFormatSaver for RnoteFile {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_test_file(relative_path: &str) -> Vec<u8> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../").to_string() + relative_path;
+        std::fs::read(&path).unwrap_or_else(|e| panic!("Failed to read {relative_path}: {e:?}"))
+    }
+
+    #[test]
+    fn load_bundled_files() {
+        for relative_path in [
+            "misc/file-tests/v0-5-5-test.rnote",
+            "misc/file-tests/v0-5-13-test.rnote",
+            "misc/file-tests/v0-6-0-test.rnote",
+            "misc/file-tests/v0-9-0-test.rnote",
+            "misc/file-tests/v0-14-2-test.rnote",
+            "misc/file-tests/v0-15-0-test.rnote",
+        ] {
+            let file = RnoteFile::load_from_bytes(&read_test_file(relative_path))
+                .unwrap_or_else(|e| panic!("Failed to load {relative_path}: {e:?}"));
+            assert!(
+                !file.engine_snapshot.stroke_components.is_empty(),
+                "{relative_path} loaded without strokes"
+            );
+        }
+    }
+
+    /// The direct deserialization of the current version must match the previous
+    /// deserialization through an intermediate JSON value.
+    #[test]
+    fn current_format_direct_load_matches_value_load() {
+        let bytes = read_test_file("misc/file-tests/v0-15-0-test.rnote");
+        let direct = RnoteFile::load_from_bytes(&bytes).unwrap();
+
+        let wrapper =
+            serde_json::from_slice::<RnotefileWrapper>(&decompress_from_gzip(&bytes).unwrap())
+                .unwrap();
+        let via_value: crate::engine::EngineSnapshot = ijson::from_value(
+            wrapper
+                .data
+                .as_object()
+                .unwrap()
+                .get("engine_snapshot")
+                .unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            serde_json::to_value(&direct.engine_snapshot).unwrap(),
+            serde_json::to_value(&via_value).unwrap()
+        );
+    }
+
+    #[test]
+    fn current_format_roundtrip() {
+        for relative_path in [
+            "misc/file-tests/v0-14-2-test.rnote",
+            "misc/file-tests/v0-15-0-test.rnote",
+        ] {
+            let original = RnoteFile::load_from_bytes(&read_test_file(relative_path)).unwrap();
+            let bytes = original.save_as_bytes("test.rnote").unwrap();
+            let loaded = RnoteFile::load_from_bytes(&bytes).unwrap();
+
+            assert_eq!(
+                serde_json::to_value(&original.engine_snapshot).unwrap(),
+                serde_json::to_value(&loaded.engine_snapshot).unwrap(),
+                "{relative_path} changed in a save/load roundtrip"
+            );
+        }
+    }
+}

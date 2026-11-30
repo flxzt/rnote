@@ -1,6 +1,6 @@
 // Imports
 use super::resize::{ImageSizeOption, calculate_resize_ratio};
-use super::{Content, Stroke};
+use super::{Content, CropEdges, Stroke};
 use crate::Drawable;
 use crate::Image;
 use crate::document::Format;
@@ -126,6 +126,57 @@ impl BitmapImage {
         Ok(Self { image, rectangle })
     }
 
+    /// Returns a copy of this image with the given edges cropped off.
+    ///
+    /// The crop fractions are relative to the currently visible image.
+    pub fn cropped(&self, crop_edges: CropEdges) -> Option<Self> {
+        if !crop_edges.is_valid() {
+            return None;
+        }
+
+        let pixel_width = self.image.pixel_width;
+        let pixel_height = self.image.pixel_height;
+        if pixel_width == 0 || pixel_height == 0 {
+            return None;
+        }
+
+        let x = (crop_edges.left * pixel_width as f64).round() as u32;
+        let y = (crop_edges.top * pixel_height as f64).round() as u32;
+        let right = ((1.0 - crop_edges.right) * pixel_width as f64).round() as u32;
+        let bottom = ((1.0 - crop_edges.bottom) * pixel_height as f64).round() as u32;
+
+        let x = x.min(pixel_width - 1);
+        let y = y.min(pixel_height - 1);
+        let right = right.clamp(x + 1, pixel_width);
+        let bottom = bottom.clamp(y + 1, pixel_height);
+        let cropped_width = right - x;
+        let cropped_height = bottom - y;
+
+        let image = self.image.clone().into_imgbuf().ok()?;
+        let cropped_image = image::imageops::crop_imm(&image, x, y, cropped_width, cropped_height)
+            .to_image();
+        let new_image = Image::from(image::DynamicImage::ImageRgba8(cropped_image));
+
+        let old_extents = self.rectangle.cuboid.half_extents * 2.0;
+        let remaining = Vector2::new(
+            1.0 - crop_edges.left - crop_edges.right,
+            1.0 - crop_edges.top - crop_edges.bottom,
+        );
+        let local_offset = Vector2::new(
+            (crop_edges.left - crop_edges.right) * 0.5 * old_extents[0],
+            (crop_edges.top - crop_edges.bottom) * 0.5 * old_extents[1],
+        );
+
+        let mut rectangle = self.rectangle;
+        rectangle.cuboid.half_extents = old_extents * remaining * 0.5;
+        rectangle.affine = rectangle.affine * DAffine2::from_translation(local_offset);
+
+        Some(Self {
+            image: new_image,
+            rectangle,
+        })
+    }
+
     pub fn from_pdf_bytes(
         to_be_read: &[u8],
         pdf_import_prefs: PdfImportPrefs,
@@ -244,5 +295,70 @@ impl BitmapImage {
                 Self::from_image_bytes(&png_data, pos, ImageSizeOption::ImposeSize(size))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::strokes::CropEdges;
+    use rnote_compose::shapes::Shapeable;
+
+    fn bitmap_image(width: u32, height: u32) -> BitmapImage {
+        let image = image::RgbaImage::from_pixel(
+            width,
+            height,
+            image::Rgba([10, 20, 30, 255]),
+        );
+        let image = Image::from(image::DynamicImage::ImageRgba8(image));
+        let rectangle = Rectangle::from_half_extents(
+            Vector2::new(10.0, 10.0),
+            Vector2::new(width as f64 * 0.5, height as f64 * 0.5),
+        );
+
+        BitmapImage { image, rectangle }
+    }
+
+    #[test]
+    fn cropped_bitmap_updates_pixels_and_bounds() {
+        let bitmap = bitmap_image(4, 4);
+        let cropped = bitmap
+            .cropped(CropEdges::new(0.25, 0.25, 0.0, 0.0))
+            .unwrap();
+
+        assert_eq!(cropped.image.pixel_width, 2);
+        assert_eq!(cropped.image.pixel_height, 4);
+        assert_eq!(cropped.image.data.len(), 2 * 4 * 4);
+
+        let bounds = cropped.bounds();
+        assert!((bounds.mins[0] - 9.0).abs() < 1e-9);
+        assert!((bounds.maxs[0] - 11.0).abs() < 1e-9);
+        assert!((bounds.mins[1] - 8.0).abs() < 1e-9);
+        assert!((bounds.maxs[1] - 12.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cropped_bitmap_offsets_asymmetric_edges() {
+        let bitmap = bitmap_image(4, 4);
+        let cropped = bitmap
+            .cropped(CropEdges::new(0.25, 0.0, 0.0, 0.25))
+            .unwrap();
+
+        assert_eq!(cropped.image.pixel_width, 3);
+        assert_eq!(cropped.image.pixel_height, 3);
+
+        let bounds = cropped.bounds();
+        // Left edge moved in by 1, bottom edge moved in by 1.
+        assert!((bounds.mins[0] - 9.0).abs() < 1e-9);
+        assert!((bounds.maxs[0] - 12.0).abs() < 1e-9);
+        assert!((bounds.mins[1] - 8.0).abs() < 1e-9);
+        assert!((bounds.maxs[1] - 11.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn invalid_crop_is_rejected() {
+        let bitmap = bitmap_image(4, 4);
+        assert!(bitmap.cropped(CropEdges::new(0.6, 0.6, 0.0, 0.0)).is_none());
+        assert!(bitmap.cropped(CropEdges::new(-0.1, 0.0, 0.0, 0.0)).is_none());
     }
 }

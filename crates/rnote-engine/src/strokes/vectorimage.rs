@@ -1,7 +1,7 @@
 // Imports
 use super::content::GeneratedContentImages;
 use super::resize::{ImageSizeOption, calculate_resize_ratio};
-use super::{Content, Stroke};
+use super::{Content, CropEdges, Stroke};
 use crate::Image;
 use crate::document::Format;
 use crate::engine::import::{PdfImportPageSpacing, PdfImportPrefs};
@@ -32,6 +32,13 @@ pub struct VectorImage {
         with = "rnote_compose::serialize::glam_vector2_dp3"
     )]
     pub intrinsic_size: Vector2,
+    /// Offset of the visible part inside the original Svg, in Svg coordinates.
+    #[serde(
+        default,
+        rename = "crop_offset",
+        with = "rnote_compose::serialize::glam_vector2_dp3"
+    )]
+    pub crop_offset: Vector2,
     #[serde(rename = "rectangle")]
     pub rectangle: Rectangle,
 }
@@ -41,6 +48,7 @@ impl Default for VectorImage {
         Self {
             svg_data: String::default(),
             intrinsic_size: Vector2::ZERO,
+            crop_offset: Vector2::ZERO,
             rectangle: Rectangle::default(),
         }
     }
@@ -57,7 +65,10 @@ impl Content for VectorImage {
                 "viewBox",
                 format!(
                     "{:.3} {:.3} {:.3} {:.3}",
-                    0.0, 0.0, self.intrinsic_size[0], self.intrinsic_size[1]
+                    self.crop_offset[0],
+                    self.crop_offset[1],
+                    self.intrinsic_size[0],
+                    self.intrinsic_size[1]
                 ),
             )
             .set("preserveAspectRatio", "none")
@@ -138,6 +149,43 @@ impl Transformable for VectorImage {
 }
 
 impl VectorImage {
+    /// Returns a copy of this image with the given edges cropped off.
+    ///
+    /// The crop fractions are relative to the currently visible image.
+    pub fn cropped(&self, crop_edges: CropEdges) -> Option<Self> {
+        if !crop_edges.is_valid() {
+            return None;
+        }
+        if self.intrinsic_size[0] <= 0.0 || self.intrinsic_size[1] <= 0.0 {
+            return None;
+        }
+
+        let old_extents = self.rectangle.cuboid.half_extents * 2.0;
+        let remaining = Vector2::new(
+            1.0 - crop_edges.left - crop_edges.right,
+            1.0 - crop_edges.top - crop_edges.bottom,
+        );
+        let local_offset = Vector2::new(
+            (crop_edges.left - crop_edges.right) * 0.5 * old_extents[0],
+            (crop_edges.top - crop_edges.bottom) * 0.5 * old_extents[1],
+        );
+
+        let mut rectangle = self.rectangle;
+        rectangle.cuboid.half_extents = old_extents * remaining * 0.5;
+        rectangle.affine = rectangle.affine * DAffine2::from_translation(local_offset);
+
+        Some(Self {
+            svg_data: self.svg_data.clone(),
+            intrinsic_size: self.intrinsic_size * remaining,
+            crop_offset: self.crop_offset
+                + Vector2::new(
+                    crop_edges.left * self.intrinsic_size[0],
+                    crop_edges.top * self.intrinsic_size[1],
+                ),
+            rectangle,
+        })
+    }
+
     pub fn from_svg_str(
         svg_data: &str,
         pos: Vector2,
@@ -201,6 +249,7 @@ impl VectorImage {
         Ok(Self {
             svg_data,
             intrinsic_size,
+            crop_offset: Vector2::ZERO,
             rectangle,
         })
     }
@@ -319,5 +368,67 @@ impl VectorImage {
                 )
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::strokes::CropEdges;
+    use rnote_compose::shapes::Shapeable;
+
+    fn vector_image() -> VectorImage {
+        VectorImage::from_svg_str(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="8" height="4" fill="red"/></svg>"#,
+            Vector2::new(10.0, 10.0),
+            ImageSizeOption::RespectOriginalSize,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn cropped_vector_image_updates_viewbox_and_bounds() {
+        let image = vector_image();
+        let cropped = image
+            .cropped(CropEdges::new(0.25, 0.25, 0.0, 0.0))
+            .unwrap();
+
+        assert!((cropped.crop_offset[0] - 2.0).abs() < 1e-9);
+        assert!((cropped.crop_offset[1] - 0.0).abs() < 1e-9);
+        assert!((cropped.intrinsic_size[0] - 4.0).abs() < 1e-9);
+        assert!((cropped.intrinsic_size[1] - 4.0).abs() < 1e-9);
+
+        let bounds = cropped.bounds();
+        assert!((bounds.mins[0] - 12.0).abs() < 1e-9);
+        assert!((bounds.maxs[0] - 16.0).abs() < 1e-9);
+        assert!((bounds.mins[1] - 10.0).abs() < 1e-9);
+        assert!((bounds.maxs[1] - 14.0).abs() < 1e-9);
+
+        let svg = cropped.gen_svg().unwrap();
+        assert!(svg.svg_data.contains("viewBox=\"2.000 0.000 4.000 4.000\""));
+    }
+
+    #[test]
+    fn repeated_vector_crop_accumulates_offset() {
+        let image = vector_image();
+        let once = image
+            .cropped(CropEdges::new(0.25, 0.0, 0.0, 0.0))
+            .unwrap();
+        let twice = once
+            .cropped(CropEdges::new(0.25, 0.0, 0.0, 0.0))
+            .unwrap();
+
+        assert!((twice.crop_offset[0] - 3.5).abs() < 1e-9);
+        assert!((twice.intrinsic_size[0] - 4.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn vector_image_serde_defaults_crop_offset() {
+        let image = vector_image();
+        let mut value = serde_json::to_value(&image).unwrap();
+        value.as_object_mut().unwrap().remove("crop_offset");
+
+        let deserialized: VectorImage = serde_json::from_value(value).unwrap();
+        assert_eq!(deserialized.crop_offset, Vector2::ZERO);
     }
 }

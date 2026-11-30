@@ -76,6 +76,7 @@
         <file compressed="true">icons/scalable/actions/edit-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/edit-undo-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/emojichooser-symbolic.svg</file>
+        <file compressed="true">icons/scalable/actions/export-pdf-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/fill-color-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/focus-mode-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/keyboard-ctrl-space-shortcut-symbolic.svg</file>
@@ -137,6 +138,7 @@
         <file compressed="true">icons/scalable/actions/shapebuilder-quadrantcoordsystem2d-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/shapebuilder-rectangle-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/sidebar-reveal-symbolic.svg</file>
+        <file compressed="true">icons/scalable/actions/sticker-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/stroke-color-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/stylus-button-eraser-symbolic.svg</file>
         <file compressed="true">icons/scalable/actions/stylus-button-primary-symbolic.svg</file>

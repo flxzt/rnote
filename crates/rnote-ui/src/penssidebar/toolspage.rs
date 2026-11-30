@@ -1,10 +1,12 @@
 // Imports
 use crate::RnAppWindow;
+use gettextrs::gettext;
 use gtk4::{
-    Button, CompositeTemplate, MenuButton, Popover, ToggleButton, Widget, glib, glib::clone,
-    prelude::*, subclass::prelude::*,
+    Button, CompositeTemplate, FlowBox, Image, Label, MenuButton, Picture, Popover,
+    ScrolledWindow, ToggleButton, Widget, glib, glib::clone, prelude::*, subclass::prelude::*,
 };
 use rnote_engine::pens::pensconfig::toolsconfig::ToolStyle;
+use std::fs;
 
 mod imp {
     use super::*;
@@ -31,6 +33,16 @@ mod imp {
         #[template_child]
         pub(crate) verticalspace_limit_movement_horizontal_bordersrow:
             TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub(crate) sticker_scrolledwindow: TemplateChild<ScrolledWindow>,
+        #[template_child]
+        pub(crate) sticker_flowbox: TemplateChild<FlowBox>,
+        #[template_child]
+        pub(crate) sticker_empty_label: TemplateChild<Label>,
+        #[template_child]
+        pub(crate) stickers_menubutton: TemplateChild<MenuButton>,
+        #[template_child]
+        pub(crate) stickers_popover: TemplateChild<Popover>,
     }
 
     #[glib::object_subclass]
@@ -273,6 +285,112 @@ impl RnToolsPage {
                     }
                 }
             ));
+
+        // Refresh the sticker overview whenever the popover is opened.
+        imp.stickers_menubutton.connect_active_notify(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
+            #[weak]
+            appwindow,
+            move |menubutton| {
+                if menubutton.is_active() {
+                    toolspage.refresh_stickers(&appwindow);
+                }
+            }
+        ));
+
+        self.refresh_stickers(appwindow);
+    }
+
+    /// Reloads the sticker thumbnails from the sticker directory.
+    pub(crate) fn refresh_stickers(&self, appwindow: &RnAppWindow) {
+        let imp = self.imp();
+        let flowbox = imp.sticker_flowbox.get();
+        flowbox.remove_all();
+
+        let mut sticker_files = Vec::new();
+        if let Ok(stickers_dir) = crate::env::stickers_dir()
+            && let Ok(entries) = fs::read_dir(stickers_dir)
+        {
+            sticker_files.extend(entries.flatten().map(|entry| entry.path()).filter(|path| {
+                path.extension().and_then(|ext| ext.to_str()) == Some("json")
+            }));
+        }
+
+        // Newest stickers first.
+        sticker_files.sort_by_key(|path| {
+            fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
+        });
+        sticker_files.reverse();
+
+        for sticker_path in &sticker_files {
+            let Some(file_name) = sticker_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(ToOwned::to_owned)
+            else {
+                continue;
+            };
+            let thumbnail_path = sticker_path.with_extension("png");
+
+            let button = Button::new();
+            button.add_css_class("flat");
+            button.set_size_request(76, 76);
+            button.set_tooltip_text(Some(&file_name));
+
+            if thumbnail_path.exists() {
+                let picture = Picture::for_filename(&thumbnail_path);
+                picture.set_content_fit(gtk4::ContentFit::Contain);
+                picture.set_can_shrink(true);
+                picture.set_size_request(64, 64);
+                button.set_child(Some(&picture));
+            } else {
+                let image = Image::from_icon_name("sticker-symbolic");
+                image.set_pixel_size(40);
+                button.set_child(Some(&image));
+            }
+
+            button.connect_clicked(clone!(
+                #[weak(rename_to=toolspage)]
+                self,
+                #[weak]
+                appwindow,
+                move |_| {
+                    toolspage.insert_sticker(&appwindow, &file_name);
+                }
+            ));
+
+            flowbox.append(&button);
+        }
+
+        let is_empty = sticker_files.is_empty();
+        imp.sticker_scrolledwindow.set_visible(!is_empty);
+        imp.sticker_empty_label.set_visible(is_empty);
+    }
+
+    fn insert_sticker(&self, appwindow: &RnAppWindow, file_name: &str) {
+        let Some(canvas) = appwindow.active_tab_canvas() else {
+            return;
+        };
+        let Some(content) = appwindow.load_sticker(file_name) else {
+            appwindow
+                .overlays()
+                .dispatch_toast_error(&gettext("Failed to load sticker"));
+            return;
+        };
+        let Some(size) = content.size() else {
+            appwindow
+                .overlays()
+                .dispatch_toast_error(&gettext("Sticker is empty"));
+            return;
+        };
+
+        // Insert the sticker centered in the current view.
+        let pos = canvas.engine_ref().camera.viewport_center() - size * 0.5;
+        canvas.paste_stroke_content(content, pos);
+        self.imp().stickers_popover.popdown();
     }
 
     pub(crate) fn refresh_ui(&self, appwindow: &RnAppWindow) {

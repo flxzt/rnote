@@ -26,6 +26,7 @@ use crate::store::StrokeKey;
 use crate::store::render_comp::{self, RenderCompState};
 use crate::strokes::content::GeneratedContentImages;
 use crate::strokes::textstroke::{TextAttribute, TextStyle};
+use crate::strokes::{CropEdges, Stroke};
 use crate::{Camera, Document, PenHolder, StrokeStore};
 use crate::{SelectionCollision, WidgetFlags};
 use futures::StreamExt;
@@ -801,6 +802,56 @@ impl Engine {
 
     pub fn nothing_selected(&self) -> bool {
         self.store.selection_keys_unordered().is_empty()
+    }
+
+    /// Returns a copy of the single selected image stroke, if exactly one image is selected.
+    pub fn selected_image_stroke(&self) -> Option<Stroke> {
+        let keys = self.store.selection_keys_unordered();
+        if keys.len() != 1 {
+            return None;
+        }
+
+        match self.store.get_stroke_ref(keys[0])? {
+            stroke @ (Stroke::BitmapImage(_) | Stroke::VectorImage(_)) => Some(stroke.clone()),
+            _ => None,
+        }
+    }
+
+    /// Crops the selected image stroke by the given edges.
+    pub fn crop_selected_image(&mut self, crop_edges: CropEdges) -> WidgetFlags {
+        if !crop_edges.is_valid() {
+            return WidgetFlags::default();
+        }
+
+        let keys = self.store.selection_keys_unordered();
+        if keys.len() != 1 {
+            return WidgetFlags::default();
+        }
+        let key = keys[0];
+
+        let Some(stroke) = self.store.get_stroke_mut(key) else {
+            return WidgetFlags::default();
+        };
+        let Some(cropped_stroke) = stroke.cropped(crop_edges) else {
+            return WidgetFlags::default();
+        };
+        *stroke = cropped_stroke;
+
+        self.store.update_geometry_for_strokes(&[key]);
+        self.store.regenerate_rendering_in_viewport_threaded(
+            self.tasks_tx.clone(),
+            false,
+            self.camera.viewport(),
+            self.camera.image_scale(),
+        );
+
+        let mut widget_flags = self.doc_resize_autoexpand()
+            | self.current_pen_update_state()
+            | self.record(Instant::now())
+            | self.update_rendering_current_viewport();
+        widget_flags.store_modified = true;
+        widget_flags.redraw = true;
+        widget_flags
     }
 
     pub fn change_selection_stroke_colors(&mut self, stroke_color: Color) -> WidgetFlags {

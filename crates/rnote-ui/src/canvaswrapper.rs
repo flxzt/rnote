@@ -41,6 +41,7 @@ mod imp {
         pub(crate) canvas_drag_gesture: GestureDrag,
         pub(crate) canvas_zoom_gesture: GestureZoom,
         pub(crate) canvas_multi_press_gesture: GestureClick,
+        pub(crate) canvas_secondary_press_gesture: GestureClick,
         pub(crate) canvas_zoom_scroll_controller: EventControllerScroll,
         pub(crate) canvas_mouse_drag_middle_gesture: GestureDrag,
         pub(crate) canvas_alt_drag_gesture: GestureDrag,
@@ -80,6 +81,15 @@ mod imp {
             let canvas_multi_press_gesture = GestureClick::builder()
                 .name("canvas_multi_press_gesture")
                 .button(gdk::BUTTON_PRIMARY)
+                .exclusive(true)
+                .propagation_phase(PropagationPhase::Capture)
+                .build();
+
+            // Opens the context menu on right-click. Capture phase so the pen
+            // does not switch to the shaper and lose the current selection.
+            let canvas_secondary_press_gesture = GestureClick::builder()
+                .name("canvas_secondary_press_gesture")
+                .button(gdk::BUTTON_SECONDARY)
                 .exclusive(true)
                 .propagation_phase(PropagationPhase::Capture)
                 .build();
@@ -140,6 +150,7 @@ mod imp {
                 canvas_drag_gesture,
                 canvas_zoom_gesture,
                 canvas_multi_press_gesture,
+                canvas_secondary_press_gesture,
                 canvas_zoom_scroll_controller,
                 canvas_mouse_drag_middle_gesture,
                 canvas_alt_drag_gesture,
@@ -195,6 +206,8 @@ mod imp {
                 .add_controller(self.touch_two_finger_long_press_gesture.clone());
             self.canvas
                 .add_controller(self.touch_long_press_gesture.clone());
+            self.canvas
+                .add_controller(self.canvas_secondary_press_gesture.clone());
 
             // group
             self.touch_two_finger_long_press_gesture
@@ -843,6 +856,31 @@ mod imp {
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |_gesture, x, y| {
+                        let popover = canvaswrapper.contextmenu().popover();
+                        canvaswrapper
+                            .imp()
+                            .last_contextmenu_pos
+                            .set(Some(Vector2::new(x, y)));
+                        popover
+                            .set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 4, 4)));
+                        popover.popup();
+                    }
+                ));
+            }
+
+            {
+                // Context menu on right-click. Only when there is a selection:
+                // otherwise the secondary button keeps its temporary shaper pen
+                // shortcut (see `canvas::input`).
+                self.canvas_secondary_press_gesture.connect_pressed(clone!(
+                    #[weak(rename_to=canvaswrapper)]
+                    obj,
+                    move |gesture, _n_press, x, y| {
+                        if canvaswrapper.canvas().engine_ref().nothing_selected() {
+                            return;
+                        }
+                        gesture.set_state(EventSequenceState::Claimed);
+
                         let popover = canvaswrapper.contextmenu().popover();
                         canvaswrapper
                             .imp()

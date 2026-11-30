@@ -111,6 +111,8 @@ impl RnAppWindow {
         self.add_action(&action_import_file);
         let action_export_doc = gio::SimpleAction::new("export-doc", None);
         self.add_action(&action_export_doc);
+        let action_export_doc_pdf = gio::SimpleAction::new("export-doc-pdf", None);
+        self.add_action(&action_export_doc_pdf);
         let action_export_doc_pages = gio::SimpleAction::new("export-doc-pages", None);
         self.add_action(&action_export_doc_pages);
         let action_export_selection = gio::SimpleAction::new("export-selection", None);
@@ -130,6 +132,10 @@ impl RnAppWindow {
         let action_clipboard_paste_contextmenu =
             gio::SimpleAction::new("clipboard-paste-contextmenu", None);
         self.add_action(&action_clipboard_paste_contextmenu);
+        let action_save_as_sticker = gio::SimpleAction::new("save-as-sticker", None);
+        self.add_action(&action_save_as_sticker);
+        let action_crop_image = gio::SimpleAction::new("crop-image", None);
+        self.add_action(&action_crop_image);
         let action_active_tab_move_left = gio::SimpleAction::new("active-tab-move-left", None);
         self.add_action(&action_active_tab_move_left);
         let action_active_tab_move_right = gio::SimpleAction::new("active-tab-move-right", None);
@@ -1010,6 +1016,24 @@ impl RnAppWindow {
             }
         ));
 
+        // Export document as PDF
+        action_export_doc_pdf.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    appwindow,
+                    async move {
+                        let Some(canvas) = appwindow.active_tab_canvas() else {
+                            return;
+                        };
+                        dialogs::export::dialog_export_doc_pdf_quick(&appwindow, &canvas).await;
+                    }
+                ));
+            }
+        ));
+
         // Export document pages
         action_export_doc_pages.connect_activate(clone!(
             #[weak(rename_to=appwindow)]
@@ -1173,6 +1197,126 @@ impl RnAppWindow {
                 });
 
                 appwindow.clipboard_paste(last_contextmenu_pos);
+            }
+        ));
+
+        // Save selection as sticker
+        action_save_as_sticker.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    appwindow,
+                    async move {
+                        let Some(canvas) = appwindow.active_tab_canvas() else {
+                            return;
+                        };
+
+                        if canvas.engine_ref().nothing_selected() {
+                            appwindow
+                                .overlays()
+                                .dispatch_toast_error(&gettext("Save as sticker failed: nothing selected"));
+                            return;
+                        }
+
+                        // Fetch the selected strokes as clipboard content (JSON)
+                        let receiver = canvas.engine_ref().fetch_clipboard_content();
+                        let (content, _widget_flags) = match receiver.await {
+                            Ok(Ok((content, widget_flags))) => (content, widget_flags),
+                            Ok(Err(e)) => {
+                                error!("Fetching sticker content failed, Err: {e:?}");
+                                appwindow
+                                    .overlays()
+                                    .dispatch_toast_error(&gettext("Save as sticker failed"));
+                                return;
+                            }
+                            Err(e) => {
+                                error!("Awaiting sticker content failed, Err: {e:?}");
+                                appwindow
+                                    .overlays()
+                                    .dispatch_toast_error(&gettext("Save as sticker failed"));
+                                return;
+                            }
+                        };
+
+                        // Find the StrokeContent JSON and the rendered PNG thumbnail.
+                        let mut json_bytes = None;
+                        let mut png_bytes = None;
+                        for (bytes, mime) in content {
+                            if mime == StrokeContent::MIME_TYPE {
+                                json_bytes = Some(bytes);
+                            } else if mime == "image/png" {
+                                png_bytes = Some(bytes);
+                            }
+                        }
+
+                        let Some(json_bytes) = json_bytes else {
+                            appwindow
+                                .overlays()
+                                .dispatch_toast_error(&gettext("Save as sticker failed: no stroke data"));
+                            return;
+                        };
+
+                        let stickers_dir = match crate::env::stickers_dir() {
+                            Ok(d) => d,
+                            Err(e) => {
+                                error!("Failed to get stickers dir, Err: {e:?}");
+                                appwindow
+                                    .overlays()
+                                    .dispatch_toast_error(&gettext("Save as sticker failed"));
+                                return;
+                            }
+                        };
+
+                        // Save the sticker content and its thumbnail side by side.
+                        let sticker_id = format!("sticker_{}", uuid::Uuid::new_v4());
+                        let sticker_path = stickers_dir.join(format!("{sticker_id}.json"));
+                        if let Err(e) = std::fs::write(&sticker_path, &json_bytes) {
+                            error!("Failed to write sticker file, Err: {e:?}");
+                            appwindow
+                                .overlays()
+                                .dispatch_toast_error(&gettext("Save as sticker failed"));
+                            return;
+                        }
+                        if let Some(png_bytes) = png_bytes {
+                            let thumbnail_path = stickers_dir.join(format!("{sticker_id}.png"));
+                            if let Err(e) = std::fs::write(&thumbnail_path, &png_bytes) {
+                                error!("Failed to write sticker thumbnail, Err: {e:?}");
+                            }
+                        }
+
+                        appwindow
+                            .overlays()
+                            .penssidebar()
+                            .tools_page()
+                            .refresh_stickers(&appwindow);
+
+                        appwindow
+                            .overlays()
+                            .dispatch_toast_text(&gettext("Saved selection as sticker"), crate::overlays::TEXT_TOAST_TIMEOUT_DEFAULT);
+                    }
+                ));
+            }
+        ));
+
+        // Crop the selected image
+        action_crop_image.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                let Some(canvas) = appwindow.active_tab_canvas() else {
+                    return;
+                };
+
+                if canvas.engine_ref().selected_image_stroke().is_none() {
+                    appwindow.overlays().dispatch_toast_error(&gettext(
+                        "Select a single image with the selection tool to crop it",
+                    ));
+                    return;
+                }
+
+                dialogs::crop::dialog_crop_image(&appwindow, &canvas);
             }
         ));
     }

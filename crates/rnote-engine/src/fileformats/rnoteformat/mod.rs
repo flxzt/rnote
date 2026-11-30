@@ -63,9 +63,22 @@ fn decompress_from_gzip(compressed: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
     Ok(bytes)
 }
 
-/// The rnote file wrapper.
-///
-/// Used to extract and match the version up front, before deserializing the data.
+/// The rnote file version, deserialized without retaining the document data.
+#[derive(Debug, Deserialize)]
+struct RnotefileVersion {
+    #[serde(rename = "version")]
+    version: semver::Version,
+}
+
+/// The rnote file wrapper for the current file version.
+#[derive(Debug, Deserialize)]
+#[serde(rename = "rnotefile_wrapper")]
+struct RnotefileCurrentWrapper {
+    #[serde(rename = "data")]
+    data: RnoteFileMaj0Min15,
+}
+
+/// The rnote file wrapper used when upgrading older file versions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename = "rnotefile_wrapper")]
 struct RnotefileWrapper {
@@ -86,20 +99,28 @@ impl RnoteFile {
 
 impl FileFormatLoader for RnoteFile {
     fn load_from_bytes(bytes: &[u8]) -> anyhow::Result<Self> {
-        let wrapper = serde_json::from_slice::<RnotefileWrapper>(
-            &decompress_from_gzip(bytes).context("decompressing bytes failed.")?,
-        )
-        .context("deserializing RnotefileWrapper from bytes failed.")?;
-        debug!("loading rnote file v'{}'", wrapper.version);
+        let decompressed = decompress_from_gzip(bytes).context("decompressing bytes failed.")?;
+        let version = serde_json::from_slice::<RnotefileVersion>(&decompressed)
+            .context("deserializing RnotefileVersion from bytes failed.")?
+            .version;
+        debug!("loading rnote file v'{}'", version);
 
-        // Conversions for older file format versions happen here
+        // The current file version is deserialized straight into the engine snapshot,
+        // without building an intermediate JSON value tree.
         if semver::VersionReq::parse(">=0.15.0")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&version)
         {
-            ijson::from_value::<RnoteFileMaj0Min15>(&wrapper.data)
-                .context("deserializing RnoteFileMaj0Min15 failed.")
-        } else if semver::VersionReq::parse(">=0.13.0")
+            return serde_json::from_slice::<RnotefileCurrentWrapper>(&decompressed)
+                .map(|wrapper| wrapper.data)
+                .context("deserializing RnoteFileMaj0Min15 failed.");
+        }
+
+        let wrapper = serde_json::from_slice::<RnotefileWrapper>(&decompressed)
+            .context("deserializing RnotefileWrapper from bytes failed.")?;
+
+        // Conversions for older file format versions happen here
+        if semver::VersionReq::parse(">=0.13.0")
             .unwrap()
             .matches(&wrapper.version)
         {
@@ -160,9 +181,15 @@ impl FileFormatLoader for RnoteFile {
 
 impl FileFormatSaver for RnoteFile {
     fn save_as_bytes(&self, _file_name: &str) -> anyhow::Result<Vec<u8>> {
-        let wrapper = RnotefileWrapper {
+        #[derive(Serialize)]
+        struct RnotefileWrapperRef<'a> {
+            version: semver::Version,
+            data: &'a RnoteFile,
+        }
+
+        let wrapper = RnotefileWrapperRef {
             version: semver::Version::parse(Self::SEMVER).unwrap(),
-            data: ijson::to_value(self).context("converting RnoteFile to JSON value failed.")?,
+            data: self,
         };
         let compressed = compress_to_gzip(
             &serde_json::to_vec(&wrapper).context("Serializing RnoteFileWrapper failed.")?,
@@ -170,5 +197,78 @@ impl FileFormatSaver for RnoteFile {
         .context("compressing bytes failed.")?;
 
         Ok(compressed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_test_file(relative_path: &str) -> Vec<u8> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../").to_string() + relative_path;
+        std::fs::read(&path).unwrap_or_else(|e| panic!("Failed to read {relative_path}: {e:?}"))
+    }
+
+    #[test]
+    fn load_bundled_files() {
+        for relative_path in [
+            "misc/file-tests/v0-5-5-test.rnote",
+            "misc/file-tests/v0-5-13-test.rnote",
+            "misc/file-tests/v0-6-0-test.rnote",
+            "misc/file-tests/v0-9-0-test.rnote",
+            "misc/file-tests/v0-14-2-test.rnote",
+            "misc/file-tests/v0-15-0-test.rnote",
+        ] {
+            let file = RnoteFile::load_from_bytes(&read_test_file(relative_path))
+                .unwrap_or_else(|e| panic!("Failed to load {relative_path}: {e:?}"));
+            assert!(
+                !file.engine_snapshot.stroke_components.is_empty(),
+                "{relative_path} loaded without strokes"
+            );
+        }
+    }
+
+    /// The direct deserialization of the current version must match the previous
+    /// deserialization through an intermediate JSON value.
+    #[test]
+    fn current_format_direct_load_matches_value_load() {
+        let bytes = read_test_file("misc/file-tests/v0-15-0-test.rnote");
+        let direct = RnoteFile::load_from_bytes(&bytes).unwrap();
+
+        let wrapper =
+            serde_json::from_slice::<RnotefileWrapper>(&decompress_from_gzip(&bytes).unwrap())
+                .unwrap();
+        let via_value: crate::engine::EngineSnapshot = ijson::from_value(
+            wrapper
+                .data
+                .as_object()
+                .unwrap()
+                .get("engine_snapshot")
+                .unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            serde_json::to_value(&direct.engine_snapshot).unwrap(),
+            serde_json::to_value(&via_value).unwrap()
+        );
+    }
+
+    #[test]
+    fn current_format_roundtrip() {
+        for relative_path in [
+            "misc/file-tests/v0-14-2-test.rnote",
+            "misc/file-tests/v0-15-0-test.rnote",
+        ] {
+            let original = RnoteFile::load_from_bytes(&read_test_file(relative_path)).unwrap();
+            let bytes = original.save_as_bytes("test.rnote").unwrap();
+            let loaded = RnoteFile::load_from_bytes(&bytes).unwrap();
+
+            assert_eq!(
+                serde_json::to_value(&original.engine_snapshot).unwrap(),
+                serde_json::to_value(&loaded.engine_snapshot).unwrap(),
+                "{relative_path} changed in a save/load roundtrip"
+            );
+        }
     }
 }

@@ -247,3 +247,10 @@ toast {
     margin-left: 72px;
     margin-right: 72px;
 }
+
+/* Keep the color palette at exactly one row height. GTK otherwise uses the
+   overlay scrollbar's own minimum length as the scroller's minimum height.
+   Only the slider length is reduced, so the scrollbar keeps its normal width. */
+.colorpicker_scroller scrollbar > range > trough > slider {
+    min-height: 0px;
+}

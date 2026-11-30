@@ -37,47 +37,24 @@
           <object class="GtkSeparator"></object>
         </child>
         <child>
-          <object class="GtkBox" id="setter_box">
-            <property name="orientation">horizontal</property>
-            <property name="homogeneous">true</property>
-            <property name="spacing">6</property>
+          <!-- Show exactly one palette row; the second row is reached by
+               scrolling. The scrollbar minimum is reduced in style.css, because
+               GTK would otherwise keep the viewport taller than one row. -->
+          <object class="GtkScrolledWindow" id="setter_scroller">
             <style>
-              <class name="linked" />
+              <class name="colorpicker_scroller" />
             </style>
+            <property name="propagate-natural-width">true</property>
+            <property name="propagate-natural-height">false</property>
+            <property name="overlay-scrolling">true</property>
+            <property name="hscrollbar-policy">never</property>
+            <property name="vscrollbar-policy">automatic</property>
+            <property name="min-content-height">34</property>
+            <property name="max-content-height">34</property>
             <child>
-              <object class="RnColorSetter" id="setter_1">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_2">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_3">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_4">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_5">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_6">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_7">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_8">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_9">
+              <object class="GtkBox" id="setter_rows_box">
+                <property name="orientation">vertical</property>
+                <property name="spacing">6</property>
               </object>
             </child>
           </object>

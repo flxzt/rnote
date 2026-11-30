@@ -139,6 +139,17 @@
             </object>
           </child>
           <child>
+            <object class="GtkLabel" id="sticker_hint_label">
+              <property name="label" translatable="yes">Right-click or long-press a sticker to delete it.</property>
+              <property name="wrap">true</property>
+              <property name="justify">center</property>
+              <style>
+                <class name="caption" />
+                <class name="dim-label" />
+              </style>
+            </object>
+          </child>
+          <child>
             <object class="GtkLabel" id="sticker_empty_label">
               <property name="label" translatable="yes">No stickers saved yet.
 Select something with the selection tool, then right-click or long-press and choose "Save as Sticker".</property>

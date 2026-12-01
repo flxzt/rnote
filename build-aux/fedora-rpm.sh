@@ -79,7 +79,7 @@ else
     git clone --depth=1 --branch "$REPO_BRANCH" "$REPO_URL" "$SRC_DIR"
 fi
 
-VERSION="$(sed -nE "s/^project\('rnote'.*version:[[:space:]]*'([^']+)'.*/\1/p" "$SRC_DIR/meson.build" | head -n1)"
+VERSION="$(sed -nE "s/^project\([^)]*[,[:space:]]version:[[:space:]]*'([^']+)'.*/\1/p" "$SRC_DIR/meson.build" | head -n1)"
 VERSION="${VERSION:-0.15.0}"
 
 BUILD_DIR="$WORK_DIR/mesonbuild"
@@ -143,10 +143,12 @@ fi
 %{_bindir}/rnote-cli
 %{_datadir}/applications/com.github.flxzt.rnote.desktop
 %{_datadir}/glib-2.0/schemas/com.github.flxzt.rnote.gschema.xml
+%{_datadir}/fonts/rnote-fonts/
 %{_datadir}/icons/hicolor/*
 %{_datadir}/locale/*
 %{_datadir}/metainfo/com.github.flxzt.rnote.metainfo.xml
 %{_datadir}/mime/packages/com.github.flxzt.rnote.xml
+%{_datadir}/thumbnailers/rnote.thumbnailer
 %{_datadir}/rnote/
 
 %changelog

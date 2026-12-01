@@ -6,6 +6,7 @@
 
 use crate::{RnApp, RnAppWindow, RnCanvas};
 use base64::Engine as _;
+use futures::StreamExt;
 use gtk4::{gio, glib, prelude::*};
 use rnote_engine::engine::export::{DocPagesExportFormat, DocPagesExportPrefs};
 use rnote_engine::mcp::{
@@ -16,9 +17,30 @@ use std::io::{BufRead, BufReader, Write};
 use std::sync::mpsc;
 use tracing::{debug, error, warn};
 
+/// A unit of work sent from an IPC client thread to the GTK main thread.
+///
+/// The request is dispatched on the main thread (which owns the GTK objects) and
+/// the response is returned over the embedded channel.
+struct IpcJob {
+    req: McpIpcRequest,
+    resp: mpsc::SyncSender<McpIpcResponse>,
+}
+
 #[cfg(unix)]
 pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
     use std::os::unix::net::{UnixListener, UnixStream};
+
+    // Requests arrive on the IPC threads but must be handled on the GTK main
+    // thread, which owns the (non-`Send`) application and canvas objects. A
+    // local future drains the job queue on the main context; `spawn_local`
+    // does not require the future to be `Send`.
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<IpcJob>();
+    glib::MainContext::default().spawn_local(async move {
+        while let Some(job) = rx.next().await {
+            let resp = handle_request_on_main(&job.req, &app_weak);
+            let _ = job.resp.send(resp);
+        }
+    });
 
     std::thread::Builder::new()
         .name("rnote-mcp-ipc".to_string())
@@ -52,8 +74,8 @@ pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
                 let Ok(stream) = stream else {
                     continue;
                 };
-                let app_weak = app_weak.clone();
-                std::thread::spawn(move || handle_client(stream, app_weak));
+                let tx = tx.clone();
+                std::thread::spawn(move || handle_client(stream, tx));
             }
         })
         .ok();
@@ -63,7 +85,10 @@ pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
 pub(crate) fn start_ipc_server(_app_weak: glib::WeakRef<RnApp>) {}
 
 #[cfg(unix)]
-fn handle_client(stream: std::os::unix::net::UnixStream, app_weak: glib::WeakRef<RnApp>) {
+fn handle_client(
+    stream: std::os::unix::net::UnixStream,
+    tx: futures::channel::mpsc::UnboundedSender<IpcJob>,
+) {
     let Ok(reader_stream) = stream.try_clone() else {
         return;
     };
@@ -75,7 +100,7 @@ fn handle_client(stream: std::os::unix::net::UnixStream, app_weak: glib::WeakRef
         let trimmed = line.trim();
         if !trimmed.is_empty() {
             let response = match serde_json::from_str::<McpIpcRequest>(trimmed) {
-                Ok(req) => dispatch_to_main_thread(req, &app_weak),
+                Ok(req) => dispatch_to_main_thread(&tx, req),
                 Err(e) => McpIpcResponse::err(format!("Invalid IPC request: {e}")),
             };
             if let Ok(json) = serde_json::to_string(&response) {
@@ -88,16 +113,18 @@ fn handle_client(stream: std::os::unix::net::UnixStream, app_weak: glib::WeakRef
     }
 }
 
-fn dispatch_to_main_thread(req: McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) -> McpIpcResponse {
-    let (tx, rx) = mpsc::sync_channel(1);
-    let app_weak = app_weak.clone();
+fn dispatch_to_main_thread(
+    tx: &futures::channel::mpsc::UnboundedSender<IpcJob>,
+    req: McpIpcRequest,
+) -> McpIpcResponse {
+    let (resp_tx, resp_rx) = mpsc::sync_channel(1);
 
-    glib::MainContext::default().invoke(move || {
-        let resp = handle_request_on_main(&req, &app_weak);
-        let _ = tx.send(resp);
-    });
+    if tx.unbounded_send(IpcJob { req, resp: resp_tx }).is_err() {
+        return McpIpcResponse::err("GTK main thread dispatch channel is closed".to_string());
+    }
 
-    rx.recv()
+    resp_rx
+        .recv()
         .unwrap_or_else(|e| McpIpcResponse::err(format!("GTK main thread dispatch failed: {e}")))
 }
 

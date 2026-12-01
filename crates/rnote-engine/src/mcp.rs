@@ -1,0 +1,690 @@
+//! Model Context Protocol (MCP) types and Engine inspection/mutation helpers.
+//!
+//! Shared between `rnote-ui` (live open canvas IPC) and `rnote-cli` (stdio MCP server
+//! supporting both live open tabs and closed `.rnote` files on disk).
+
+use crate::WidgetFlags;
+use crate::engine::Engine;
+use crate::store::StrokeKey;
+use crate::store::chrono_comp::StrokeLayer;
+use crate::strokes::textstroke::TextStyle;
+use crate::strokes::{ShapeStroke, Stroke, TextStroke};
+use p2d::bounding_volume::Aabb;
+use p2d::glamx::DAffine2;
+use p2d::math::Vector2;
+use p2d::shape::Cuboid;
+use rnote_compose::shapes::{Arrow, Ellipse, Line, Polygon, Rectangle, Shape, Shapeable};
+use rnote_compose::style::smooth::SmoothOptions;
+use rnote_compose::{Color, Style};
+use serde::{Deserialize, Serialize};
+use slotmap::{Key, KeyData};
+use std::path::PathBuf;
+use std::time::Instant;
+
+/// Returns the default local Unix domain socket path for live `rnote-ui` IPC.
+pub fn default_ipc_socket_path() -> PathBuf {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("rnote-mcp.sock")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpDocumentInfo {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub format_width: f64,
+    pub format_height: f64,
+    pub format_dpi: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpCameraInfo {
+    pub viewport: [f64; 4],
+    pub zoom: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum McpStrokeDetails {
+    Text {
+        text: String,
+        x: f64,
+        y: f64,
+        font_size: f64,
+        markdown_enabled: bool,
+        color: [f64; 4],
+    },
+    Shape {
+        shape_kind: String,
+        summary: String,
+        color: Option<[f64; 4]>,
+    },
+    Brush {
+        n_segments: usize,
+        stroke_width: f64,
+        color: Option<[f64; 4]>,
+    },
+    Image {
+        width: f64,
+        height: f64,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpStrokeSummary {
+    pub id: u64,
+    pub kind: String,
+    pub bounds: [f64; 4],
+    pub details: McpStrokeDetails,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpDocumentContext {
+    pub document: McpDocumentInfo,
+    pub camera: McpCameraInfo,
+    pub stroke_count: usize,
+    pub strokes: Vec<McpStrokeSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "shape_type", rename_all = "snake_case")]
+pub enum McpShapeSpec {
+    Line {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+    },
+    Arrow {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+    },
+    Rectangle {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        #[serde(default)]
+        angle_rad: f64,
+    },
+    Ellipse {
+        cx: f64,
+        cy: f64,
+        rx: f64,
+        ry: f64,
+        #[serde(default)]
+        angle_rad: f64,
+    },
+    Polygon {
+        points: Vec<[f64; 2]>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum McpMutation {
+    AddText {
+        text: String,
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        font_size: Option<f64>,
+        #[serde(default)]
+        color: Option<[f64; 4]>,
+        #[serde(default)]
+        max_width: Option<f64>,
+        #[serde(default)]
+        markdown_enabled: Option<bool>,
+    },
+    AddShape {
+        shape: McpShapeSpec,
+        #[serde(default)]
+        stroke_width: Option<f64>,
+        #[serde(default)]
+        stroke_color: Option<[f64; 4]>,
+        #[serde(default)]
+        fill_color: Option<[f64; 4]>,
+    },
+    UpdateText {
+        stroke_id: u64,
+        text: String,
+    },
+    DeleteStrokes {
+        stroke_ids: Vec<u64>,
+    },
+    AddHtmlGraphic {
+        html: String,
+        #[serde(default)]
+        css: String,
+        #[serde(default)]
+        js: String,
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        width: Option<f64>,
+        #[serde(default)]
+        height: Option<f64>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpMutationResult {
+    pub affected_stroke_ids: Vec<u64>,
+    pub stroke_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpOpenTabInfo {
+    pub window_index: usize,
+    pub tab_index: usize,
+    pub is_active: bool,
+    pub title: String,
+    pub file_path: Option<String>,
+    pub unsaved_changes: bool,
+    pub stroke_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum McpIpcRequest {
+    ListOpenTabs,
+    InspectTab {
+        tab_index: Option<usize>,
+    },
+    RenderTabPng {
+        tab_index: Option<usize>,
+        bitmap_scalefactor: Option<f64>,
+    },
+    MutateTab {
+        tab_index: Option<usize>,
+        mutation: McpMutation,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpIpcResponse {
+    pub ok: bool,
+    pub data: Option<serde_json::Value>,
+    pub error: Option<String>,
+}
+
+impl McpIpcResponse {
+    pub fn ok(value: impl Serialize) -> Self {
+        match serde_json::to_value(value) {
+            Ok(data) => Self {
+                ok: true,
+                data: Some(data),
+                error: None,
+            },
+            Err(e) => Self::err(format!("Failed to serialize response: {e}")),
+        }
+    }
+
+    pub fn err(message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            data: None,
+            error: Some(message.into()),
+        }
+    }
+}
+
+fn color_to_arr(c: Color) -> [f64; 4] {
+    [c.r, c.g, c.b, c.a]
+}
+
+fn arr_to_color(a: [f64; 4]) -> Color {
+    Color::new(
+        a[0].clamp(0.0, 1.0),
+        a[1].clamp(0.0, 1.0),
+        a[2].clamp(0.0, 1.0),
+        a[3].clamp(0.0, 1.0),
+    )
+}
+
+fn aabb_to_arr(aabb: Aabb) -> [f64; 4] {
+    [aabb.mins.x, aabb.mins.y, aabb.maxs.x, aabb.maxs.y]
+}
+
+fn key_to_u64(key: StrokeKey) -> u64 {
+    key.data().as_ffi()
+}
+
+fn u64_to_key(id: u64) -> StrokeKey {
+    StrokeKey::from(KeyData::from_ffi(id))
+}
+
+/// Inspects an `Engine` and returns a structured summary of its document, camera, and strokes.
+pub fn inspect_engine(engine: &Engine) -> McpDocumentContext {
+    let doc = &engine.document;
+    let vp = engine.camera.viewport();
+    let keys = engine.store.stroke_keys_as_rendered();
+    let mut strokes = Vec::with_capacity(keys.len());
+
+    for key in keys {
+        let Some(stroke) = engine.store.get_stroke_ref(key) else {
+            continue;
+        };
+        let bounds = aabb_to_arr(stroke.bounds());
+        let (kind, details) = match stroke {
+            Stroke::TextStroke(ts) => {
+                let pos = ts.affine.translation;
+                (
+                    "text".to_string(),
+                    McpStrokeDetails::Text {
+                        text: ts.text.clone(),
+                        x: pos.x,
+                        y: pos.y,
+                        font_size: ts.text_style.font_size,
+                        markdown_enabled: ts.text_style.markdown_enabled,
+                        color: color_to_arr(ts.text_style.color),
+                    },
+                )
+            }
+            Stroke::ShapeStroke(ss) => {
+                let (shape_kind, summary) = describe_shape(&ss.shape);
+                (
+                    "shape".to_string(),
+                    McpStrokeDetails::Shape {
+                        shape_kind,
+                        summary,
+                        color: ss.style.stroke_color().map(color_to_arr),
+                    },
+                )
+            }
+            Stroke::BrushStroke(bs) => (
+                "brush".to_string(),
+                McpStrokeDetails::Brush {
+                    n_segments: bs.path.segments.len(),
+                    stroke_width: bs.style.stroke_width(),
+                    color: bs.style.stroke_color().map(color_to_arr),
+                },
+            ),
+            Stroke::VectorImage(vi) => {
+                let ext = vi.rectangle.cuboid.half_extents * 2.0;
+                (
+                    "vector_image".to_string(),
+                    McpStrokeDetails::Image {
+                        width: ext.x,
+                        height: ext.y,
+                    },
+                )
+            }
+            Stroke::BitmapImage(bi) => {
+                let ext = bi.rectangle.cuboid.half_extents * 2.0;
+                (
+                    "bitmap_image".to_string(),
+                    McpStrokeDetails::Image {
+                        width: ext.x,
+                        height: ext.y,
+                    },
+                )
+            }
+        };
+
+        strokes.push(McpStrokeSummary {
+            id: key_to_u64(key),
+            kind,
+            bounds,
+            details,
+        });
+    }
+
+    McpDocumentContext {
+        document: McpDocumentInfo {
+            x: doc.x,
+            y: doc.y,
+            width: doc.width,
+            height: doc.height,
+            format_width: doc.config.format.width(),
+            format_height: doc.config.format.height(),
+            format_dpi: doc.config.format.dpi(),
+        },
+        camera: McpCameraInfo {
+            viewport: aabb_to_arr(vp),
+            zoom: engine.camera.zoom(),
+        },
+        stroke_count: strokes.len(),
+        strokes,
+    }
+}
+
+fn describe_shape(shape: &Shape) -> (String, String) {
+    match shape {
+        Shape::Line(l) => (
+            "line".to_string(),
+            format!(
+                "({:.1}, {:.1}) -> ({:.1}, {:.1})",
+                l.start.x, l.start.y, l.end.x, l.end.y
+            ),
+        ),
+        Shape::Arrow(a) => (
+            "arrow".to_string(),
+            format!(
+                "({:.1}, {:.1}) -> ({:.1}, {:.1})",
+                a.start.x, a.start.y, a.tip.x, a.tip.y
+            ),
+        ),
+        Shape::Rectangle(r) => {
+            let ext = r.cuboid.half_extents * 2.0;
+            let c = r.affine.translation;
+            (
+                "rectangle".to_string(),
+                format!(
+                    "center=({:.1}, {:.1}) size={:.1}x{:.1}",
+                    c.x, c.y, ext.x, ext.y
+                ),
+            )
+        }
+        Shape::Ellipse(e) => {
+            let c = e.affine.translation;
+            (
+                "ellipse".to_string(),
+                format!(
+                    "center=({:.1}, {:.1}) radii=({:.1}, {:.1})",
+                    c.x, c.y, e.radii.x, e.radii.y
+                ),
+            )
+        }
+        Shape::Polygon(p) => (
+            "polygon".to_string(),
+            format!("{} vertices", p.path.len() + 1),
+        ),
+        Shape::Polyline(p) => (
+            "polyline".to_string(),
+            format!("{} vertices", p.path.len() + 1),
+        ),
+        Shape::QuadraticBezier(_) => ("quad_bezier".to_string(), "quadratic bezier".to_string()),
+        Shape::CubicBezier(_) => ("cubic_bezier".to_string(), "cubic bezier".to_string()),
+    }
+}
+
+fn build_shape(spec: McpShapeSpec) -> anyhow::Result<Shape> {
+    match spec {
+        McpShapeSpec::Line { x1, y1, x2, y2 } => Ok(Shape::Line(Line {
+            start: Vector2::new(x1, y1),
+            end: Vector2::new(x2, y2),
+        })),
+        McpShapeSpec::Arrow { x1, y1, x2, y2 } => Ok(Shape::Arrow(Arrow {
+            start: Vector2::new(x1, y1),
+            tip: Vector2::new(x2, y2),
+        })),
+        McpShapeSpec::Rectangle {
+            x,
+            y,
+            width,
+            height,
+            angle_rad,
+        } => {
+            if width <= 0.0 || height <= 0.0 {
+                anyhow::bail!("Rectangle width and height must be positive");
+            }
+            let half = Vector2::new(width * 0.5, height * 0.5);
+            let center = Vector2::new(x + half.x, y + half.y);
+            Ok(Shape::Rectangle(Rectangle {
+                cuboid: Cuboid::new(half),
+                affine: DAffine2::from_translation(center) * DAffine2::from_angle(angle_rad),
+            }))
+        }
+        McpShapeSpec::Ellipse {
+            cx,
+            cy,
+            rx,
+            ry,
+            angle_rad,
+        } => {
+            if rx <= 0.0 || ry <= 0.0 {
+                anyhow::bail!("Ellipse radii must be positive");
+            }
+            Ok(Shape::Ellipse(Ellipse {
+                radii: Vector2::new(rx, ry),
+                affine: DAffine2::from_translation(Vector2::new(cx, cy))
+                    * DAffine2::from_angle(angle_rad),
+            }))
+        }
+        McpShapeSpec::Polygon { points } => {
+            if points.len() < 3 {
+                anyhow::bail!("Polygon requires at least 3 points");
+            }
+            let start = Vector2::new(points[0][0], points[0][1]);
+            let path = points[1..]
+                .iter()
+                .map(|p| Vector2::new(p[0], p[1]))
+                .collect();
+            Ok(Shape::Polygon(Polygon { start, path }))
+        }
+    }
+}
+
+/// Applies an `McpMutation` to `Engine`, updating geometry, rendering, autoexpand, and undo history.
+pub fn apply_mutation(
+    engine: &mut Engine,
+    mutation: McpMutation,
+) -> anyhow::Result<(McpMutationResult, WidgetFlags)> {
+    let mut widget_flags = WidgetFlags::default();
+    let mut affected = Vec::new();
+
+    match mutation {
+        McpMutation::AddText {
+            text,
+            x,
+            y,
+            font_size,
+            color,
+            max_width,
+            markdown_enabled,
+        } => {
+            let mut style = TextStyle::default();
+            if let Some(fs) = font_size {
+                style.font_size = fs.clamp(TextStyle::FONT_SIZE_MIN, TextStyle::FONT_SIZE_MAX);
+            }
+            if let Some(c) = color {
+                style.color = arr_to_color(c);
+            }
+            if let Some(mw) = max_width {
+                style.set_max_width(Some(mw.max(50.0)));
+            }
+            style.markdown_enabled = markdown_enabled.unwrap_or(true);
+
+            let text_stroke = TextStroke::new(text, Vector2::new(x, y), style);
+            let key = engine.store.insert_stroke(
+                Stroke::TextStroke(text_stroke),
+                Some(StrokeLayer::UserLayer(0)),
+            );
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                engine.engine_tasks_tx(),
+                key,
+                engine.camera.viewport(),
+                engine.camera.image_scale(),
+            );
+            affected.push(key_to_u64(key));
+        }
+        McpMutation::AddShape {
+            shape,
+            stroke_width,
+            stroke_color,
+            fill_color,
+        } => {
+            let built_shape = build_shape(shape)?;
+            let mut smooth = SmoothOptions::default();
+            if let Some(w) = stroke_width {
+                smooth.stroke_width = w.clamp(0.1, 500.0);
+            }
+            if let Some(c) = stroke_color {
+                smooth.stroke_color = Some(arr_to_color(c));
+            }
+            if let Some(f) = fill_color {
+                smooth.fill_color = Some(arr_to_color(f));
+            }
+            let shape_stroke = ShapeStroke::new(built_shape, Style::Smooth(smooth));
+            let key = engine.store.insert_stroke(
+                Stroke::ShapeStroke(shape_stroke),
+                Some(StrokeLayer::UserLayer(0)),
+            );
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                engine.engine_tasks_tx(),
+                key,
+                engine.camera.viewport(),
+                engine.camera.image_scale(),
+            );
+            affected.push(key_to_u64(key));
+        }
+        McpMutation::UpdateText { stroke_id, text } => {
+            let key = u64_to_key(stroke_id);
+            let Some(Stroke::TextStroke(ts)) = engine.store.get_stroke_mut(key) else {
+                anyhow::bail!("Stroke {stroke_id} not found or is not a TextStroke");
+            };
+            ts.text = text;
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                engine.engine_tasks_tx(),
+                key,
+                engine.camera.viewport(),
+                engine.camera.image_scale(),
+            );
+            affected.push(stroke_id);
+        }
+        McpMutation::DeleteStrokes { stroke_ids } => {
+            let keys: Vec<StrokeKey> = stroke_ids
+                .iter()
+                .copied()
+                .map(u64_to_key)
+                .filter(|k| engine.store.get_stroke_ref(*k).is_some())
+                .collect();
+            if keys.is_empty() {
+                anyhow::bail!("No matching strokes found for deletion");
+            }
+            for &k in &keys {
+                affected.push(key_to_u64(k));
+            }
+            engine.store.set_trashed_keys(&keys, true);
+        }
+        McpMutation::AddHtmlGraphic {
+            html,
+            css,
+            js,
+            x,
+            y,
+            width,
+            height,
+        } => {
+            let w = width.unwrap_or(480.0);
+            let h = height.unwrap_or(320.0);
+            let stroke = crate::html_render::render_html_graphic(
+                &html,
+                &css,
+                &js,
+                Vector2::new(x, y),
+                w,
+                h,
+            )?;
+            let key = engine
+                .store
+                .insert_stroke(stroke, Some(StrokeLayer::UserLayer(0)));
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                engine.engine_tasks_tx(),
+                key,
+                engine.camera.viewport(),
+                engine.camera.image_scale(),
+            );
+            affected.push(key_to_u64(key));
+        }
+    }
+
+    widget_flags |= engine.doc_resize_autoexpand();
+    widget_flags |= engine.record(Instant::now());
+    widget_flags.store_modified = true;
+    widget_flags.redraw = true;
+
+    let stroke_count = engine.store.stroke_keys_as_rendered().len();
+    Ok((
+        McpMutationResult {
+            affected_stroke_ids: affected,
+            stroke_count,
+        },
+        widget_flags,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_inspect_and_mutate_roundtrip() {
+        let mut engine = Engine::default();
+
+        let (text_res, flags) = apply_mutation(
+            &mut engine,
+            McpMutation::AddText {
+                text: "# Hello\n$x^2 + y^2 = r^2$".to_string(),
+                x: 100.0,
+                y: 120.0,
+                font_size: Some(28.0),
+                color: Some([0.1, 0.2, 0.3, 1.0]),
+                max_width: None,
+                markdown_enabled: Some(true),
+            },
+        )
+        .unwrap();
+        assert!(flags.store_modified);
+        assert_eq!(text_res.stroke_count, 1);
+        let text_id = text_res.affected_stroke_ids[0];
+
+        let (shape_res, _) = apply_mutation(
+            &mut engine,
+            McpMutation::AddShape {
+                shape: McpShapeSpec::Rectangle {
+                    x: 80.0,
+                    y: 100.0,
+                    width: 200.0,
+                    height: 120.0,
+                    angle_rad: 0.0,
+                },
+                stroke_width: Some(3.0),
+                stroke_color: Some([0.0, 0.0, 0.0, 1.0]),
+                fill_color: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(shape_res.stroke_count, 2);
+
+        let ctx = inspect_engine(&engine);
+        assert_eq!(ctx.stroke_count, 2);
+        assert!(matches!(
+            &ctx.strokes[0].details,
+            McpStrokeDetails::Text { text, .. } if text.contains("Hello")
+        ));
+
+        let _ = apply_mutation(
+            &mut engine,
+            McpMutation::UpdateText {
+                stroke_id: text_id,
+                text: "Updated note".to_string(),
+            },
+        )
+        .unwrap();
+        let ctx2 = inspect_engine(&engine);
+        assert!(matches!(
+            &ctx2.strokes[0].details,
+            McpStrokeDetails::Text { text, .. } if text == "Updated note"
+        ));
+
+        let (del_res, _) = apply_mutation(
+            &mut engine,
+            McpMutation::DeleteStrokes {
+                stroke_ids: vec![text_id],
+            },
+        )
+        .unwrap();
+        assert_eq!(del_res.stroke_count, 1);
+    }
+}

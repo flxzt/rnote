@@ -389,9 +389,7 @@ mod tests {
     #[test]
     fn cropped_vector_image_updates_viewbox_and_bounds() {
         let image = vector_image();
-        let cropped = image
-            .cropped(CropEdges::new(0.25, 0.25, 0.0, 0.0))
-            .unwrap();
+        let cropped = image.cropped(CropEdges::new(0.25, 0.25, 0.0, 0.0)).unwrap();
 
         assert!((cropped.crop_offset[0] - 2.0).abs() < 1e-9);
         assert!((cropped.crop_offset[1] - 0.0).abs() < 1e-9);
@@ -411,12 +409,8 @@ mod tests {
     #[test]
     fn repeated_vector_crop_accumulates_offset() {
         let image = vector_image();
-        let once = image
-            .cropped(CropEdges::new(0.25, 0.0, 0.0, 0.0))
-            .unwrap();
-        let twice = once
-            .cropped(CropEdges::new(0.25, 0.0, 0.0, 0.0))
-            .unwrap();
+        let once = image.cropped(CropEdges::new(0.25, 0.0, 0.0, 0.0)).unwrap();
+        let twice = once.cropped(CropEdges::new(0.25, 0.0, 0.0, 0.0)).unwrap();
 
         assert!((twice.crop_offset[0] - 3.5).abs() < 1e-9);
         assert!((twice.intrinsic_size[0] - 4.5).abs() < 1e-9);

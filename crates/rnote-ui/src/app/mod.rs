@@ -65,6 +65,7 @@ mod imp {
             self.setup_buildables();
             obj.setup_actions();
             obj.setup_action_accels();
+            crate::mcp::start_ipc_server(obj.downgrade());
         }
 
         fn activate(&self) {

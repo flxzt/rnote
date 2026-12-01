@@ -272,6 +272,18 @@ pub fn snap_cardinal_angle(angle: f64, tolerance: f64) -> f64 {
     }
 }
 
+/// Snaps an angle within `tolerance` radians of a multiple of PI/4 (0°, 45°, 90°, ...)
+/// to that exact angle.
+pub fn snap_octant_angle(angle: f64, tolerance: f64) -> f64 {
+    let octant = std::f64::consts::FRAC_PI_4;
+    let nearest = (angle / octant).round() * octant;
+    if (angle - nearest).abs() <= tolerance {
+        nearest
+    } else {
+        angle
+    }
+}
+
 fn fit_line(points: &[Vector2]) -> Option<(Shape, f64)> {
     let n = points.len() as f64;
     let center = mean_point(points);
@@ -287,7 +299,7 @@ fn fit_line(points: &[Vector2]) -> Option<(Shape, f64)> {
     }
 
     let raw_angle = 0.5 * (2.0 * cxy).atan2(cxx - cyy);
-    let angle = snap_cardinal_angle(raw_angle, 0.06);
+    let angle = snap_octant_angle(raw_angle, 0.06);
     let mut direction = Vector2::new(angle.cos(), angle.sin());
     if direction.dot(points[points.len() - 1] - points[0]) < 0.0 {
         direction = -direction;
@@ -626,9 +638,15 @@ fn fit_rectangle(points: &[Vector2], diag: f64) -> Option<(Shape, f64)> {
     }
 
     let snapped_angle = snap_cardinal_angle(angle, 0.06);
+    let final_extents = if (half_extents.x / half_extents.y - 1.0).abs() <= 0.12 {
+        let side = (half_extents.x + half_extents.y) * 0.5;
+        Vector2::new(side, side)
+    } else {
+        half_extents
+    };
     Some((
         Shape::Rectangle(Rectangle {
-            cuboid: Cuboid::new(half_extents),
+            cuboid: Cuboid::new(final_extents),
             affine: DAffine2::from_translation(center) * DAffine2::from_angle(snapped_angle),
         }),
         error,

@@ -3,7 +3,10 @@ use super::latex::{self, MathMetrics};
 use super::textstroke::{TextAlignment, TextStyle};
 use kurbo::{Point, Rect, RoundedRect};
 use p2d::math::Vector2;
-use piet::{FontFamily, FontStyle, FontWeight, RenderContext, Text, TextAttribute, TextLayout, TextLayoutBuilder};
+use piet::{
+    FontFamily, FontStyle, FontWeight, RenderContext, Text, TextAttribute, TextLayout,
+    TextLayoutBuilder,
+};
 use rnote_compose::Color;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +31,10 @@ enum Block {
         indent: usize,
         marker: String,
         inlines: Vec<Inline>,
+    },
+    Table {
+        headers: Vec<Vec<Inline>>,
+        rows: Vec<Vec<Vec<Inline>>>,
     },
     HorizontalRule,
 }
@@ -133,7 +140,10 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
             let mut chars = rest.chars();
             chars.next();
             if let Some(escaped) = chars.next() {
-                if matches!(escaped, '\\' | '$' | '*' | '_' | '`' | '~' | '#' | '[' | ']') {
+                if matches!(
+                    escaped,
+                    '\\' | '$' | '*' | '_' | '`' | '~' | '#' | '[' | ']'
+                ) {
                     buf.push(escaped);
                     i += 1 + escaped.len_utf8();
                     continue;
@@ -192,11 +202,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                     && end > 0
                 {
                     push_text(out, std::mem::take(&mut buf), fmt, false);
-                    parse_inlines_with_fmt(
-                        &rest[2..2 + end],
-                        InlineFmt { bold: true, ..fmt },
-                        out,
-                    );
+                    parse_inlines_with_fmt(&rest[2..2 + end], InlineFmt { bold: true, ..fmt }, out);
                     i += 2 + end + 2;
                     continue;
                 }
@@ -211,7 +217,10 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                 push_text(out, std::mem::take(&mut buf), fmt, false);
                 parse_inlines_with_fmt(
                     &rest[2..2 + end],
-                    InlineFmt { strike: true, ..fmt },
+                    InlineFmt {
+                        strike: true,
+                        ..fmt
+                    },
                     out,
                 );
                 i += 2 + end + 2;
@@ -228,7 +237,10 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                 push_text(out, std::mem::take(&mut buf), fmt, false);
                 parse_inlines_with_fmt(
                     &rest[1..1 + end],
-                    InlineFmt { italic: true, ..fmt },
+                    InlineFmt {
+                        italic: true,
+                        ..fmt
+                    },
                     out,
                 );
                 i += 1 + end + 1;
@@ -250,7 +262,10 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                 push_text(out, std::mem::take(&mut buf), fmt, false);
                 parse_inlines_with_fmt(
                     &rest[1..1 + end],
-                    InlineFmt { italic: true, ..fmt },
+                    InlineFmt {
+                        italic: true,
+                        ..fmt
+                    },
                     out,
                 );
                 i += 1 + end + 1;
@@ -329,6 +344,24 @@ fn parse_list_item(line: &str) -> Option<(usize, String, &str)> {
     }
 
     None
+}
+
+fn parse_table_cells(line: &str) -> Vec<&str> {
+    let trimmed = line.trim().trim_start_matches('|').trim_end_matches('|');
+    trimmed.split('|').map(str::trim).collect()
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('|') {
+        return false;
+    }
+    let cells = parse_table_cells(trimmed);
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let s = c.trim_matches(':').trim();
+            s.len() >= 3 && s.chars().all(|ch| ch == '-')
+        })
 }
 
 fn parse_blocks(input: &str) -> Vec<Block> {
@@ -425,6 +458,33 @@ fn parse_blocks(input: &str) -> Vec<Block> {
             continue;
         }
 
+        // Markdown table (| col | col | followed by | --- | --- |)
+        if trimmed.starts_with('|')
+            && i + 1 < lines.len()
+            && is_table_separator(lines[i + 1].trim())
+        {
+            let headers = parse_table_cells(trimmed)
+                .into_iter()
+                .map(|cell| parse_inlines(cell))
+                .collect::<Vec<_>>();
+            i += 2;
+            let mut rows = Vec::new();
+            while i < lines.len() {
+                let row_trimmed = lines[i].trim();
+                if !row_trimmed.starts_with('|') || is_table_separator(row_trimmed) {
+                    break;
+                }
+                let cells = parse_table_cells(row_trimmed)
+                    .into_iter()
+                    .map(|cell| parse_inlines(cell))
+                    .collect();
+                rows.push(cells);
+                i += 1;
+            }
+            blocks.push(Block::Table { headers, rows });
+            continue;
+        }
+
         // List item
         if let Some((indent, marker, rest)) = parse_list_item(line) {
             blocks.push(Block::ListItem {
@@ -445,6 +505,9 @@ fn parse_blocks(input: &str) -> Vec<Block> {
                 || lt.starts_with("```")
                 || lt.starts_with("$$")
                 || lt.starts_with('>')
+                || (lt.starts_with('|')
+                    && i + 1 < lines.len()
+                    && is_table_separator(lines[i + 1].trim()))
                 || parse_heading(l).is_some()
                 || is_horizontal_rule(l)
                 || parse_list_item(l).is_some()
@@ -570,9 +633,9 @@ fn measure_word<T: Text>(
     code: bool,
     style: &TextStyle,
 ) -> (f64, f64, f64) {
-    if let Some(layout) =
-        build_run_layout(piet_text, word, font_size, bold, italic, strike, code, style)
-    {
+    if let Some(layout) = build_run_layout(
+        piet_text, word, font_size, bold, italic, strike, code, style,
+    ) {
         let size = layout.size();
         let pad = if code { font_size * 0.22 } else { 0.0 };
         let mut w = size.width.max(layout.trailing_whitespace_width());
@@ -622,8 +685,9 @@ fn tokenize_inlines<T: Text>(
             } => {
                 let bold = *bold || force_bold;
                 if *code {
-                    let (w, a, d) =
-                        measure_word(piet_text, text, font_size, bold, *italic, *strike, true, style);
+                    let (w, a, d) = measure_word(
+                        piet_text, text, font_size, bold, *italic, *strike, true, style,
+                    );
                     atoms.push(Atom::Word {
                         text: text.clone(),
                         bold,
@@ -939,6 +1003,40 @@ pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyl
                 total_w = total_w.max(left + mw + w);
                 total_h += h;
             }
+            Block::Table { headers, rows } => {
+                let num_cols = headers
+                    .len()
+                    .max(rows.iter().map(|r| r.len()).max().unwrap_or(0))
+                    .max(1);
+                let pad_x = fs * 0.45;
+                let pad_y = fs * 0.28;
+                let mut col_widths = vec![fs * 2.5; num_cols];
+                let mut row_heights = Vec::with_capacity(1 + rows.len());
+
+                let mut measure_row = |cells: &[Vec<Inline>], bold: bool| -> f64 {
+                    let mut max_h = fs * 1.3;
+                    for c in 0..num_cols {
+                        let empty = Vec::new();
+                        let cell = cells.get(c).unwrap_or(&empty);
+                        let atoms = tokenize_inlines(piet_text, cell, fs, bold, style);
+                        let lines = wrap_atoms(atoms, f64::INFINITY, fs);
+                        let (w, h) = measure_wrapped_lines(&lines, fs);
+                        col_widths[c] = col_widths[c].max(w + pad_x * 2.0);
+                        max_h = max_h.max(h + pad_y * 2.0);
+                    }
+                    max_h
+                };
+
+                row_heights.push(measure_row(headers, true));
+                for row in rows {
+                    row_heights.push(measure_row(row, false));
+                }
+
+                let table_w: f64 = col_widths.iter().sum();
+                let table_h: f64 = row_heights.iter().sum();
+                total_w = total_w.max(table_w);
+                total_h += table_h;
+            }
             Block::HorizontalRule => {
                 let w = if max_w_limit.is_finite() {
                     max_w_limit
@@ -1036,7 +1134,13 @@ pub fn draw_markdown(
                     let h = sz.height + 2.0 * pad;
                     let bg = piet::Color::rgba8(128, 128, 128, 28);
                     let border = piet::Color::rgba8(128, 128, 128, 70);
-                    let rr = RoundedRect::new(0.0, y, w.max(box_w.min(sz.width + 2.0 * pad)), y + h, fs * 0.2);
+                    let rr = RoundedRect::new(
+                        0.0,
+                        y,
+                        w.max(box_w.min(sz.width + 2.0 * pad)),
+                        y + h,
+                        fs * 0.2,
+                    );
                     cx.fill(rr, &bg);
                     cx.stroke(rr, &border, 1.0);
                     cx.draw_text(&layout, Point::new(pad, y + pad));
@@ -1065,10 +1169,7 @@ pub fn draw_markdown(
                     }
                 }
                 let bar_color = piet::Color::rgba8(120, 120, 140, 140);
-                cx.fill(
-                    Rect::new(fs * 0.15, start_y, fs * 0.32, y),
-                    &bar_color,
-                );
+                cx.fill(Rect::new(fs * 0.15, start_y, fs * 0.32, y), &bar_color);
             }
             Block::ListItem {
                 indent,
@@ -1098,6 +1199,88 @@ pub fn draw_markdown(
                     );
                     y = next_y;
                 }
+            }
+            Block::Table { headers, rows } => {
+                let num_cols = headers
+                    .len()
+                    .max(rows.iter().map(|r| r.len()).max().unwrap_or(0))
+                    .max(1);
+                let pad_x = fs * 0.45;
+                let pad_y = fs * 0.28;
+                let mut col_widths = vec![fs * 2.5; num_cols];
+                let mut all_rows: Vec<(bool, Vec<Vec<Atom>>)> = Vec::with_capacity(1 + rows.len());
+                let mut row_heights = Vec::with_capacity(1 + rows.len());
+
+                let mut prep_row = |cells: &[Vec<Inline>], bold: bool| {
+                    let mut max_h = fs * 1.3;
+                    let mut row_atoms = Vec::with_capacity(num_cols);
+                    for c in 0..num_cols {
+                        let empty = Vec::new();
+                        let cell = cells.get(c).unwrap_or(&empty);
+                        let atoms = tokenize_inlines(cx.text(), cell, fs, bold, style);
+                        let lines = wrap_atoms(atoms.clone(), f64::INFINITY, fs);
+                        let (w, h) = measure_wrapped_lines(&lines, fs);
+                        col_widths[c] = col_widths[c].max(w + pad_x * 2.0);
+                        max_h = max_h.max(h + pad_y * 2.0);
+                        row_atoms.push(atoms);
+                    }
+                    row_heights.push(max_h);
+                    all_rows.push((bold, row_atoms));
+                };
+
+                prep_row(headers, true);
+                for row in rows {
+                    prep_row(row, false);
+                }
+
+                let table_w: f64 = col_widths.iter().sum();
+                let table_h: f64 = row_heights.iter().sum();
+                let header_bg = piet::Color::rgba8(128, 128, 140, 38);
+                let border_color = piet::Color::rgba8(128, 128, 140, 110);
+
+                // Header background
+                if let Some(&hh) = row_heights.first() {
+                    cx.fill(Rect::new(0.0, y, table_w, y + hh), &header_bg);
+                }
+
+                // Draw cells
+                let mut cur_y = y;
+                for ((_bold, row_atoms), &rh) in all_rows.iter().zip(&row_heights) {
+                    let mut cur_x = 0.0;
+                    for (atoms, &cw) in row_atoms.iter().zip(&col_widths) {
+                        let wrapped = wrap_atoms(atoms.clone(), (cw - pad_x * 2.0).max(1.0), fs);
+                        let _ = draw_wrapped_lines(
+                            cx,
+                            &wrapped,
+                            cur_x + pad_x,
+                            cur_y + pad_y,
+                            (cw - pad_x * 2.0).max(1.0),
+                            fs,
+                            style,
+                        );
+                        cur_x += cw;
+                    }
+                    cur_y += rh;
+                    cx.stroke(
+                        kurbo::Line::new((0.0, cur_y), (table_w, cur_y)),
+                        &border_color,
+                        1.0,
+                    );
+                }
+
+                // Outer border and column dividers
+                cx.stroke(Rect::new(0.0, y, table_w, y + table_h), &border_color, 1.2);
+                let mut col_x = 0.0;
+                for &cw in &col_widths[..col_widths.len().saturating_sub(1)] {
+                    col_x += cw;
+                    cx.stroke(
+                        kurbo::Line::new((col_x, y), (col_x, y + table_h)),
+                        &border_color,
+                        1.0,
+                    );
+                }
+
+                y += table_h;
             }
             Block::HorizontalRule => {
                 let rule_y = y + fs * 0.25;
@@ -1235,5 +1418,24 @@ let x = 1;
         let no_space = measure_markdown(&mut text, "$f(x)$f", &style);
         let with_space = measure_markdown(&mut text, "$f(x)$ f", &style);
         assert!(with_space.x > no_space.x);
+    }
+
+    #[test]
+    fn parse_and_measure_markdown_table() {
+        let md = "| Name | Wert |\n| --- | --- |\n| $x^2$ | **42** |\n| $y$ | 99 |";
+        let blocks = parse_blocks(md);
+        assert_eq!(blocks.len(), 1);
+        match &blocks[0] {
+            Block::Table { headers, rows } => {
+                assert_eq!(headers.len(), 2);
+                assert_eq!(rows.len(), 2);
+            }
+            other => panic!("Expected Table, got {other:?}"),
+        }
+
+        let mut text = piet_cairo::CairoText::new();
+        let style = TextStyle::default();
+        let size = measure_markdown(&mut text, md, &style);
+        assert!(size.x > 40.0 && size.y > 40.0);
     }
 }

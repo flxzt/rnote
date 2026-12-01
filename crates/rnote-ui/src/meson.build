@@ -67,6 +67,7 @@ rnote_ui_sources = files(
     'iconpicker.rs',
     'main.rs',
     'mainheader.rs',
+    'mcp.rs',
     'overlays.rs',
     'penpicker.rs',
     'penssidebar/brushpage.rs',

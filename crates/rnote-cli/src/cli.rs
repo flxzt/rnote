@@ -1,5 +1,5 @@
 // Imports
-use crate::{create, export, import, test, thumbnail};
+use crate::{create, export, import, mcp, test, thumbnail};
 use anyhow::Context;
 use clap::Parser;
 use rnote_compose::SplitOrder;
@@ -93,6 +93,8 @@ pub(crate) enum Command {
         /// The new rnote file path.
         rnote_file: PathBuf,
     },
+    /// Run a Model Context Protocol (MCP) JSON-RPC server over stdio.
+    Mcp,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, Default)]
@@ -291,6 +293,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             create::run_create(&new_rnote_file).await?;
             println!("File creation finished!");
         }
+        Command::Mcp => {
+            mcp::run_mcp_stdio().await?;
+        }
     }
 
     Ok(())
@@ -301,6 +306,7 @@ fn initialize_tracing() -> anyhow::Result<()> {
 
     tracing_subscriber::fmt()
         .compact()
+        .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_timer(timer)
         .try_init()

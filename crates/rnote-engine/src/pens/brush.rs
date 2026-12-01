@@ -24,11 +24,28 @@ use rnote_compose::shapes::fitting::fit_shape;
 use rnote_compose::style::smooth::SmoothOptions;
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
+enum SnappedShapeControl {
+    Line,
+    ClosedShape {
+        center: Vector2,
+        initial_dist: f64,
+        base_shape: rnote_compose::Shape,
+    },
+    Arc,
+}
+
+#[derive(Debug, Clone)]
 enum HoldSnapState {
-    Armed { last_movement: Instant },
+    Armed {
+        last_movement: Instant,
+    },
     Checked,
-    Snapped,
+    Snapped {
+        control: SnappedShapeControl,
+        indicator_pos: Option<Vector2>,
+        snapped_to_existing: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -171,7 +188,7 @@ impl PenBehaviour for Brush {
                 },
                 PenEvent::Cancel,
             ) => {
-                if !matches!(hold_snap, HoldSnapState::Snapped)
+                if !matches!(hold_snap, HoldSnapState::Snapped { .. })
                     && let Some(Stroke::BrushStroke(brushstroke)) =
                         engine_view.store.get_stroke_mut(*current_stroke_key)
                 {
@@ -217,7 +234,12 @@ impl PenBehaviour for Brush {
                 },
                 pen_event,
             ) => {
-                if matches!(hold_snap, HoldSnapState::Snapped) {
+                if let HoldSnapState::Snapped {
+                    control,
+                    indicator_pos,
+                    snapped_to_existing,
+                } = hold_snap
+                {
                     match pen_event {
                         PenEvent::Up { .. } => {
                             engine_view
@@ -237,6 +259,7 @@ impl PenBehaviour for Brush {
 
                             widget_flags |= engine_view.store.record(Instant::now());
                             widget_flags.store_modified = true;
+                            widget_flags.redraw = true;
 
                             EventResult {
                                 handled: true,
@@ -245,32 +268,71 @@ impl PenBehaviour for Brush {
                             }
                         }
                         PenEvent::Down { element, .. } => {
-                            // Allow aiming a snapped line's endpoint while still holding the pen down.
-                            if let Some(Stroke::ShapeStroke(shapestroke)) =
-                                engine_view.store.get_stroke_mut(*current_stroke_key)
-                                && let rnote_compose::Shape::Line(line) = &mut shapestroke.shape
-                            {
-                                let delta = element.pos - line.start;
-                                let len = delta.length();
-                                if len > 1e-3 {
-                                    let raw_angle = delta.y.atan2(delta.x);
-                                    let angle = rnote_compose::shapes::fitting::snap_cardinal_angle(
-                                        raw_angle, 0.06,
+                            let snap_radius = Self::EXISTING_SNAP_RADIUS
+                                / engine_view.camera.total_zoom().max(0.1);
+                            match control {
+                                SnappedShapeControl::Line => {
+                                    let snap_target = crate::snap::find_snap_point(
+                                        engine_view.store,
+                                        Some(*current_stroke_key),
+                                        element.pos,
+                                        snap_radius,
                                     );
-                                    line.end =
-                                        line.start + Vector2::new(angle.cos(), angle.sin()) * len;
-                                    engine_view
-                                        .store
-                                        .update_geometry_for_stroke(*current_stroke_key);
-                                    engine_view.store.regenerate_rendering_for_stroke_threaded(
-                                        engine_view.tasks_tx.clone(),
-                                        *current_stroke_key,
-                                        engine_view.camera.viewport(),
-                                        engine_view.camera.image_scale(),
-                                    );
-                                    widget_flags.redraw = true;
+                                    if let Some(Stroke::ShapeStroke(shapestroke)) =
+                                        engine_view.store.get_stroke_mut(*current_stroke_key)
+                                        && let rnote_compose::Shape::Line(line) =
+                                            &mut shapestroke.shape
+                                    {
+                                        if let Some(target) = snap_target {
+                                            line.end = target.pos;
+                                            *indicator_pos = Some(target.pos);
+                                            *snapped_to_existing = true;
+                                        } else {
+                                            let delta = element.pos - line.start;
+                                            let len = delta.length();
+                                            if len > 1e-3 {
+                                                let raw_angle = delta.y.atan2(delta.x);
+                                                let angle =
+                                                    rnote_compose::shapes::fitting::snap_octant_angle(
+                                                        raw_angle, 0.06,
+                                                    );
+                                                let aimed_end = line.start
+                                                    + Vector2::new(angle.cos(), angle.sin()) * len;
+                                                line.end = aimed_end;
+                                                *indicator_pos = Some(aimed_end);
+                                                *snapped_to_existing = false;
+                                            }
+                                        }
+                                    }
                                 }
+                                SnappedShapeControl::ClosedShape {
+                                    center,
+                                    initial_dist,
+                                    base_shape,
+                                } => {
+                                    let dist = (element.pos - *center).length();
+                                    let scale = (dist / (*initial_dist).max(1.0)).clamp(0.2, 4.0);
+                                    if let Some(Stroke::ShapeStroke(shapestroke)) =
+                                        engine_view.store.get_stroke_mut(*current_stroke_key)
+                                    {
+                                        shapestroke.shape =
+                                            scale_shape_around_center(base_shape, *center, scale);
+                                        *indicator_pos = Some(element.pos);
+                                        *snapped_to_existing = false;
+                                    }
+                                }
+                                SnappedShapeControl::Arc => {}
                             }
+                            engine_view
+                                .store
+                                .update_geometry_for_stroke(*current_stroke_key);
+                            engine_view.store.regenerate_rendering_for_stroke_threaded(
+                                engine_view.tasks_tx.clone(),
+                                *current_stroke_key,
+                                engine_view.camera.viewport(),
+                                engine_view.camera.image_scale(),
+                            );
+                            widget_flags.redraw = true;
                             EventResult {
                                 handled: true,
                                 propagate: EventPropagation::Stop,
@@ -422,6 +484,7 @@ impl Brush {
         let BrushState::Drawing {
             path_builder,
             current_stroke_key,
+            hold_anchor,
             hold_snap,
             ..
         } = &mut self.state
@@ -431,7 +494,7 @@ impl Brush {
 
         let last_movement = match *hold_snap {
             HoldSnapState::Armed { last_movement } => last_movement,
-            HoldSnapState::Checked | HoldSnapState::Snapped => return,
+            HoldSnapState::Checked | HoldSnapState::Snapped { .. } => return,
         };
 
         // Keep the tick callback running silently while the pen is held still.
@@ -465,13 +528,74 @@ impl Brush {
         // Include any uncommitted/smoothed tail still buffered in the path builder.
         points.extend(path_builder.buffered_points());
 
-        let Some(shape) = fit_shape(&points) else {
+        let Some(fitted_shape) = fit_shape(&points) else {
             // Keep `Checked` (not `Snapped`) so the brush preview continues rendering.
             *hold_snap = HoldSnapState::Checked;
             return;
         };
 
-        *hold_snap = HoldSnapState::Snapped;
+        // Record the original freehand stroke first so Ctrl+Z reverts to freehand before deleting.
+        let _ = engine_view.store.record(now);
+
+        let snap_radius = Self::EXISTING_SNAP_RADIUS / engine_view.camera.total_zoom().max(0.1);
+        let (shape, existing_snap_pos) = crate::snap::snap_shape_to_store(
+            engine_view.store,
+            Some(current_stroke_key),
+            fitted_shape,
+            snap_radius,
+        );
+
+        let (control, indicator_pos) = match &shape {
+            rnote_compose::Shape::Line(line) => (
+                SnappedShapeControl::Line,
+                Some(existing_snap_pos.unwrap_or(line.end)),
+            ),
+            rnote_compose::Shape::Rectangle(rect) => {
+                let center = rect.affine.translation;
+                let dist = (*hold_anchor - center).length().max(8.0);
+                (
+                    SnappedShapeControl::ClosedShape {
+                        center,
+                        initial_dist: dist,
+                        base_shape: shape.clone(),
+                    },
+                    Some(*hold_anchor),
+                )
+            }
+            rnote_compose::Shape::Ellipse(ellipse) => {
+                let center = ellipse.affine.translation;
+                let dist = (*hold_anchor - center).length().max(8.0);
+                (
+                    SnappedShapeControl::ClosedShape {
+                        center,
+                        initial_dist: dist,
+                        base_shape: shape.clone(),
+                    },
+                    Some(*hold_anchor),
+                )
+            }
+            rnote_compose::Shape::Polygon(poly) => {
+                let count = (poly.path.len() + 1) as f64;
+                let sum = poly.start + poly.path.iter().copied().sum::<Vector2>();
+                let center = sum / count;
+                let dist = (*hold_anchor - center).length().max(8.0);
+                (
+                    SnappedShapeControl::ClosedShape {
+                        center,
+                        initial_dist: dist,
+                        base_shape: shape.clone(),
+                    },
+                    Some(*hold_anchor),
+                )
+            }
+            _ => (SnappedShapeControl::Arc, existing_snap_pos),
+        };
+
+        *hold_snap = HoldSnapState::Snapped {
+            control,
+            indicator_pos,
+            snapped_to_existing: existing_snap_pos.is_some(),
+        };
         engine_view.animation.request_redraw();
 
         let mut style = engine_view
@@ -522,13 +646,20 @@ impl DrawableOnDoc for Brush {
                 path_builder,
                 hold_snap,
                 ..
-            } => {
-                if matches!(hold_snap, HoldSnapState::Snapped) {
-                    None
-                } else {
-                    path_builder.bounds(&style, engine_view.camera.zoom())
+            } => match hold_snap {
+                HoldSnapState::Snapped {
+                    indicator_pos: Some(pos),
+                    ..
+                } => {
+                    let r = 14.0 / engine_view.camera.total_zoom().max(0.1);
+                    Some(Aabb::from_half_extents(*pos, Vector2::splat(r)))
                 }
-            }
+                HoldSnapState::Snapped {
+                    indicator_pos: None,
+                    ..
+                } => None,
+                _ => path_builder.bounds(&style, engine_view.camera.zoom()),
+            },
         }
     }
 
@@ -547,9 +678,24 @@ impl DrawableOnDoc for Brush {
                 hold_snap,
                 ..
             } => {
-                // The stroke was already replaced by the snapped shape, don't
-                // draw the rough preview on top of it anymore.
-                if matches!(hold_snap, HoldSnapState::Snapped) {
+                if let HoldSnapState::Snapped {
+                    indicator_pos,
+                    snapped_to_existing,
+                    ..
+                } = hold_snap
+                {
+                    if let Some(pos) = indicator_pos {
+                        let zoom = engine_view.camera.total_zoom().max(0.1);
+                        let radius = 6.0 / zoom;
+                        let accent = piet::Color::rgba8(53, 132, 228, 220);
+                        let ring = kurbo::Circle::new((pos.x, pos.y), radius);
+                        cx.stroke(ring, &accent, 2.0 / zoom);
+                        if *snapped_to_existing {
+                            let halo = kurbo::Circle::new((pos.x, pos.y), radius * 1.8);
+                            let halo_color = piet::Color::rgba8(53, 132, 228, 110);
+                            cx.stroke(halo, &halo_color, 1.5 / zoom);
+                        }
+                    }
                     cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
                     return Ok(());
                 }
@@ -580,6 +726,8 @@ impl Brush {
     const HOLD_DURATION: Duration = Duration::from_millis(600);
     /// Movement (in document units at zoom 1) that cancels the hold detection.
     const HOLD_MOVE_THRESHOLD: f64 = 3.0;
+    /// Snap radius (in document units at zoom 1) for snapping to existing shape points.
+    const EXISTING_SNAP_RADIUS: f64 = 16.0;
 
     fn get_preview_style(engine_view: &EngineView) -> Style {
         let mut style = engine_view
@@ -595,6 +743,30 @@ impl Brush {
 
         style
     }
+}
+
+fn scale_shape_around_center(
+    base_shape: &rnote_compose::Shape,
+    center: Vector2,
+    scale: f64,
+) -> rnote_compose::Shape {
+    let mut scaled = base_shape.clone();
+    match &mut scaled {
+        rnote_compose::Shape::Rectangle(rect) => {
+            rect.cuboid.half_extents *= scale;
+        }
+        rnote_compose::Shape::Ellipse(ellipse) => {
+            ellipse.radii *= scale;
+        }
+        rnote_compose::Shape::Polygon(poly) => {
+            poly.start = center + (poly.start - center) * scale;
+            for pt in &mut poly.path {
+                *pt = center + (*pt - center) * scale;
+            }
+        }
+        _ => {}
+    }
+    scaled
 }
 
 #[cfg(feature = "ui")]

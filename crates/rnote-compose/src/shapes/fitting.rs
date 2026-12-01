@@ -261,6 +261,17 @@ fn fit_circle(points: &[Vector2]) -> Option<(Vector2, f64)> {
     Some((origin + Vector2::new(a, b), radius_sq.sqrt()))
 }
 
+/// Snaps an angle within `tolerance` radians of a multiple of PI/2 to that exact cardinal angle.
+pub fn snap_cardinal_angle(angle: f64, tolerance: f64) -> f64 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let nearest = (angle / quarter).round() * quarter;
+    if (angle - nearest).abs() <= tolerance {
+        nearest
+    } else {
+        angle
+    }
+}
+
 fn fit_line(points: &[Vector2]) -> Option<(Shape, f64)> {
     let n = points.len() as f64;
     let center = mean_point(points);
@@ -275,9 +286,13 @@ fn fit_line(points: &[Vector2]) -> Option<(Shape, f64)> {
         cxy += delta.x * delta.y;
     }
 
-    let angle = 0.5 * (2.0 * cxy).atan2(cxx - cyy);
-    let direction = Vector2::new(angle.cos(), angle.sin());
-    let normal = Vector2::new(-angle.sin(), angle.cos());
+    let raw_angle = 0.5 * (2.0 * cxy).atan2(cxx - cyy);
+    let angle = snap_cardinal_angle(raw_angle, 0.06);
+    let mut direction = Vector2::new(angle.cos(), angle.sin());
+    if direction.dot(points[points.len() - 1] - points[0]) < 0.0 {
+        direction = -direction;
+    }
+    let normal = Vector2::new(-direction.y, direction.x);
 
     let mut min_t = f64::INFINITY;
     let mut max_t = f64::NEG_INFINITY;
@@ -610,10 +625,11 @@ fn fit_rectangle(points: &[Vector2], diag: f64) -> Option<(Shape, f64)> {
         return None;
     }
 
+    let snapped_angle = snap_cardinal_angle(angle, 0.06);
     Some((
         Shape::Rectangle(Rectangle {
             cuboid: Cuboid::new(half_extents),
-            affine: DAffine2::from_translation(center) * DAffine2::from_angle(angle),
+            affine: DAffine2::from_translation(center) * DAffine2::from_angle(snapped_angle),
         }),
         error,
     ))

@@ -280,10 +280,13 @@ mod imp {
                     if canvas.engine_mut().animation.process_frame() {
                         let optimize_epd = canvas.engine_ref().optimize_epd();
                         canvas.engine_mut().handle_animation_frame();
+                        let needs_redraw = canvas.engine_mut().animation.take_redraw_request();
 
                         // if optimize_epd is enabled, we only redraw the canvas
                         // when no follow-up frame has been requested (i.e. the animation is done)
-                        if !optimize_epd || !canvas.engine_ref().animation.frame_in_flight() {
+                        if needs_redraw
+                            && (!optimize_epd || !canvas.engine_ref().animation.frame_in_flight())
+                        {
                             canvas.queue_draw();
                         }
                     }

@@ -140,9 +140,9 @@ impl PenBehaviour for Brush {
                     };
 
                     // Drive the tick callback so that holding the pen still can be
-                    // detected without any further input events.
+                    // detected without forcing unnecessary canvas redraws.
                     if !engine_view.animation.frame_in_flight() {
-                        let _ = engine_view.animation.claim_frame();
+                        let _ = engine_view.animation.claim_frame_silent();
                     }
 
                     EventResult {
@@ -218,36 +218,70 @@ impl PenBehaviour for Brush {
                 pen_event,
             ) => {
                 if matches!(hold_snap, HoldSnapState::Snapped) {
-                    if matches!(pen_event, PenEvent::Up { .. }) {
-                        engine_view
-                            .store
-                            .update_geometry_for_stroke(*current_stroke_key);
-                        engine_view.store.regenerate_rendering_for_stroke_threaded(
-                            engine_view.tasks_tx.clone(),
-                            *current_stroke_key,
-                            engine_view.camera.viewport(),
-                            engine_view.camera.image_scale(),
-                        );
-                        widget_flags |= engine_view
-                            .document
-                            .resize_autoexpand(engine_view.store, engine_view.camera);
+                    match pen_event {
+                        PenEvent::Up { .. } => {
+                            engine_view
+                                .store
+                                .update_geometry_for_stroke(*current_stroke_key);
+                            engine_view.store.regenerate_rendering_for_stroke_threaded(
+                                engine_view.tasks_tx.clone(),
+                                *current_stroke_key,
+                                engine_view.camera.viewport(),
+                                engine_view.camera.image_scale(),
+                            );
+                            widget_flags |= engine_view
+                                .document
+                                .resize_autoexpand(engine_view.store, engine_view.camera);
 
-                        self.state = BrushState::Idle;
+                            self.state = BrushState::Idle;
 
-                        widget_flags |= engine_view.store.record(Instant::now());
-                        widget_flags.store_modified = true;
+                            widget_flags |= engine_view.store.record(Instant::now());
+                            widget_flags.store_modified = true;
 
-                        EventResult {
-                            handled: true,
-                            propagate: EventPropagation::Stop,
-                            progress: PenProgress::Finished,
+                            EventResult {
+                                handled: true,
+                                propagate: EventPropagation::Stop,
+                                progress: PenProgress::Finished,
+                            }
                         }
-                    } else {
-                        EventResult {
+                        PenEvent::Down { element, .. } => {
+                            // Allow aiming a snapped line's endpoint while still holding the pen down.
+                            if let Some(Stroke::ShapeStroke(shapestroke)) =
+                                engine_view.store.get_stroke_mut(*current_stroke_key)
+                                && let rnote_compose::Shape::Line(line) = &mut shapestroke.shape
+                            {
+                                let delta = element.pos - line.start;
+                                let len = delta.length();
+                                if len > 1e-3 {
+                                    let raw_angle = delta.y.atan2(delta.x);
+                                    let angle = rnote_compose::shapes::fitting::snap_cardinal_angle(
+                                        raw_angle, 0.06,
+                                    );
+                                    line.end =
+                                        line.start + Vector2::new(angle.cos(), angle.sin()) * len;
+                                    engine_view
+                                        .store
+                                        .update_geometry_for_stroke(*current_stroke_key);
+                                    engine_view.store.regenerate_rendering_for_stroke_threaded(
+                                        engine_view.tasks_tx.clone(),
+                                        *current_stroke_key,
+                                        engine_view.camera.viewport(),
+                                        engine_view.camera.image_scale(),
+                                    );
+                                    widget_flags.redraw = true;
+                                }
+                            }
+                            EventResult {
+                                handled: true,
+                                propagate: EventPropagation::Stop,
+                                progress: PenProgress::InProgress,
+                            }
+                        }
+                        _ => EventResult {
                             handled: true,
                             propagate: EventPropagation::Stop,
                             progress: PenProgress::InProgress,
-                        }
+                        },
                     }
                 } else {
                     // Movement while drawing arrives as repeated `PenEvent::Down`. Any
@@ -259,7 +293,7 @@ impl PenBehaviour for Brush {
                             *hold_anchor = element.pos;
                             *hold_snap = HoldSnapState::Armed { last_movement: now };
                             if !engine_view.animation.frame_in_flight() {
-                                let _ = engine_view.animation.claim_frame();
+                                let _ = engine_view.animation.claim_frame_silent();
                             }
                         }
                     }
@@ -386,6 +420,7 @@ impl PenBehaviour for Brush {
 impl Brush {
     fn handle_animation_frame_at(&mut self, engine_view: &mut EngineViewMut, now: Instant) {
         let BrushState::Drawing {
+            path_builder,
             current_stroke_key,
             hold_snap,
             ..
@@ -399,10 +434,10 @@ impl Brush {
             HoldSnapState::Checked | HoldSnapState::Snapped => return,
         };
 
-        // Keep the tick callback running while the pen is held still.
+        // Keep the tick callback running silently while the pen is held still.
         if now.duration_since(last_movement) < Self::HOLD_DURATION {
             if !engine_view.animation.frame_in_flight() {
-                let _ = engine_view.animation.claim_frame();
+                let _ = engine_view.animation.claim_frame_silent();
             }
             return;
         }
@@ -427,6 +462,8 @@ impl Brush {
                 kurbo::PathEl::ClosePath => {}
             }
         }
+        // Include any uncommitted/smoothed tail still buffered in the path builder.
+        points.extend(path_builder.buffered_points());
 
         let Some(shape) = fit_shape(&points) else {
             // Keep `Checked` (not `Snapped`) so the brush preview continues rendering.
@@ -435,6 +472,7 @@ impl Brush {
         };
 
         *hold_snap = HoldSnapState::Snapped;
+        engine_view.animation.request_redraw();
 
         let mut style = engine_view
             .config

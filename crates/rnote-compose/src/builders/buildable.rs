@@ -46,4 +46,9 @@ pub trait Buildable: std::fmt::Debug {
 
     /// Draw with a style.
     fn draw_styled(&self, cx: &mut piet_cairo::CairoRenderContext, style: &Style, zoom: f64);
+
+    /// Uncommitted points currently buffered in the builder.
+    fn buffered_points(&self) -> Vec<p2d::math::Vector2> {
+        Vec::new()
+    }
 }

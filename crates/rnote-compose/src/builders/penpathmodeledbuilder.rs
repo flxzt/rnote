@@ -128,6 +128,14 @@ impl Buildable for PenPathModeledBuilder {
 
         cx.restore().unwrap();
     }
+
+    fn buffered_points(&self) -> Vec<Vector2> {
+        self.buffer
+            .iter()
+            .chain(std::iter::once(&self.prediction_start))
+            .map(|el| el.pos)
+            .collect()
+    }
 }
 
 static MODELER_PARAMS: Lazy<ModelerParams> = Lazy::new(|| ModelerParams {

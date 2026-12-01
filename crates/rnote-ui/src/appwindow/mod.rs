@@ -1091,6 +1091,7 @@ impl RnAppWindow {
     /// Loads a sticker from the sticker directory by filename.
     /// Returns the deserialized StrokeContent if successful.
     pub(crate) fn load_sticker(&self, filename: &str) -> Option<StrokeContent> {
+        let safe_name = std::path::Path::new(filename).file_name()?;
         let stickers_dir = match crate::env::stickers_dir() {
             Ok(d) => d,
             Err(e) => {
@@ -1098,7 +1099,7 @@ impl RnAppWindow {
                 return None;
             }
         };
-        let sticker_path = stickers_dir.join(filename);
+        let sticker_path = stickers_dir.join(safe_name);
 
         if !sticker_path.exists() {
             error!("Sticker file not found: {}", sticker_path.display());

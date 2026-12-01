@@ -2,11 +2,15 @@
 use crate::RnAppWindow;
 use gettextrs::gettext;
 use gtk4::{
-    Button, CompositeTemplate, FlowBox, Image, Label, MenuButton, Picture, Popover,
-    ScrolledWindow, ToggleButton, Widget, glib, glib::clone, prelude::*, subclass::prelude::*,
+    Button, CompositeTemplate, FlowBox, Image, Label, MenuButton, Picture, Popover, ScrolledWindow,
+    ToggleButton, Widget, glib, glib::clone, prelude::*, subclass::prelude::*,
 };
 use rnote_engine::pens::pensconfig::toolsconfig::ToolStyle;
+use std::cell::Cell;
 use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+use tracing::error;
 
 mod imp {
     use super::*;
@@ -39,6 +43,8 @@ mod imp {
         pub(crate) sticker_flowbox: TemplateChild<FlowBox>,
         #[template_child]
         pub(crate) sticker_empty_label: TemplateChild<Label>,
+        #[template_child]
+        pub(crate) sticker_hint_label: TemplateChild<Label>,
         #[template_child]
         pub(crate) stickers_menubutton: TemplateChild<MenuButton>,
         #[template_child]
@@ -312,9 +318,12 @@ impl RnToolsPage {
         if let Ok(stickers_dir) = crate::env::stickers_dir()
             && let Ok(entries) = fs::read_dir(stickers_dir)
         {
-            sticker_files.extend(entries.flatten().map(|entry| entry.path()).filter(|path| {
-                path.extension().and_then(|ext| ext.to_str()) == Some("json")
-            }));
+            sticker_files.extend(
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json")),
+            );
         }
 
         // Newest stickers first.
@@ -326,6 +335,7 @@ impl RnToolsPage {
         sticker_files.reverse();
 
         for sticker_path in &sticker_files {
+            let sticker_path = sticker_path.clone();
             let Some(file_name) = sticker_path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -352,22 +362,157 @@ impl RnToolsPage {
                 button.set_child(Some(&image));
             }
 
+            // A long-press would otherwise also trigger the regular click on release.
+            let suppress_click = Rc::new(Cell::new(false));
+
             button.connect_clicked(clone!(
                 #[weak(rename_to=toolspage)]
                 self,
                 #[weak]
                 appwindow,
+                #[strong]
+                suppress_click,
                 move |_| {
+                    if suppress_click.replace(false) {
+                        return;
+                    }
                     toolspage.insert_sticker(&appwindow, &file_name);
                 }
             ));
+
+            let secondary_click = gtk4::GestureClick::builder().button(3).build();
+            secondary_click.connect_pressed(clone!(
+                #[weak(rename_to=toolspage)]
+                self,
+                #[weak]
+                appwindow,
+                #[weak]
+                button,
+                #[strong]
+                sticker_path,
+                #[strong]
+                suppress_click,
+                move |gesture, _, _, _| {
+                    gesture.set_state(gtk4::EventSequenceState::Claimed);
+                    toolspage.show_sticker_menu(
+                        &appwindow,
+                        &button,
+                        sticker_path.clone(),
+                        suppress_click.clone(),
+                    );
+                }
+            ));
+            button.add_controller(secondary_click);
+
+            let long_press = gtk4::GestureLongPress::new();
+            long_press.connect_pressed(clone!(
+                #[weak(rename_to=toolspage)]
+                self,
+                #[weak]
+                appwindow,
+                #[weak]
+                button,
+                #[strong]
+                sticker_path,
+                #[strong]
+                suppress_click,
+                move |gesture, _, _| {
+                    gesture.set_state(gtk4::EventSequenceState::Claimed);
+                    suppress_click.set(true);
+                    toolspage.show_sticker_menu(
+                        &appwindow,
+                        &button,
+                        sticker_path.clone(),
+                        suppress_click.clone(),
+                    );
+                }
+            ));
+            button.add_controller(long_press);
 
             flowbox.append(&button);
         }
 
         let is_empty = sticker_files.is_empty();
         imp.sticker_scrolledwindow.set_visible(!is_empty);
+        imp.sticker_hint_label.set_visible(!is_empty);
         imp.sticker_empty_label.set_visible(is_empty);
+    }
+
+    /// Shows the context menu for a saved sticker (right-click / long-press).
+    fn show_sticker_menu(
+        &self,
+        appwindow: &RnAppWindow,
+        parent: &Button,
+        sticker_path: PathBuf,
+        suppress_click: Rc<Cell<bool>>,
+    ) {
+        let popover = Popover::new();
+        popover.set_has_arrow(true);
+        popover.set_autohide(true);
+        popover.connect_closed(clone!(
+            #[strong]
+            suppress_click,
+            move |popover| {
+                suppress_click.set(false);
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
+            }
+        ));
+
+        let content = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        content.set_margin_top(6);
+        content.set_margin_bottom(6);
+        content.set_margin_start(6);
+        content.set_margin_end(6);
+
+        let delete_button = Button::new();
+        delete_button.add_css_class("flat");
+        let delete_content = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        delete_content.append(&Image::from_icon_name("user-trash-symbolic"));
+        let delete_label = Label::new(Some(&gettext("Delete Sticker")));
+        delete_label.set_halign(gtk4::Align::Start);
+        delete_label.set_hexpand(true);
+        delete_content.append(&delete_label);
+        delete_button.set_child(Some(&delete_content));
+        content.append(&delete_button);
+        popover.set_child(Some(&content));
+
+        delete_button.connect_clicked(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
+            #[weak]
+            appwindow,
+            #[weak]
+            popover,
+            #[strong]
+            sticker_path,
+            move |_| {
+                let thumbnail_path = sticker_path.with_extension("png");
+
+                if let Err(e) = fs::remove_file(&sticker_path) {
+                    error!(
+                        "Failed to delete sticker '{}', Err: {e:?}",
+                        sticker_path.display()
+                    );
+                    appwindow
+                        .overlays()
+                        .dispatch_toast_error(&gettext("Failed to delete sticker"));
+                    return;
+                }
+                // The thumbnail is optional, so a missing file is fine.
+                let _ = fs::remove_file(&thumbnail_path);
+
+                popover.popdown();
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
+                toolspage.refresh_stickers(&appwindow);
+            }
+        ));
+
+        popover.set_parent(parent);
+        popover.popup();
     }
 
     fn insert_sticker(&self, appwindow: &RnAppWindow, file_name: &str) {

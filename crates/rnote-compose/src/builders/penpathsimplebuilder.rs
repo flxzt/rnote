@@ -80,6 +80,10 @@ impl Buildable for PenPathSimpleBuilder {
 
         cx.restore().unwrap();
     }
+
+    fn buffered_points(&self) -> Vec<p2d::math::Vector2> {
+        self.buffer.iter().map(|el| el.pos).collect()
+    }
 }
 
 impl PenPathSimpleBuilder {

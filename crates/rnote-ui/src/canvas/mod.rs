@@ -99,7 +99,7 @@ mod imp {
         pub(crate) text_input_enabled: Cell<bool>,
 
         pub(crate) last_export_dir: RefCell<Option<gio::File>>,
-        pub(crate) last_export_pdf_file: RefCell<Option<gio::File>>,
+        pub(crate) last_export_pdf_dir: RefCell<Option<gio::File>>,
     }
 
     impl Default for RnCanvas {
@@ -205,7 +205,7 @@ mod imp {
                 text_input_enabled: Cell::new(false),
 
                 last_export_dir: RefCell::new(None),
-                last_export_pdf_file: RefCell::new(None),
+                last_export_pdf_dir: RefCell::new(None),
             }
         }
     }
@@ -280,10 +280,13 @@ mod imp {
                     if canvas.engine_mut().animation.process_frame() {
                         let optimize_epd = canvas.engine_ref().optimize_epd();
                         canvas.engine_mut().handle_animation_frame();
+                        let needs_redraw = canvas.engine_mut().animation.take_redraw_request();
 
                         // if optimize_epd is enabled, we only redraw the canvas
                         // when no follow-up frame has been requested (i.e. the animation is done)
-                        if !optimize_epd || !canvas.engine_ref().animation.frame_in_flight() {
+                        if needs_redraw
+                            && (!optimize_epd || !canvas.engine_ref().animation.frame_in_flight())
+                        {
                             canvas.queue_draw();
                         }
                     }
@@ -816,10 +819,9 @@ impl RnCanvas {
     /// cause the file watcher task to either be stopped if `output_file` is
     /// set to `None` or be replaced if set to `Some(...)`.
     pub(crate) fn set_output_file(&self, output_file: Option<gio::File>) {
-        // The PDF export path follows the document file, so forget the last
-        // PDF target when the document is saved to a different file.
+        // Forget the remembered PDF export folder when saving to a different document file.
         if self.output_file().map(|f| f.uri()) != output_file.as_ref().map(|f| f.uri()) {
-            self.imp().last_export_pdf_file.replace(None);
+            self.imp().last_export_pdf_dir.replace(None);
         }
         self.set_property("output-file", output_file.to_value());
     }
@@ -914,13 +916,13 @@ impl RnCanvas {
         self.imp().last_export_dir.replace(dir);
     }
 
-    /// The PDF file the quick "Save as PDF" action last exported to.
-    pub(crate) fn last_export_pdf_file(&self) -> Option<gio::File> {
-        self.imp().last_export_pdf_file.borrow().clone()
+    /// The folder the quick "Save as PDF" action exports into.
+    pub(crate) fn last_export_pdf_dir(&self) -> Option<gio::File> {
+        self.imp().last_export_pdf_dir.borrow().clone()
     }
 
-    pub(crate) fn set_last_export_pdf_file(&self, file: Option<gio::File>) {
-        self.imp().last_export_pdf_file.replace(file);
+    pub(crate) fn set_last_export_pdf_dir(&self, dir: Option<gio::File>) {
+        self.imp().last_export_pdf_dir.replace(dir);
     }
 
     pub(crate) fn canvas_layout_manager(&self) -> RnCanvasLayout {

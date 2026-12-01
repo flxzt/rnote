@@ -221,12 +221,12 @@ impl Stroke {
     /// Returns a cropped copy of an image stroke, or `None` if this is not an image.
     pub fn cropped(&self, crop_edges: CropEdges) -> Option<Self> {
         match self {
-            Stroke::VectorImage(vector_image) => vector_image
-                .cropped(crop_edges)
-                .map(Stroke::VectorImage),
-            Stroke::BitmapImage(bitmap_image) => bitmap_image
-                .cropped(crop_edges)
-                .map(Stroke::BitmapImage),
+            Stroke::VectorImage(vector_image) => {
+                vector_image.cropped(crop_edges).map(Stroke::VectorImage)
+            }
+            Stroke::BitmapImage(bitmap_image) => {
+                bitmap_image.cropped(crop_edges).map(Stroke::BitmapImage)
+            }
             _ => None,
         }
     }

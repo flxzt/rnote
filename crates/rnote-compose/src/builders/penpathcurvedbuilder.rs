@@ -134,6 +134,14 @@ impl Buildable for PenPathCurvedBuilder {
 
         cx.restore().unwrap();
     }
+
+    fn buffered_points(&self) -> Vec<p2d::math::Vector2> {
+        let slice = self.buffer.get(self.i..).unwrap_or(&[]);
+        match &self.state {
+            PenPathCurvedBuilderState::Start => slice.iter().map(|el| el.pos).collect(),
+            PenPathCurvedBuilderState::During => slice.iter().skip(1).map(|el| el.pos).collect(),
+        }
+    }
 }
 
 impl PenPathCurvedBuilder {

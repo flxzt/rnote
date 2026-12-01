@@ -3983,6 +3983,7 @@ version = "0.15.0"
 dependencies = [
  "anyhow",
  "async-fs",
+ "base64 0.23.1",
  "clap",
  "dialoguer",
  "futures",
@@ -3992,6 +3993,8 @@ dependencies = [
  "parry2d-f64",
  "rnote-compose",
  "rnote-engine",
+ "serde",
+ "serde_json",
  "smol",
  "tracing",
  "tracing-subscriber",

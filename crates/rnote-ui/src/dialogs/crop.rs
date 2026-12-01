@@ -82,8 +82,9 @@ pub(crate) fn dialog_crop_image(appwindow: &RnAppWindow, canvas: &RnCanvas) {
     toolbar_view.set_content(Some(&content));
     dialog.set_child(Some(&toolbar_view));
 
+    let preview_stroke = downscale_bitmap_for_preview(&base_stroke);
     let update_preview = {
-        let base_stroke = base_stroke.clone();
+        let base_stroke = preview_stroke;
         let preview_paintable = preview_paintable.clone();
         let crop_button = crop_button.clone();
         let left_row = left_row.downgrade();
@@ -181,6 +182,33 @@ fn crop_spin_row(title: &str, subtitle: &str) -> adw::SpinRow {
     row.set_title(title);
     row.set_subtitle(subtitle);
     row
+}
+
+fn downscale_bitmap_for_preview(stroke: &Stroke) -> Stroke {
+    const MAX_PREVIEW_DIM: u32 = 840;
+    let Stroke::BitmapImage(bitmap) = stroke else {
+        return stroke.clone();
+    };
+
+    let w = bitmap.image.pixel_width;
+    let h = bitmap.image.pixel_height;
+    if w <= MAX_PREVIEW_DIM && h <= MAX_PREVIEW_DIM {
+        return stroke.clone();
+    }
+
+    let scale = (MAX_PREVIEW_DIM as f64 / w.max(h) as f64).min(1.0);
+    let new_w = ((w as f64 * scale).round() as u32).max(1);
+    let new_h = ((h as f64 * scale).round() as u32).max(1);
+
+    if let Ok(imgbuf) = bitmap.image.clone().into_imgbuf() {
+        let resized =
+            image::imageops::resize(&imgbuf, new_w, new_h, image::imageops::FilterType::Triangle);
+        let mut preview_bitmap = bitmap.clone();
+        preview_bitmap.image = rnote_engine::Image::from(image::DynamicImage::ImageRgba8(resized));
+        Stroke::BitmapImage(preview_bitmap)
+    } else {
+        stroke.clone()
+    }
 }
 
 fn preview_stroke_content(base_stroke: &Stroke, crop_edges: CropEdges) -> Option<StrokeContent> {

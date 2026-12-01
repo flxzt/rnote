@@ -838,9 +838,9 @@ impl Engine {
         *stroke = cropped_stroke;
 
         self.store.update_geometry_for_strokes(&[key]);
-        self.store.regenerate_rendering_in_viewport_threaded(
+        self.store.regenerate_rendering_for_stroke_threaded(
             self.tasks_tx.clone(),
-            false,
+            key,
             self.camera.viewport(),
             self.camera.image_scale(),
         );

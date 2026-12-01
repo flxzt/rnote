@@ -1,6 +1,9 @@
 // Imports
 use kurbo::{BezPath, Point};
-use piet::{FontFamily, FontStyle, FontWeight, RenderContext, Text, TextAttribute, TextLayout, TextLayoutBuilder};
+use piet::{
+    FontFamily, FontStyle, FontWeight, RenderContext, Text, TextAttribute, TextLayout,
+    TextLayoutBuilder,
+};
 use rnote_compose::Color;
 
 /// Metrics of a laid-out LaTeX math expression relative to its baseline.
@@ -900,9 +903,12 @@ fn draw_text_at(
 fn style_flags(is_ident: bool, override_style: Option<MathStyleKind>) -> (bool, bool, bool) {
     // Returns (italic, bold, mono)
     match override_style {
-        Some(MathStyleKind::Roman | MathStyleKind::Text | MathStyleKind::Sans | MathStyleKind::Blackboard) => {
-            (false, false, false)
-        }
+        Some(
+            MathStyleKind::Roman
+            | MathStyleKind::Text
+            | MathStyleKind::Sans
+            | MathStyleKind::Blackboard,
+        ) => (false, false, false),
         Some(MathStyleKind::Bold) => (false, true, false),
         Some(MathStyleKind::Italic | MathStyleKind::Calligraphic) => (true, false, false),
         Some(MathStyleKind::Mono) => (false, false, true),
@@ -926,15 +932,42 @@ fn measure_node<T: Text>(piet_text: &mut T, node: &MathNode, ctx: RenderCtx) -> 
         },
         MathNode::Ident(s) => {
             let (italic, bold, mono) = style_flags(true, ctx.style_override);
-            text_metrics(piet_text, s, fs, italic, bold, mono, ctx.color, ctx.font_family)
+            text_metrics(
+                piet_text,
+                s,
+                fs,
+                italic,
+                bold,
+                mono,
+                ctx.color,
+                ctx.font_family,
+            )
         }
         MathNode::Number(s) | MathNode::Text(s) => {
             let (italic, bold, mono) = style_flags(false, ctx.style_override);
-            text_metrics(piet_text, s, fs, italic, bold, mono, ctx.color, ctx.font_family)
+            text_metrics(
+                piet_text,
+                s,
+                fs,
+                italic,
+                bold,
+                mono,
+                ctx.color,
+                ctx.font_family,
+            )
         }
         MathNode::Operator(s) => {
             let pad = fs * 0.18;
-            let mut m = text_metrics(piet_text, s, fs, false, false, false, ctx.color, ctx.font_family);
+            let mut m = text_metrics(
+                piet_text,
+                s,
+                fs,
+                false,
+                false,
+                false,
+                ctx.color,
+                ctx.font_family,
+            );
             m.width += 2.0 * pad;
             m
         }
@@ -1010,8 +1043,12 @@ fn measure_node<T: Text>(piet_text: &mut T, node: &MathNode, ctx: RenderCtx) -> 
                 .max(sup_m.map(|m| m.width).unwrap_or(0.0));
             let sup_shift = (bm.ascent * 0.55).max(fs * 0.35);
             let sub_shift = fs * 0.25;
-            let ascent = bm.ascent.max(sup_m.map(|m| sup_shift + m.ascent).unwrap_or(0.0));
-            let descent = bm.descent.max(sub_m.map(|m| sub_shift + m.descent).unwrap_or(0.0));
+            let ascent = bm
+                .ascent
+                .max(sup_m.map(|m| sup_shift + m.ascent).unwrap_or(0.0));
+            let descent = bm
+                .descent
+                .max(sub_m.map(|m| sub_shift + m.descent).unwrap_or(0.0));
             MathMetrics {
                 width: bm.width + script_w + fs * 0.04,
                 ascent,
@@ -1126,10 +1163,7 @@ fn measure_node<T: Text>(piet_text: &mut T, node: &MathNode, ctx: RenderCtx) -> 
             let row_gap = fs * 0.28;
             let inner_w: f64 =
                 col_widths.iter().sum::<f64>() + col_gap * (num_cols.saturating_sub(1) as f64);
-            let total_h: f64 = row_heights
-                .iter()
-                .map(|(a, d)| a + d)
-                .sum::<f64>()
+            let total_h: f64 = row_heights.iter().map(|(a, d)| a + d).sum::<f64>()
                 + row_gap * (rows.len().saturating_sub(1) as f64);
             let lw = match delim {
                 MatrixDelim::None => 0.0,
@@ -1197,19 +1231,31 @@ fn draw_scaled_delimiter(
         }
         "{" => {
             path.move_to((x + width * 0.8, top_y));
-            path.quad_to((x + width * 0.45, top_y), (x + width * 0.45, top_y + h * 0.22));
+            path.quad_to(
+                (x + width * 0.45, top_y),
+                (x + width * 0.45, top_y + h * 0.22),
+            );
             path.line_to((x + width * 0.45, mid_y - h * 0.08));
             path.quad_to((x + width * 0.45, mid_y), (x + width * 0.15, mid_y));
-            path.quad_to((x + width * 0.45, mid_y), (x + width * 0.45, mid_y + h * 0.08));
+            path.quad_to(
+                (x + width * 0.45, mid_y),
+                (x + width * 0.45, mid_y + h * 0.08),
+            );
             path.line_to((x + width * 0.45, bottom_y - h * 0.22));
             path.quad_to((x + width * 0.45, bottom_y), (x + width * 0.8, bottom_y));
         }
         "}" => {
             path.move_to((x + width * 0.2, top_y));
-            path.quad_to((x + width * 0.55, top_y), (x + width * 0.55, top_y + h * 0.22));
+            path.quad_to(
+                (x + width * 0.55, top_y),
+                (x + width * 0.55, top_y + h * 0.22),
+            );
             path.line_to((x + width * 0.55, mid_y - h * 0.08));
             path.quad_to((x + width * 0.55, mid_y), (x + width * 0.85, mid_y));
-            path.quad_to((x + width * 0.55, mid_y), (x + width * 0.55, mid_y + h * 0.08));
+            path.quad_to(
+                (x + width * 0.55, mid_y),
+                (x + width * 0.55, mid_y + h * 0.08),
+            );
             path.line_to((x + width * 0.55, bottom_y - h * 0.22));
             path.quad_to((x + width * 0.55, bottom_y), (x + width * 0.2, bottom_y));
         }
@@ -1269,17 +1315,50 @@ fn draw_node(
         MathNode::Empty | MathNode::Space(_) => measure_node(cx.text(), node, ctx),
         MathNode::Ident(s) => {
             let (italic, bold, mono) = style_flags(true, ctx.style_override);
-            draw_text_at(cx, s, x, baseline_y, fs, italic, bold, mono, ctx.color, ctx.font_family);
+            draw_text_at(
+                cx,
+                s,
+                x,
+                baseline_y,
+                fs,
+                italic,
+                bold,
+                mono,
+                ctx.color,
+                ctx.font_family,
+            );
             measure_node(cx.text(), node, ctx)
         }
         MathNode::Number(s) | MathNode::Text(s) => {
             let (italic, bold, mono) = style_flags(false, ctx.style_override);
-            draw_text_at(cx, s, x, baseline_y, fs, italic, bold, mono, ctx.color, ctx.font_family);
+            draw_text_at(
+                cx,
+                s,
+                x,
+                baseline_y,
+                fs,
+                italic,
+                bold,
+                mono,
+                ctx.color,
+                ctx.font_family,
+            );
             measure_node(cx.text(), node, ctx)
         }
         MathNode::Operator(s) => {
             let pad = fs * 0.18;
-            draw_text_at(cx, s, x + pad, baseline_y, fs, false, false, false, ctx.color, ctx.font_family);
+            draw_text_at(
+                cx,
+                s,
+                x + pad,
+                baseline_y,
+                fs,
+                false,
+                false,
+                false,
+                ctx.color,
+                ctx.font_family,
+            );
             measure_node(cx.text(), node, ctx)
         }
         MathNode::Row(nodes) => {
@@ -1432,8 +1511,12 @@ fn draw_node(
                 .map(|m| m.width)
                 .unwrap_or(0.0)
                 .max(sup_m.map(|m| m.width).unwrap_or(0.0));
-            let ascent = bm.ascent.max(sup_m.map(|m| sup_shift + m.ascent).unwrap_or(0.0));
-            let descent = bm.descent.max(sub_m.map(|m| sub_shift + m.descent).unwrap_or(0.0));
+            let ascent = bm
+                .ascent
+                .max(sup_m.map(|m| sup_shift + m.ascent).unwrap_or(0.0));
+            let descent = bm
+                .descent
+                .max(sub_m.map(|m| sub_shift + m.descent).unwrap_or(0.0));
             MathMetrics {
                 width: bm.width + script_w + fs * 0.04,
                 ascent,
@@ -1550,7 +1633,16 @@ fn draw_node(
 
             draw_scaled_delimiter(cx, left, x, top_y, bot_y, lw, ctx.color, stroke_w);
             draw_node(cx, body, x + lw, baseline_y, ctx);
-            draw_scaled_delimiter(cx, right, x + lw + bm.width, top_y, bot_y, rw, ctx.color, stroke_w);
+            draw_scaled_delimiter(
+                cx,
+                right,
+                x + lw + bm.width,
+                top_y,
+                bot_y,
+                rw,
+                ctx.color,
+                stroke_w,
+            );
 
             MathMetrics {
                 width: lw + bm.width + rw,
@@ -1596,12 +1688,21 @@ fn draw_node(
                     );
                 }
                 AccentKind::Dot => {
-                    cx.fill(kurbo::Circle::new((mid_x, top_y), stroke_w * 0.9), &piet_color);
+                    cx.fill(
+                        kurbo::Circle::new((mid_x, top_y), stroke_w * 0.9),
+                        &piet_color,
+                    );
                 }
                 AccentKind::Ddot => {
                     let off = fs * 0.12;
-                    cx.fill(kurbo::Circle::new((mid_x - off, top_y), stroke_w * 0.8), &piet_color);
-                    cx.fill(kurbo::Circle::new((mid_x + off, top_y), stroke_w * 0.8), &piet_color);
+                    cx.fill(
+                        kurbo::Circle::new((mid_x - off, top_y), stroke_w * 0.8),
+                        &piet_color,
+                    );
+                    cx.fill(
+                        kurbo::Circle::new((mid_x + off, top_y), stroke_w * 0.8),
+                        &piet_color,
+                    );
                 }
                 AccentKind::Tilde => {
                     let mut p = BezPath::new();
@@ -1622,7 +1723,9 @@ fn draw_node(
             }
             out
         }
-        MathNode::Styled { kind, body } => draw_node(cx, body, x, baseline_y, ctx.with_style(*kind)),
+        MathNode::Styled { kind, body } => {
+            draw_node(cx, body, x, baseline_y, ctx.with_style(*kind))
+        }
         MathNode::Matrix { delim, rows } => {
             if rows.is_empty() {
                 return measure_node(cx.text(), node, ctx);
@@ -1646,10 +1749,7 @@ fn draw_node(
             let row_gap = fs * 0.28;
             let inner_w: f64 =
                 col_widths.iter().sum::<f64>() + col_gap * (num_cols.saturating_sub(1) as f64);
-            let total_h: f64 = row_heights
-                .iter()
-                .map(|(a, d)| a + d)
-                .sum::<f64>()
+            let total_h: f64 = row_heights.iter().map(|(a, d)| a + d).sum::<f64>()
                 + row_gap * (rows.len().saturating_sub(1) as f64);
 
             let lw = match delim {
@@ -1674,7 +1774,16 @@ fn draw_node(
                 MatrixDelim::Cases => ("{", ""),
             };
             draw_scaled_delimiter(cx, ld, x, top_y, bot_y, lw, ctx.color, stroke_w);
-            draw_scaled_delimiter(cx, rd, x + lw + inner_w, top_y, bot_y, rw, ctx.color, stroke_w);
+            draw_scaled_delimiter(
+                cx,
+                rd,
+                x + lw + inner_w,
+                top_y,
+                bot_y,
+                rw,
+                ctx.color,
+                stroke_w,
+            );
 
             let mut cur_y = top_y;
             for (r, row) in rows.iter().enumerate() {
@@ -1780,7 +1889,8 @@ mod tests {
 
     #[test]
     fn parse_cases_and_blackboard() {
-        let node = parse_latex(r"f(x) = \begin{cases} x^2 & x \in \mathbb{R} \\ 0 & x < 0 \end{cases}");
+        let node =
+            parse_latex(r"f(x) = \begin{cases} x^2 & x \in \mathbb{R} \\ 0 & x < 0 \end{cases}");
         let mut text = piet_cairo::CairoText::new();
         let metrics = measure_node(
             &mut text,

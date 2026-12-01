@@ -1,0 +1,231 @@
+//! Local IPC server exposing open Rnote tabs to `rnote-cli mcp`.
+//!
+//! Listens on a Unix domain socket (`rnote_engine::mcp::default_ipc_socket_path()`)
+//! in a background thread and dispatches every request safely onto the GTK main
+//! thread via `glib::MainContext::default().invoke(...)`.
+
+use crate::{RnApp, RnAppWindow, RnCanvas};
+use base64::Engine as _;
+use gtk4::{gio, glib, prelude::*};
+use rnote_engine::engine::export::{DocPagesExportFormat, DocPagesExportPrefs};
+use rnote_engine::mcp::{
+    McpIpcRequest, McpIpcResponse, McpOpenTabInfo, apply_mutation, default_ipc_socket_path,
+    inspect_engine,
+};
+use std::io::{BufRead, BufReader, Write};
+use std::sync::mpsc;
+use tracing::{debug, error, warn};
+
+#[cfg(unix)]
+pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    std::thread::Builder::new()
+        .name("rnote-mcp-ipc".to_string())
+        .spawn(move || {
+            let sock_path = default_ipc_socket_path();
+            if sock_path.exists() {
+                // Only remove stale socket if no live instance is listening on it.
+                if UnixStream::connect(&sock_path).is_ok() {
+                    debug!(
+                        "Another Rnote instance is already listening on '{}'",
+                        sock_path.display()
+                    );
+                    return;
+                }
+                let _ = std::fs::remove_file(&sock_path);
+            }
+
+            let listener = match UnixListener::bind(&sock_path) {
+                Ok(l) => l,
+                Err(e) => {
+                    warn!(
+                        "Failed to bind MCP IPC socket '{}': {e:?}",
+                        sock_path.display()
+                    );
+                    return;
+                }
+            };
+            debug!("MCP IPC server listening on '{}'", sock_path.display());
+
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    continue;
+                };
+                let app_weak = app_weak.clone();
+                std::thread::spawn(move || handle_client(stream, app_weak));
+            }
+        })
+        .ok();
+}
+
+#[cfg(not(unix))]
+pub(crate) fn start_ipc_server(_app_weak: glib::WeakRef<RnApp>) {}
+
+#[cfg(unix)]
+fn handle_client(stream: std::os::unix::net::UnixStream, app_weak: glib::WeakRef<RnApp>) {
+    let Ok(reader_stream) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(reader_stream);
+    let mut writer = stream;
+    let mut line = String::new();
+
+    while reader.read_line(&mut line).unwrap_or(0) > 0 {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            let response = match serde_json::from_str::<McpIpcRequest>(trimmed) {
+                Ok(req) => dispatch_to_main_thread(req, &app_weak),
+                Err(e) => McpIpcResponse::err(format!("Invalid IPC request: {e}")),
+            };
+            if let Ok(json) = serde_json::to_string(&response) {
+                if writeln!(writer, "{json}").is_err() || writer.flush().is_err() {
+                    break;
+                }
+            }
+        }
+        line.clear();
+    }
+}
+
+fn dispatch_to_main_thread(req: McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) -> McpIpcResponse {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let app_weak = app_weak.clone();
+
+    glib::MainContext::default().invoke(move || {
+        let resp = handle_request_on_main(&req, &app_weak);
+        let _ = tx.send(resp);
+    });
+
+    rx.recv()
+        .unwrap_or_else(|e| McpIpcResponse::err(format!("GTK main thread dispatch failed: {e}")))
+}
+
+fn collect_tabs(app: &RnApp) -> Vec<(usize, usize, bool, RnCanvas)> {
+    let mut tabs = Vec::new();
+    let active_window = app.active_window();
+
+    for (win_idx, window) in app.windows().into_iter().enumerate() {
+        let Ok(appwindow) = window.downcast::<RnAppWindow>() else {
+            continue;
+        };
+        let is_active_win = active_window
+            .as_ref()
+            .is_some_and(|w| w == appwindow.upcast_ref::<gtk4::Window>());
+        let active_canvas = appwindow.active_tab_canvas();
+
+        for (tab_idx, wrapper) in appwindow.get_all_tabs().into_iter().enumerate() {
+            let canvas = wrapper.canvas();
+            let is_active = is_active_win && active_canvas.as_ref().is_some_and(|ac| ac == &canvas);
+            tabs.push((win_idx, tab_idx, is_active, canvas));
+        }
+    }
+
+    tabs
+}
+
+fn resolve_tab(app: &RnApp, tab_index: Option<usize>) -> Result<RnCanvas, String> {
+    let tabs = collect_tabs(app);
+    if tabs.is_empty() {
+        return Err("No open Rnote tabs found".to_string());
+    }
+
+    if let Some(idx) = tab_index {
+        tabs.into_iter()
+            .nth(idx)
+            .map(|(_, _, _, canvas)| canvas)
+            .ok_or_else(|| format!("Tab index {idx} out of range"))
+    } else {
+        tabs.iter()
+            .find(|(_, _, is_active, _)| *is_active)
+            .or_else(|| tabs.first())
+            .map(|(_, _, _, canvas)| canvas.clone())
+            .ok_or_else(|| "No active tab found".to_string())
+    }
+}
+
+fn handle_request_on_main(req: &McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) -> McpIpcResponse {
+    let Some(app) = app_weak.upgrade() else {
+        return McpIpcResponse::err("Rnote application is shutting down");
+    };
+
+    match req {
+        McpIpcRequest::ListOpenTabs => {
+            let infos: Vec<McpOpenTabInfo> = collect_tabs(&app)
+                .into_iter()
+                .enumerate()
+                .map(|(global_idx, (win_idx, _local_idx, is_active, canvas))| {
+                    let file_path = canvas
+                        .output_file()
+                        .and_then(|f: gio::File| f.path())
+                        .map(|p| p.display().to_string());
+                    let stroke_count = canvas.engine_ref().store.stroke_keys_as_rendered().len();
+                    McpOpenTabInfo {
+                        window_index: win_idx,
+                        tab_index: global_idx,
+                        is_active,
+                        title: canvas.doc_title_display(),
+                        file_path,
+                        unsaved_changes: canvas.unsaved_changes(),
+                        stroke_count,
+                    }
+                })
+                .collect();
+            McpIpcResponse::ok(infos)
+        }
+        McpIpcRequest::InspectTab { tab_index } => {
+            let canvas = match resolve_tab(&app, *tab_index) {
+                Ok(c) => c,
+                Err(e) => return McpIpcResponse::err(e),
+            };
+            let ctx = inspect_engine(&canvas.engine_ref());
+            McpIpcResponse::ok(ctx)
+        }
+        McpIpcRequest::RenderTabPng {
+            tab_index,
+            bitmap_scalefactor,
+        } => {
+            let canvas = match resolve_tab(&app, *tab_index) {
+                Ok(c) => c,
+                Err(e) => return McpIpcResponse::err(e),
+            };
+            let mut prefs = DocPagesExportPrefs::default();
+            prefs.export_format = DocPagesExportFormat::Png;
+            if let Some(scale) = bitmap_scalefactor {
+                prefs.bitmap_scalefactor = scale.clamp(0.25, 3.0);
+            }
+            let rx = canvas.engine_ref().export_doc_pages(Some(prefs));
+            match futures::executor::block_on(rx) {
+                Ok(Ok(pages)) => {
+                    let encoded: Vec<String> = pages
+                        .into_iter()
+                        .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes))
+                        .collect();
+                    McpIpcResponse::ok(serde_json::json!({ "pages_base64_png": encoded }))
+                }
+                Ok(Err(e)) => {
+                    error!("MCP PNG render failed: {e:?}");
+                    McpIpcResponse::err(format!("PNG render failed: {e}"))
+                }
+                Err(e) => McpIpcResponse::err(format!("PNG render channel closed: {e}")),
+            }
+        }
+        McpIpcRequest::MutateTab {
+            tab_index,
+            mutation,
+        } => {
+            let canvas = match resolve_tab(&app, *tab_index) {
+                Ok(c) => c,
+                Err(e) => return McpIpcResponse::err(e),
+            };
+            match apply_mutation(&mut canvas.engine_mut(), mutation.clone()) {
+                Ok((res, widget_flags)) => {
+                    canvas.emit_handle_widget_flags(widget_flags);
+                    canvas.queue_draw();
+                    McpIpcResponse::ok(res)
+                }
+                Err(e) => McpIpcResponse::err(format!("Mutation failed: {e}")),
+            }
+        }
+    }
+}

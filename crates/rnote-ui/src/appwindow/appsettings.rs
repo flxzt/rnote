@@ -185,96 +185,29 @@ impl RnAppWindow {
             .set_mapping(gdk_color_set_mapping)
             .get_no_changes()
             .build();
-        app_settings
-            .bind(
-                "colorpicker-color-1",
-                &self.overlays().colorpicker().setter_1(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-2",
-                &self.overlays().colorpicker().setter_2(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-3",
-                &self.overlays().colorpicker().setter_3(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-4",
-                &self.overlays().colorpicker().setter_4(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-5",
-                &self.overlays().colorpicker().setter_5(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-6",
-                &self.overlays().colorpicker().setter_6(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-7",
-                &self.overlays().colorpicker().setter_7(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-8",
-                &self.overlays().colorpicker().setter_8(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
-        app_settings
-            .bind(
-                "colorpicker-color-9",
-                &self.overlays().colorpicker().setter_9(),
-                "color",
-            )
-            .mapping(gdk_color_mapping)
-            .set_mapping(gdk_color_set_mapping)
-            .get_no_changes()
-            .build();
+        // colorpicker palette colors
+        let colorpicker = self.overlays().colorpicker();
+        let colorpicker_schema = app_settings.settings_schema();
+        for (index, setter) in colorpicker.setters().iter().enumerate() {
+            let key = format!("colorpicker-color-{}", index + 1);
+
+            // Older installed schemas may not contain all palette keys yet.
+            // Skip missing keys instead of triggering a GSettings critical.
+            if !colorpicker_schema
+                .as_ref()
+                .is_some_and(|schema| schema.has_key(&key))
+            {
+                tracing::warn!("GSettings key '{key}' missing from schema, skipping binding");
+                continue;
+            }
+
+            app_settings
+                .bind(&key, setter, "color")
+                .mapping(gdk_color_mapping)
+                .set_mapping(gdk_color_set_mapping)
+                .get_no_changes()
+                .build();
+        }
 
         // brush stroke widths
         app_settings

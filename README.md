@@ -54,7 +54,29 @@ Rnote has a project website: [rnote.flxzt.net](https://rnote.flxzt.net/)
 
 ### Linux
 
-Download the official flatpak on Flathub [here](https://flathub.org/apps/details/com.github.flxzt.rnote).
+#### Fedora 44+ (HyprNote RPM)
+
+Build and install HyprNote (`rnote` + `rnote-cli`) as an RPM package directly on Fedora 44 or newer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gurkebaui/HyprNote/main/build-aux/fedora-rpm.sh | bash
+```
+
+To only build the `.rpm` file in the current directory without installing it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gurkebaui/HyprNote/main/build-aux/fedora-rpm.sh | bash -s -- --rpm-only
+```
+
+Or from a local checkout:
+
+```bash
+./build-aux/fedora-rpm.sh
+```
+
+#### Flatpak (Upstream Rnote)
+
+Download the official flatpak on Flathub [here](https://flxzt.org/apps/details/com.github.flxzt.rnote).
 
 <div align="start">
 <a href='https://flathub.org/apps/details/com.github.flxzt.rnote'><img width="250" alt='Download on Flathub' src='https://raw.githubusercontent.com/flxzt/rnote/main/misc/assets/flathub-badge.svg'/></a>

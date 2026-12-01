@@ -5,6 +5,8 @@ pub mod arrow;
 pub mod cubbez;
 /// Ellipse
 pub mod ellipse;
+/// Fitting hand-drawn strokes to clean shapes
+pub mod fitting;
 /// Line
 pub mod line;
 /// Polygon

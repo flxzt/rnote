@@ -10,6 +10,7 @@
 use crate::strokes::resize::ImageSizeOption;
 use crate::strokes::{BitmapImage, Stroke, VectorImage};
 use p2d::math::Vector2;
+use std::borrow::Cow;
 use std::process::Command;
 
 /// Wraps HTML, CSS, and JavaScript into a self-contained HTML5 document.
@@ -19,11 +20,43 @@ pub fn build_html_document(html: &str, css: &str, js: &str) -> String {
     )
 }
 
-/// Extracts an inline `<svg ...>...</svg>` block if present.
+/// Extracts a single inline `<svg ...>...</svg>` block if present.
+///
+/// Returns `None` if there is no closing `</svg>` or if multiple `<svg` roots
+/// are present (which cannot be parsed as a single standalone SVG document).
 pub fn extract_inline_svg(html: &str) -> Option<&str> {
     let start = html.find("<svg")?;
-    let end_rel = html[start..].rfind("</svg>")?;
-    Some(&html[start..start + end_rel + "</svg>".len()])
+    let rest = &html[start..];
+    let end_rel = rest.find("</svg>")?;
+    let candidate = &rest[..end_rel + "</svg>".len()];
+    // Reject nested/multiple <svg> blocks that would produce invalid standalone XML.
+    if rest[end_rel + "</svg>".len()..].contains("<svg") {
+        return None;
+    }
+    Some(candidate)
+}
+
+fn is_pure_inline_svg(html: &str) -> Option<&str> {
+    let trimmed = html.trim();
+    let svg = extract_inline_svg(trimmed)?;
+    if svg.len() == trimmed.len() {
+        Some(svg)
+    } else {
+        None
+    }
+}
+
+fn ensure_svg_xmlns(svg: &str) -> Cow<'_, str> {
+    let tag_end = svg.find('>').unwrap_or(svg.len());
+    if svg[..tag_end].contains("xmlns=") {
+        Cow::Borrowed(svg)
+    } else if let Some(after_tag) = svg.strip_prefix("<svg") {
+        Cow::Owned(format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"{after_tag}"
+        ))
+    } else {
+        Cow::Borrowed(svg)
+    }
 }
 
 fn find_headless_browser() -> Option<&'static str> {
@@ -59,13 +92,14 @@ pub fn render_html_graphic(
     let w = width.clamp(32.0, 4096.0);
     let h = height.clamp(32.0, 4096.0);
 
-    // Fast path: static SVG with no JavaScript or custom CSS rules.
+    // Fast path: pure static SVG with no JavaScript, custom CSS rules, or surrounding HTML.
     if js.trim().is_empty()
         && css.trim().is_empty()
-        && let Some(svg_str) = extract_inline_svg(html)
+        && let Some(svg_str) = is_pure_inline_svg(html)
     {
+        let svg_str = ensure_svg_xmlns(svg_str);
         let vector = VectorImage::from_svg_str(
-            svg_str,
+            &svg_str,
             pos,
             ImageSizeOption::ImposeSize(Vector2::new(w, h)),
         )?;
@@ -73,12 +107,13 @@ pub fn render_html_graphic(
     }
 
     let Some(browser) = find_headless_browser() else {
-        // Fallback: if there is an inline <svg> even with CSS, try rendering the SVG.
-        if let Some(svg_str) = extract_inline_svg(html)
-            && js.trim().is_empty()
+        // Fallback: if there is an inline <svg> and no JS, try rendering the SVG directly.
+        if js.trim().is_empty()
+            && let Some(svg_str) = extract_inline_svg(html)
         {
+            let svg_str = ensure_svg_xmlns(svg_str);
             let vector = VectorImage::from_svg_str(
-                svg_str,
+                &svg_str,
                 pos,
                 ImageSizeOption::ImposeSize(Vector2::new(w, h)),
             )?;
@@ -89,17 +124,9 @@ pub fn render_html_graphic(
         );
     };
 
-    let tmp_dir = std::env::temp_dir();
-    let unique = format!(
-        "rnote_html_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let html_path = tmp_dir.join(format!("{unique}.html"));
-    let png_path = tmp_dir.join(format!("{unique}.png"));
+    let tmp_dir = tempfile::Builder::new().prefix("rnote_html_").tempdir()?;
+    let html_path = tmp_dir.path().join("graphic.html");
+    let png_path = tmp_dir.path().join("graphic.png");
 
     let doc = build_html_document(html, css, js);
     std::fs::write(&html_path, doc)?;
@@ -121,12 +148,9 @@ pub fn render_html_graphic(
             &screenshot_arg,
             &url_arg,
         ])
-        .output();
+        .output()?;
 
-    let _ = std::fs::remove_file(&html_path);
-    let output = output?;
     if !output.status.success() || !png_path.exists() {
-        let _ = std::fs::remove_file(&png_path);
         anyhow::bail!(
             "Headless browser '{}' failed to render HTML graphic: {}",
             browser,
@@ -135,8 +159,6 @@ pub fn render_html_graphic(
     }
 
     let png_bytes = std::fs::read(&png_path)?;
-    let _ = std::fs::remove_file(&png_path);
-
     let bitmap = BitmapImage::from_image_bytes(
         &png_bytes,
         pos,
@@ -151,9 +173,20 @@ mod tests {
 
     #[test]
     fn renders_inline_svg_html_to_vector_image() {
-        let html = r#"<div class="wrap"><svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="blue"/></svg></div>"#;
+        let html =
+            r#"<svg width="120" height="80"><rect width="120" height="80" fill="blue"/></svg>"#;
         let stroke = render_html_graphic(html, "", "", Vector2::new(50.0, 60.0), 240.0, 160.0)
             .expect("svg render");
         assert!(matches!(stroke, Stroke::VectorImage(_)));
+    }
+
+    #[test]
+    fn mixed_html_is_not_treated_as_pure_svg_and_multi_svg_is_rejected() {
+        let mixed = r#"<h1>Title</h1><svg width="10" height="10"></svg>"#;
+        assert!(is_pure_inline_svg(mixed).is_none());
+        assert!(extract_inline_svg(mixed).is_some());
+
+        let multi = r#"<svg width="10" height="10"></svg><svg width="20" height="20"></svg>"#;
+        assert!(extract_inline_svg(multi).is_none());
     }
 }

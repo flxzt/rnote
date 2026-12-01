@@ -404,15 +404,22 @@ fn describe_shape(shape: &Shape) -> (String, String) {
     }
 }
 
+fn ensure_finite(value: f64, name: &str) -> anyhow::Result<f64> {
+    if !value.is_finite() {
+        anyhow::bail!("'{name}' must be a finite number");
+    }
+    Ok(value)
+}
+
 fn build_shape(spec: McpShapeSpec) -> anyhow::Result<Shape> {
     match spec {
         McpShapeSpec::Line { x1, y1, x2, y2 } => Ok(Shape::Line(Line {
-            start: Vector2::new(x1, y1),
-            end: Vector2::new(x2, y2),
+            start: Vector2::new(ensure_finite(x1, "x1")?, ensure_finite(y1, "y1")?),
+            end: Vector2::new(ensure_finite(x2, "x2")?, ensure_finite(y2, "y2")?),
         })),
         McpShapeSpec::Arrow { x1, y1, x2, y2 } => Ok(Shape::Arrow(Arrow {
-            start: Vector2::new(x1, y1),
-            tip: Vector2::new(x2, y2),
+            start: Vector2::new(ensure_finite(x1, "x1")?, ensure_finite(y1, "y1")?),
+            tip: Vector2::new(ensure_finite(x2, "x2")?, ensure_finite(y2, "y2")?),
         })),
         McpShapeSpec::Rectangle {
             x,
@@ -421,6 +428,11 @@ fn build_shape(spec: McpShapeSpec) -> anyhow::Result<Shape> {
             height,
             angle_rad,
         } => {
+            ensure_finite(x, "x")?;
+            ensure_finite(y, "y")?;
+            ensure_finite(width, "width")?;
+            ensure_finite(height, "height")?;
+            ensure_finite(angle_rad, "angle_rad")?;
             if width <= 0.0 || height <= 0.0 {
                 anyhow::bail!("Rectangle width and height must be positive");
             }
@@ -438,6 +450,11 @@ fn build_shape(spec: McpShapeSpec) -> anyhow::Result<Shape> {
             ry,
             angle_rad,
         } => {
+            ensure_finite(cx, "cx")?;
+            ensure_finite(cy, "cy")?;
+            ensure_finite(rx, "rx")?;
+            ensure_finite(ry, "ry")?;
+            ensure_finite(angle_rad, "angle_rad")?;
             if rx <= 0.0 || ry <= 0.0 {
                 anyhow::bail!("Ellipse radii must be positive");
             }
@@ -450,6 +467,10 @@ fn build_shape(spec: McpShapeSpec) -> anyhow::Result<Shape> {
         McpShapeSpec::Polygon { points } => {
             if points.len() < 3 {
                 anyhow::bail!("Polygon requires at least 3 points");
+            }
+            for [px, py] in &points {
+                ensure_finite(*px, "points[].x")?;
+                ensure_finite(*py, "points[].y")?;
             }
             let start = Vector2::new(points[0][0], points[0][1]);
             let path = points[1..]
@@ -479,14 +500,18 @@ pub fn apply_mutation(
             max_width,
             markdown_enabled,
         } => {
+            ensure_finite(x, "x")?;
+            ensure_finite(y, "y")?;
             let mut style = TextStyle::default();
             if let Some(fs) = font_size {
+                ensure_finite(fs, "font_size")?;
                 style.font_size = fs.clamp(TextStyle::FONT_SIZE_MIN, TextStyle::FONT_SIZE_MAX);
             }
             if let Some(c) = color {
                 style.color = arr_to_color(c);
             }
             if let Some(mw) = max_width {
+                ensure_finite(mw, "max_width")?;
                 style.set_max_width(Some(mw.max(50.0)));
             }
             style.markdown_enabled = markdown_enabled.unwrap_or(true);
@@ -514,6 +539,7 @@ pub fn apply_mutation(
             let built_shape = build_shape(shape)?;
             let mut smooth = SmoothOptions::default();
             if let Some(w) = stroke_width {
+                ensure_finite(w, "stroke_width")?;
                 smooth.stroke_width = w.clamp(0.1, 500.0);
             }
             if let Some(c) = stroke_color {
@@ -538,10 +564,15 @@ pub fn apply_mutation(
         }
         McpMutation::UpdateText { stroke_id, text } => {
             let key = u64_to_key(stroke_id);
+            if engine.store.trashed(key) != Some(false) {
+                anyhow::bail!("Stroke {stroke_id} not found or has been deleted");
+            }
             let Some(Stroke::TextStroke(ts)) = engine.store.get_stroke_mut(key) else {
                 anyhow::bail!("Stroke {stroke_id} not found or is not a TextStroke");
             };
             ts.text = text;
+            // Clear ranged attributes whose byte indices referred to the previous string.
+            ts.text_style.ranged_text_attributes.clear();
             engine.store.update_geometry_for_stroke(key);
             engine.store.regenerate_rendering_for_stroke_threaded(
                 engine.engine_tasks_tx(),
@@ -556,10 +587,13 @@ pub fn apply_mutation(
                 .iter()
                 .copied()
                 .map(u64_to_key)
-                .filter(|k| engine.store.get_stroke_ref(*k).is_some())
+                .filter(|k| {
+                    engine.store.trashed(*k) == Some(false)
+                        && engine.store.get_stroke_ref(*k).is_some()
+                })
                 .collect();
             if keys.is_empty() {
-                anyhow::bail!("No matching strokes found for deletion");
+                anyhow::bail!("No matching active strokes found for deletion");
             }
             for &k in &keys {
                 affected.push(key_to_u64(k));
@@ -575,8 +609,10 @@ pub fn apply_mutation(
             width,
             height,
         } => {
-            let w = width.unwrap_or(480.0);
-            let h = height.unwrap_or(320.0);
+            ensure_finite(x, "x")?;
+            ensure_finite(y, "y")?;
+            let w = ensure_finite(width.unwrap_or(480.0), "width")?;
+            let h = ensure_finite(height.unwrap_or(320.0), "height")?;
             let stroke = crate::html_render::render_html_graphic(
                 &html,
                 &css,
@@ -599,6 +635,7 @@ pub fn apply_mutation(
         }
     }
 
+    widget_flags |= engine.current_pen_update_state();
     widget_flags |= engine.doc_resize_autoexpand();
     widget_flags |= engine.record(Instant::now());
     widget_flags.store_modified = true;
@@ -617,6 +654,7 @@ pub fn apply_mutation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strokes::textstroke::{RangedTextAttribute, TextAttribute};
 
     #[test]
     fn mcp_inspect_and_mutate_roundtrip() {
@@ -686,5 +724,66 @@ mod tests {
         )
         .unwrap();
         assert_eq!(del_res.stroke_count, 1);
+
+        // Deleted strokes cannot be updated or deleted again.
+        assert!(
+            apply_mutation(
+                &mut engine,
+                McpMutation::UpdateText {
+                    stroke_id: text_id,
+                    text: "Ghost".to_string(),
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            apply_mutation(
+                &mut engine,
+                McpMutation::DeleteStrokes {
+                    stroke_ids: vec![text_id],
+                },
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn mcp_update_text_clears_stale_ranged_attributes() {
+        let mut engine = Engine::default();
+        let mut style = TextStyle::default();
+        style.ranged_text_attributes.push(RangedTextAttribute {
+            range: 5..20,
+            attribute: TextAttribute::Underline(true),
+        });
+        let key = engine.store.insert_stroke(
+            Stroke::TextStroke(TextStroke::new(
+                "01234567890123456789".to_string(),
+                Vector2::new(10.0, 10.0),
+                style,
+            )),
+            Some(StrokeLayer::UserLayer(0)),
+        );
+        let id = key_to_u64(key);
+
+        let (_, flags) = apply_mutation(
+            &mut engine,
+            McpMutation::UpdateText {
+                stroke_id: id,
+                text: "Hi".to_string(),
+            },
+        )
+        .unwrap();
+        assert!(flags.store_modified);
+
+        let Stroke::TextStroke(ts) = engine.store.get_stroke_ref(key).unwrap() else {
+            panic!("expected TextStroke");
+        };
+        assert!(ts.text_style.ranged_text_attributes.is_empty());
+        // Building a text layout must not panic with out-of-bounds range.
+        assert!(
+            ts.text_style
+                .build_text_layout(&mut piet_cairo::CairoText::new(), ts.text.clone())
+                .is_ok()
+        );
     }
 }

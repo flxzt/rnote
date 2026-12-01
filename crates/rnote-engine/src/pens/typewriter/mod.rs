@@ -330,68 +330,80 @@ impl PenBehaviour for Typewriter {
                 stroke_key,
                 cursor,
                 ..
-            } => match modify_state {
-                ModifyState::Selecting {
-                    selection_cursor, ..
-                } => {
-                    if let Some(Stroke::TextStroke(textstroke)) =
-                        engine_view.store.get_stroke_ref(*stroke_key)
-                    {
-                        engine_view.config.pens_config.typewriter_config.text_style =
-                            textstroke.text_style.clone();
-                        engine_view
-                            .config
-                            .pens_config
-                            .typewriter_config
-                            .text_style
-                            .ranged_text_attributes
-                            .clear();
-                        engine_view
-                            .config
-                            .pens_config
-                            .typewriter_config
-                            .set_text_width(
-                                textstroke
-                                    .text_style
-                                    .max_width()
-                                    .unwrap_or(TypewriterConfig::TEXT_WIDTH_DEFAULT),
+            } => {
+                if engine_view.store.trashed(*stroke_key) != Some(false) {
+                    self.state = TypewriterState::Idle;
+                    widget_flags.enable_text_input = Some(false);
+                    widget_flags.redraw = true;
+                    return widget_flags;
+                }
+                match modify_state {
+                    ModifyState::Selecting {
+                        selection_cursor, ..
+                    } => {
+                        if let Some(Stroke::TextStroke(textstroke)) =
+                            engine_view.store.get_stroke_ref(*stroke_key)
+                        {
+                            engine_view.config.pens_config.typewriter_config.text_style =
+                                textstroke.text_style.clone();
+                            engine_view
+                                .config
+                                .pens_config
+                                .typewriter_config
+                                .text_style
+                                .ranged_text_attributes
+                                .clear();
+                            engine_view
+                                .config
+                                .pens_config
+                                .typewriter_config
+                                .set_text_width(
+                                    textstroke
+                                        .text_style
+                                        .max_width()
+                                        .unwrap_or(TypewriterConfig::TEXT_WIDTH_DEFAULT),
+                                );
+                            update_cursors_for_textstroke(
+                                textstroke,
+                                cursor,
+                                Some(selection_cursor),
                             );
-                        update_cursors_for_textstroke(textstroke, cursor, Some(selection_cursor));
 
-                        widget_flags.refresh_ui = true;
+                            widget_flags.refresh_ui = true;
+                        }
+                    }
+                    ModifyState::Idle
+                    | ModifyState::Translating { .. }
+                    | ModifyState::AdjustTextWidth { .. } => {
+                        if let Some(Stroke::TextStroke(textstroke)) =
+                            engine_view.store.get_stroke_ref(*stroke_key)
+                        {
+                            engine_view.config.pens_config.typewriter_config.text_style =
+                                textstroke.text_style.clone();
+                            engine_view
+                                .config
+                                .pens_config
+                                .typewriter_config
+                                .text_style
+                                .ranged_text_attributes
+                                .clear();
+                            engine_view
+                                .config
+                                .pens_config
+                                .typewriter_config
+                                .set_text_width(
+                                    textstroke
+                                        .text_style
+                                        .max_width()
+                                        .unwrap_or(TypewriterConfig::TEXT_WIDTH_DEFAULT),
+                                );
+                            update_cursors_for_textstroke(textstroke, cursor, None);
+
+                            widget_flags.refresh_ui = true;
+                        }
                     }
                 }
-                ModifyState::Idle
-                | ModifyState::Translating { .. }
-                | ModifyState::AdjustTextWidth { .. } => {
-                    if let Some(Stroke::TextStroke(textstroke)) =
-                        engine_view.store.get_stroke_ref(*stroke_key)
-                    {
-                        engine_view.config.pens_config.typewriter_config.text_style =
-                            textstroke.text_style.clone();
-                        engine_view
-                            .config
-                            .pens_config
-                            .typewriter_config
-                            .text_style
-                            .ranged_text_attributes
-                            .clear();
-                        engine_view
-                            .config
-                            .pens_config
-                            .typewriter_config
-                            .set_text_width(
-                                textstroke
-                                    .text_style
-                                    .max_width()
-                                    .unwrap_or(TypewriterConfig::TEXT_WIDTH_DEFAULT),
-                            );
-                        update_cursors_for_textstroke(textstroke, cursor, None);
-
-                        widget_flags.refresh_ui = true;
-                    }
-                }
-            },
+            }
         }
 
         widget_flags.redraw = true;
@@ -563,6 +575,14 @@ impl PenBehaviour for Typewriter {
     }
 }
 
+fn clamp_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 // Update the cursors to valid positions and new text length.
 fn update_cursors_for_textstroke(
     textstroke: &TextStroke,
@@ -570,13 +590,13 @@ fn update_cursors_for_textstroke(
     selection_cursor: Option<&mut GraphemeCursor>,
 ) {
     *cursor = GraphemeCursor::new(
-        cursor.cur_cursor().min(textstroke.text.len()),
+        clamp_char_boundary(&textstroke.text, cursor.cur_cursor()),
         textstroke.text.len(),
         true,
     );
     if let Some(selection_cursor) = selection_cursor {
         *selection_cursor = GraphemeCursor::new(
-            selection_cursor.cur_cursor().min(textstroke.text.len()),
+            clamp_char_boundary(&textstroke.text, selection_cursor.cur_cursor()),
             textstroke.text.len(),
             true,
         );

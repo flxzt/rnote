@@ -132,7 +132,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
     let mut i = 0;
     let mut buf = String::new();
 
-    while i < input.len() {
+    'outer: while i < input.len() {
         let rest = &input[i..];
 
         // Escape sequence
@@ -142,7 +142,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
             if let Some(escaped) = chars.next() {
                 if matches!(
                     escaped,
-                    '\\' | '$' | '*' | '_' | '`' | '~' | '#' | '[' | ']'
+                    '\\' | '$' | '*' | '_' | '`' | '~' | '#' | '[' | ']' | '|'
                 ) {
                     buf.push(escaped);
                     i += 1 + escaped.len_utf8();
@@ -204,7 +204,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                     push_text(out, std::mem::take(&mut buf), fmt, false);
                     parse_inlines_with_fmt(&rest[2..2 + end], InlineFmt { bold: true, ..fmt }, out);
                     i += 2 + end + 2;
-                    continue;
+                    continue 'outer;
                 }
             }
         }
@@ -347,8 +347,49 @@ fn parse_list_item(line: &str) -> Option<(usize, String, &str)> {
 }
 
 fn parse_table_cells(line: &str) -> Vec<&str> {
-    let trimmed = line.trim().trim_start_matches('|').trim_end_matches('|');
-    trimmed.split('|').map(str::trim).collect()
+    let mut trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix('|') {
+        trimmed = rest;
+    }
+    if trimmed.ends_with('|') {
+        let trailing_backslashes = trimmed[..trimmed.len() - 1]
+            .chars()
+            .rev()
+            .take_while(|&c| c == '\\')
+            .count();
+        if trailing_backslashes % 2 == 0 {
+            trimmed = &trimmed[..trimmed.len() - 1];
+        }
+    }
+
+    let mut cells = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    let mut in_math = false;
+    let mut in_code = false;
+
+    while i < trimmed.len() {
+        let rest = &trimmed[i..];
+        let ch = rest.chars().next().unwrap();
+        if ch == '\\' && rest.len() > 1 {
+            let mut chars = rest.chars();
+            chars.next();
+            let next_len = chars.next().map(|c| c.len_utf8()).unwrap_or(0);
+            i += 1 + next_len;
+            continue;
+        }
+        if ch == '`' && !in_math {
+            in_code = !in_code;
+        } else if ch == '$' && !in_code {
+            in_math = !in_math;
+        } else if ch == '|' && !in_math && !in_code {
+            cells.push(trimmed[start..i].trim());
+            start = i + 1;
+        }
+        i += ch.len_utf8();
+    }
+    cells.push(trimmed[start..].trim());
+    cells
 }
 
 fn is_table_separator(line: &str) -> bool {
@@ -1245,27 +1286,32 @@ pub fn draw_markdown(
 
                 // Draw cells
                 let mut cur_y = y;
-                for ((_bold, row_atoms), &rh) in all_rows.iter().zip(&row_heights) {
+                for (row_idx, ((_bold, row_atoms), &rh)) in
+                    all_rows.iter().zip(&row_heights).enumerate()
+                {
                     let mut cur_x = 0.0;
                     for (atoms, &cw) in row_atoms.iter().zip(&col_widths) {
-                        let wrapped = wrap_atoms(atoms.clone(), (cw - pad_x * 2.0).max(1.0), fs);
+                        let cell_w = (cw - pad_x * 2.0).max(1.0);
+                        let wrapped = wrap_atoms(atoms.clone(), cell_w + 1e-6, fs);
                         let _ = draw_wrapped_lines(
                             cx,
                             &wrapped,
                             cur_x + pad_x,
                             cur_y + pad_y,
-                            (cw - pad_x * 2.0).max(1.0),
+                            cell_w,
                             fs,
                             style,
                         );
                         cur_x += cw;
                     }
                     cur_y += rh;
-                    cx.stroke(
-                        kurbo::Line::new((0.0, cur_y), (table_w, cur_y)),
-                        &border_color,
-                        1.0,
-                    );
+                    if row_idx + 1 < all_rows.len() {
+                        cx.stroke(
+                            kurbo::Line::new((0.0, cur_y), (table_w, cur_y)),
+                            &border_color,
+                            1.0,
+                        );
+                    }
                 }
 
                 // Outer border and column dividers
@@ -1437,5 +1483,64 @@ let x = 1;
         let style = TextStyle::default();
         let size = measure_markdown(&mut text, md, &style);
         assert!(size.x > 40.0 && size.y > 40.0);
+    }
+
+    #[test]
+    fn bold_does_not_corrupt_following_text() {
+        let inlines = parse_inlines("**fett**ä und __stark__ b");
+        assert_eq!(
+            inlines,
+            vec![
+                Inline::Text {
+                    text: "fett".to_string(),
+                    bold: true,
+                    italic: false,
+                    strike: false,
+                    code: false,
+                },
+                Inline::Text {
+                    text: "ä und ".to_string(),
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    code: false,
+                },
+                Inline::Text {
+                    text: "stark".to_string(),
+                    bold: true,
+                    italic: false,
+                    strike: false,
+                    code: false,
+                },
+                Inline::Text {
+                    text: " b".to_string(),
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    code: false,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn table_cells_preserve_math_code_and_escaped_pipes() {
+        let md = "| A | B |\n| --- | --- |\n| $|x|$ | `a|b` \\| c |";
+        let blocks = parse_blocks(md);
+        assert_eq!(blocks.len(), 1);
+        match &blocks[0] {
+            Block::Table { headers, rows } => {
+                assert_eq!(headers.len(), 2);
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].len(), 2);
+                assert_eq!(
+                    rows[0][0],
+                    vec![Inline::Math {
+                        latex: "|x|".to_string()
+                    }]
+                );
+            }
+            other => panic!("Expected Table, got {other:?}"),
+        }
     }
 }

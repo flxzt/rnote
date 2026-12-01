@@ -321,7 +321,16 @@ impl PenBehaviour for Brush {
                                         *snapped_to_existing = false;
                                     }
                                 }
-                                SnappedShapeControl::Arc => {}
+                                SnappedShapeControl::Arc => {
+                                    return (
+                                        EventResult {
+                                            handled: true,
+                                            propagate: EventPropagation::Stop,
+                                            progress: PenProgress::InProgress,
+                                        },
+                                        widget_flags,
+                                    );
+                                }
                             }
                             engine_view
                                 .store

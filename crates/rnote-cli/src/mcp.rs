@@ -226,7 +226,7 @@ fn tools_schema() -> Value {
                     "tab_index": { "type": "integer" },
                     "shape": {
                         "type": "object",
-                        "description": "Shape spec with shape_type ('line'|'arrow'|'rectangle'|'ellipse'|'polygon') and geometry fields."
+                        "description": "Shape spec with 'shape_type': 'line' ({x1,y1,x2,y2}), 'arrow' ({x1,y1,x2,y2}), 'rectangle' ({x,y,width,height,angle_rad?}), 'ellipse' ({cx,cy,rx,ry,angle_rad?}), or 'polygon' ({points: [[x,y], ...]})."
                     },
                     "stroke_width": { "type": "number" },
                     "stroke_color": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
@@ -489,7 +489,9 @@ fn send_ipc(req: McpIpcRequest) -> anyhow::Result<Value> {
 
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    if reader.read_line(&mut line)? == 0 {
+        anyhow::bail!("Rnote GUI closed the IPC connection without sending a response");
+    }
     let resp: McpIpcResponse = serde_json::from_str(line.trim())?;
     if resp.ok {
         Ok(resp.data.unwrap_or(Value::Null))
@@ -588,6 +590,8 @@ mod tests {
             .unwrap();
             let text = ctx_res[0]["text"].as_str().unwrap();
             assert!(text.contains("Test note from MCP"));
+
+            let _ = std::fs::remove_file(&file_path);
         });
     }
 }

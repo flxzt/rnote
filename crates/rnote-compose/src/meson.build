@@ -24,6 +24,7 @@ rnote_compose_sources = files(
     'shapes/arrow.rs',
     'shapes/cubbez.rs',
     'shapes/ellipse.rs',
+    'shapes/fitting.rs',
     'shapes/line.rs',
     'shapes/mod.rs',
     'shapes/polygon.rs',

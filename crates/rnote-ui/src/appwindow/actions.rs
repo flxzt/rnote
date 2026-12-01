@@ -146,15 +146,7 @@ impl RnAppWindow {
             gio::SimpleAction::new("active-tab-move-to-new-window", None);
         self.add_action(&action_active_tab_move_window);
 
-        let color_setters = {
-            let p = self.overlays().colorpicker();
-            [
-                [p.setter_1(), p.setter_2(), p.setter_3()],
-                [p.setter_4(), p.setter_5(), p.setter_6()],
-                [p.setter_7(), p.setter_8(), p.setter_9()],
-            ]
-            .concat()
-        };
+        let color_setters = self.overlays().colorpicker().setters();
         for (i, setter) in color_setters.into_iter().enumerate() {
             let action = gio::SimpleAction::new(&format!("set-color-{}", i + 1), None);
             self.add_action(&action);

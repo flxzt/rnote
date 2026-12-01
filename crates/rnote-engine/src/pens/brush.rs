@@ -5,9 +5,11 @@ use super::pensconfig::brushconfig::BrushStyle;
 use crate::engine::{EngineView, EngineViewMut};
 use crate::store::StrokeKey;
 use crate::strokes::BrushStroke;
+use crate::strokes::ShapeStroke;
 use crate::strokes::Stroke;
 use crate::{DrawableOnDoc, WidgetFlags};
 use p2d::bounding_volume::{Aabb, BoundingVolume};
+use p2d::math::Vector2;
 use piet::RenderContext;
 use rnote_compose::Constraints;
 use rnote_compose::Style;
@@ -18,7 +20,9 @@ use rnote_compose::builders::{
 use rnote_compose::eventresult::{EventPropagation, EventResult};
 use rnote_compose::penevent::{PenEvent, PenProgress};
 use rnote_compose::penpath::{Element, Segment};
-use std::time::Instant;
+use rnote_compose::shapes::fitting::fit_shape;
+use rnote_compose::style::smooth::SmoothOptions;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 enum BrushState {
@@ -27,6 +31,12 @@ enum BrushState {
         path_builder: Box<dyn Buildable<Emit = Segment>>,
         current_stroke_key: StrokeKey,
         preview_style: Style,
+        /// Time of the last significant pen movement.
+        last_movement: Instant,
+        /// The pen position the hold detection is measured against.
+        hold_anchor: Vector2,
+        /// Whether the current hold already attempted (and possibly applied) a shape snap.
+        hold_snapped: bool,
     },
 }
 
@@ -120,7 +130,14 @@ impl PenBehaviour for Brush {
                         ),
                         current_stroke_key,
                         preview_style,
+                        last_movement: now,
+                        hold_anchor: element.pos,
+                        hold_snapped: false,
                     };
+
+                    // Drive the tick callback so that holding the pen still can be
+                    // detected without any further input events.
+                    let _ = engine_view.animation.claim_frame();
 
                     EventResult {
                         handled: true,
@@ -185,10 +202,28 @@ impl PenBehaviour for Brush {
                 BrushState::Drawing {
                     path_builder,
                     current_stroke_key,
+                    last_movement,
+                    hold_anchor,
+                    hold_snapped,
                     ..
                 },
                 pen_event,
             ) => {
+                // Movement while drawing arrives as repeated `PenEvent::Down`. Any
+                // significant movement restarts the hold timer and re-arms the snap.
+                if let PenEvent::Down { element, .. } | PenEvent::Up { element, .. } = &pen_event {
+                    let threshold =
+                        Self::HOLD_MOVE_THRESHOLD / engine_view.camera.total_zoom().max(0.1);
+                    if (element.pos - *hold_anchor).length() > threshold {
+                        *hold_anchor = element.pos;
+                        *last_movement = now;
+                        if *hold_snapped {
+                            *hold_snapped = false;
+                        }
+                        let _ = engine_view.animation.claim_frame();
+                    }
+                }
+
                 let builder_result =
                     path_builder.handle_event(pen_event, now, Constraints::default());
                 let handled = builder_result.handled;
@@ -301,6 +336,89 @@ impl PenBehaviour for Brush {
 
         (event_result, widget_flags)
     }
+
+    fn handle_animation_frame(&mut self, engine_view: &mut EngineViewMut) {
+        let now = Instant::now();
+
+        let BrushState::Drawing {
+            current_stroke_key,
+            last_movement,
+            hold_snapped,
+            ..
+        } = &mut self.state
+        else {
+            return;
+        };
+
+        if *hold_snapped {
+            return;
+        }
+
+        // Keep the tick callback running while the pen is held still.
+        if now.duration_since(*last_movement) < Self::HOLD_DURATION {
+            let _ = engine_view.animation.claim_frame();
+            return;
+        }
+
+        // Only try once per hold. Moving the pen again re-arms the detection.
+        *hold_snapped = true;
+        let current_stroke_key = *current_stroke_key;
+
+        let Some(Stroke::BrushStroke(brushstroke)) =
+            engine_view.store.get_stroke_ref(current_stroke_key)
+        else {
+            return;
+        };
+
+        let mut points: Vec<Vector2> = Vec::new();
+        for element in brushstroke.path.to_kurbo_flattened(0.5).elements() {
+            match element {
+                kurbo::PathEl::MoveTo(point) | kurbo::PathEl::LineTo(point) => {
+                    points.push(Vector2::new(point.x, point.y));
+                }
+                kurbo::PathEl::QuadTo(_, point) | kurbo::PathEl::CurveTo(_, _, point) => {
+                    points.push(Vector2::new(point.x, point.y));
+                }
+                kurbo::PathEl::ClosePath => {}
+            }
+        }
+
+        let Some(shape) = fit_shape(&points) else {
+            return;
+        };
+
+        let mut style = engine_view
+            .config
+            .pens_config
+            .brush_config
+            .style_for_current_options();
+        // Shapes are not implemented for the textured style, use a smooth style
+        // with the same width and color instead.
+        if let Style::Textured(options) = &style {
+            let mut smooth = SmoothOptions::default();
+            smooth.stroke_width = options.stroke_width;
+            smooth.stroke_color = options.stroke_color;
+            smooth.fill_color = None;
+            style = Style::Smooth(smooth);
+        }
+
+        if let Some(stroke) = engine_view.store.get_stroke_mut(current_stroke_key) {
+            *stroke = Stroke::ShapeStroke(ShapeStroke::new(shape, style));
+        }
+
+        engine_view.store.update_geometry_for_stroke(current_stroke_key);
+        engine_view
+            .store
+            .regenerate_rendering_for_stroke_threaded(
+                engine_view.tasks_tx.clone(),
+                current_stroke_key,
+                engine_view.camera.viewport(),
+                engine_view.camera.image_scale(),
+            );
+        let _ = engine_view
+            .document
+            .resize_autoexpand(engine_view.store, engine_view.camera);
+    }
 }
 
 impl DrawableOnDoc for Brush {
@@ -313,8 +431,16 @@ impl DrawableOnDoc for Brush {
 
         match &self.state {
             BrushState::Idle => None,
-            BrushState::Drawing { path_builder, .. } => {
-                path_builder.bounds(&style, engine_view.camera.zoom())
+            BrushState::Drawing {
+                path_builder,
+                hold_snapped,
+                ..
+            } => {
+                if *hold_snapped {
+                    None
+                } else {
+                    path_builder.bounds(&style, engine_view.camera.zoom())
+                }
             }
         }
     }
@@ -331,8 +457,15 @@ impl DrawableOnDoc for Brush {
             BrushState::Drawing {
                 path_builder,
                 preview_style,
+                hold_snapped,
                 ..
             } => {
+                // The stroke was already replaced by the snapped shape, don't
+                // draw the rough preview on top of it anymore.
+                if *hold_snapped {
+                    cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+                    return Ok(());
+                }
                 match engine_view.config.pens_config.brush_config.style {
                     BrushStyle::Marker => {
                         // Don't draw the marker, as the pen would render on top of other strokes, while the stroke itself would render underneath them.
@@ -355,6 +488,11 @@ impl DrawableOnDoc for Brush {
 
 impl Brush {
     const INPUT_OVERSHOOT: f64 = 30.0;
+    /// How long the pen has to be held still at the end of a stroke for it to
+    /// snap to a clean shape.
+    const HOLD_DURATION: Duration = Duration::from_millis(600);
+    /// Movement (in document units at zoom 1) that cancels the hold detection.
+    const HOLD_MOVE_THRESHOLD: f64 = 3.0;
 
     fn get_preview_style(engine_view: &EngineView) -> Style {
         let mut style = engine_view
@@ -396,4 +534,48 @@ fn new_builder(
         PenPathBuilderType::Curved => Box::new(PenPathCurvedBuilder::start(element, now)),
         PenPathBuilderType::Modeled => Box::new(PenPathModeledBuilder::start(element, now)),
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn snaps_held_line_stroke_to_shape() {
+        let mut engine = crate::Engine::default();
+        let now = Instant::now();
+        let start = Vector2::new(200.0, 200.0);
+        let end = Vector2::new(600.0, 280.0);
+        let steps = 60;
+
+        for index in 0..=steps {
+            let t = index as f64 / steps as f64;
+            let mut pos = start + (end - start) * t;
+            // Small hand-drawn jitter so the fitting has something to correct.
+            pos += Vector2::new(
+                (index as f64 * 1.3).sin() * 2.0,
+                (index as f64 * 0.9).cos() * 2.0,
+            );
+            let event = PenEvent::Down {
+                element: Element::new(pos, 0.5),
+                modifier_keys: HashSet::new(),
+            };
+            let event_now = now + Duration::from_millis(index as u64);
+            let _ = engine.handle_pen_event(event, None, event_now);
+        }
+
+        std::thread::sleep(HOLD_WAIT);
+        engine.handle_animation_frame();
+
+        let keys = engine.store.stroke_keys_unordered();
+        assert_eq!(keys.len(), 1);
+        let stroke = engine.store.get_stroke_ref(keys[0]).expect("stroke");
+        assert!(
+            matches!(stroke, Stroke::ShapeStroke(_)),
+            "stroke was not snapped: {stroke:?}"
+        );
+    }
+
+    const HOLD_WAIT: Duration = Duration::from_millis(700);
 }

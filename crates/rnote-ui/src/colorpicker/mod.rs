@@ -18,6 +18,14 @@ use rnote_engine::ext::GdkRGBAExt;
 use std::cell::RefCell;
 use tracing::debug;
 
+/// Number of color swatches in one row of the colorpicker.
+pub(crate) const COLORPICKER_COLOR_COLUMNS: usize = 11;
+/// Number of rows in the colorpicker. Rows beyond the first are reached by scrolling.
+pub(crate) const COLORPICKER_COLOR_ROWS: usize = 2;
+/// Total number of color swatches.
+pub(crate) const COLORPICKER_COLOR_COUNT: usize =
+    COLORPICKER_COLOR_COLUMNS * COLORPICKER_COLOR_ROWS;
+
 mod imp {
     use super::*;
 
@@ -34,26 +42,10 @@ mod imp {
         pub(crate) stroke_color_pad: TemplateChild<RnColorPad>,
         #[template_child]
         pub(crate) fill_color_pad: TemplateChild<RnColorPad>,
+        pub(crate) setters: RefCell<Vec<RnColorSetter>>,
+
         #[template_child]
-        pub(crate) setter_box: TemplateChild<gtk4::Box>,
-        #[template_child]
-        pub(crate) setter_1: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_2: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_3: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_4: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_5: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_6: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_7: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_8: TemplateChild<RnColorSetter>,
-        #[template_child]
-        pub(crate) setter_9: TemplateChild<RnColorSetter>,
+        pub(crate) setter_rows_box: TemplateChild<gtk4::Box>,
         #[template_child]
         pub(crate) colordialog_button: TemplateChild<Button>,
         #[template_child]
@@ -72,16 +64,9 @@ mod imp {
                 active_colors_box: TemplateChild::default(),
                 stroke_color_pad: TemplateChild::default(),
                 fill_color_pad: TemplateChild::default(),
-                setter_box: TemplateChild::default(),
-                setter_1: TemplateChild::default(),
-                setter_2: TemplateChild::default(),
-                setter_3: TemplateChild::default(),
-                setter_4: TemplateChild::default(),
-                setter_5: TemplateChild::default(),
-                setter_6: TemplateChild::default(),
-                setter_7: TemplateChild::default(),
-                setter_8: TemplateChild::default(),
-                setter_9: TemplateChild::default(),
+                setters: RefCell::new(Vec::new()),
+
+                setter_rows_box: TemplateChild::default(),
                 colordialog_button: TemplateChild::default(),
                 active_color_label: TemplateChild::default(),
             }
@@ -196,179 +181,45 @@ mod imp {
     impl RnColorPicker {
         fn setup_setters(&self) {
             let obj = self.obj();
+            let rows_box = self.setter_rows_box.get();
 
-            self.setter_1.set_color(Self::default_color(0));
-            self.setter_2.set_color(Self::default_color(1));
-            self.setter_3.set_color(Self::default_color(2));
-            self.setter_4.set_color(Self::default_color(3));
-            self.setter_5.set_color(Self::default_color(4));
-            self.setter_6.set_color(Self::default_color(5));
-            self.setter_7.set_color(Self::default_color(6));
-            self.setter_8.set_color(Self::default_color(7));
-            self.setter_9.set_color(Self::default_color(8));
+            let mut setters = Vec::with_capacity(super::COLORPICKER_COLOR_COUNT);
+            for row in 0..super::COLORPICKER_COLOR_ROWS {
+                let row_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+                for col in 0..super::COLORPICKER_COLOR_COLUMNS {
+                    let index = row * super::COLORPICKER_COLOR_COLUMNS + col;
+                    let setter = RnColorSetter::new();
+                    setter.set_color(Self::default_color(index));
+                    row_box.append(&setter);
+                    setters.push(setter);
+                }
+                rows_box.append(&row_box);
+            }
 
-            self.setter_1.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
+            // Keep exactly one setter active at a time.
+            for (index, setter) in setters.iter().enumerate() {
+                let all_setters = setters.clone();
+                setter.connect_active_notify(clone!(
+                    #[weak(rename_to=colorpicker)]
+                    obj,
+                    move |setter| {
+                        if !setter.is_active() {
+                            return;
+                        }
+
+                        for (other_index, other_setter) in all_setters.iter().enumerate() {
+                            if other_index != index {
+                                other_setter.set_active(false);
+                            }
+                        }
+
                         // Must come after setting the other setters inactive
                         colorpicker.set_color_active_pad(setter.color());
                     }
-                }
-            ));
+                ));
+            }
 
-            self.setter_2.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_3.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_4.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_5.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_6.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_7.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_8.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_9().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
-
-            self.setter_9.connect_active_notify(clone!(
-                #[weak(rename_to=colorpicker)]
-                obj,
-                move |setter| {
-                    if setter.is_active() {
-                        colorpicker.setter_1().set_active(false);
-                        colorpicker.setter_2().set_active(false);
-                        colorpicker.setter_3().set_active(false);
-                        colorpicker.setter_4().set_active(false);
-                        colorpicker.setter_5().set_active(false);
-                        colorpicker.setter_6().set_active(false);
-                        colorpicker.setter_7().set_active(false);
-                        colorpicker.setter_8().set_active(false);
-                        colorpicker.set_color_active_pad(setter.color());
-                    }
-                }
-            ));
+            self.setters.replace(setters);
 
             obj.connect_notify_local(Some("stroke-color"), move |colorpicker, _| {
                 if colorpicker.stroke_color_pad_active() {
@@ -398,6 +249,19 @@ mod imp {
                 6 => gdk::RGBA::new(0.957, 0.757, 0.066, 1.0),
                 7 => gdk::RGBA::new(0.898, 0.378, 0.0, 1.0),
                 8 => gdk::RGBA::new(0.644, 0.113, 0.175, 1.0),
+                9 => gdk::RGBA::new(0.85, 0.85, 0.85, 1.0),
+                10 => gdk::RGBA::new(0.55, 0.55, 0.55, 1.0),
+                11 => gdk::RGBA::new(0.25, 0.25, 0.25, 1.0),
+                12 => gdk::RGBA::new(0.55, 0.35, 0.75, 1.0),
+                13 => gdk::RGBA::new(0.85, 0.25, 0.60, 1.0),
+                14 => gdk::RGBA::new(0.10, 0.70, 0.80, 1.0),
+                15 => gdk::RGBA::new(0.05, 0.55, 0.50, 1.0),
+                16 => gdk::RGBA::new(0.55, 0.35, 0.20, 1.0),
+                17 => gdk::RGBA::new(0.55, 0.80, 0.20, 1.0),
+                18 => gdk::RGBA::new(0.10, 0.20, 0.50, 1.0),
+                19 => gdk::RGBA::new(0.95, 0.55, 0.70, 1.0),
+                20 => gdk::RGBA::new(0.55, 0.55, 0.15, 1.0),
+                21 => gdk::RGBA::new(0.35, 0.75, 0.95, 1.0),
                 _ => gdk::RGBA::new(0.0, 0.0, 0.0, 1.0),
             }
         }
@@ -451,40 +315,8 @@ impl RnColorPicker {
         self.set_property("fill-color", color.to_value());
     }
 
-    pub(crate) fn setter_1(&self) -> RnColorSetter {
-        self.imp().setter_1.get()
-    }
-
-    pub(crate) fn setter_2(&self) -> RnColorSetter {
-        self.imp().setter_2.get()
-    }
-
-    pub(crate) fn setter_3(&self) -> RnColorSetter {
-        self.imp().setter_3.get()
-    }
-
-    pub(crate) fn setter_4(&self) -> RnColorSetter {
-        self.imp().setter_4.get()
-    }
-
-    pub(crate) fn setter_5(&self) -> RnColorSetter {
-        self.imp().setter_5.get()
-    }
-
-    pub(crate) fn setter_6(&self) -> RnColorSetter {
-        self.imp().setter_6.get()
-    }
-
-    pub(crate) fn setter_7(&self) -> RnColorSetter {
-        self.imp().setter_7.get()
-    }
-
-    pub(crate) fn setter_8(&self) -> RnColorSetter {
-        self.imp().setter_8.get()
-    }
-
-    pub(crate) fn setter_9(&self) -> RnColorSetter {
-        self.imp().setter_9.get()
+    pub(crate) fn setters(&self) -> Vec<RnColorSetter> {
+        self.imp().setters.borrow().clone()
     }
 
     pub(crate) fn active_color_label(&self) -> Label {
@@ -524,26 +356,11 @@ impl RnColorPicker {
     }
 
     fn set_color_active_setter(&self, color: gdk::RGBA) {
-        let imp = self.imp();
-
-        if imp.setter_1.is_active() {
-            imp.setter_1.set_color(color);
-        } else if imp.setter_2.is_active() {
-            imp.setter_2.set_color(color);
-        } else if imp.setter_3.is_active() {
-            imp.setter_3.set_color(color);
-        } else if imp.setter_4.is_active() {
-            imp.setter_4.set_color(color);
-        } else if imp.setter_5.is_active() {
-            imp.setter_5.set_color(color);
-        } else if imp.setter_6.is_active() {
-            imp.setter_6.set_color(color);
-        } else if imp.setter_7.is_active() {
-            imp.setter_7.set_color(color);
-        } else if imp.setter_8.is_active() {
-            imp.setter_8.set_color(color);
-        } else if imp.setter_9.is_active() {
-            imp.setter_9.set_color(color);
+        for setter in self.imp().setters.borrow().iter() {
+            if setter.is_active() {
+                setter.set_color(color);
+                break;
+            }
         }
     }
 
@@ -566,16 +383,8 @@ impl RnColorPicker {
     }
 
     pub(crate) fn deselect_setters(&self) {
-        let imp = self.imp();
-
-        imp.setter_1.set_active(false);
-        imp.setter_2.set_active(false);
-        imp.setter_3.set_active(false);
-        imp.setter_4.set_active(false);
-        imp.setter_5.set_active(false);
-        imp.setter_6.set_active(false);
-        imp.setter_7.set_active(false);
-        imp.setter_8.set_active(false);
-        imp.setter_9.set_active(false);
+        for setter in self.imp().setters.borrow().iter() {
+            setter.set_active(false);
+        }
     }
 }

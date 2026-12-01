@@ -73,6 +73,58 @@
       <default>(0.644, 0.113, 0.175, 1.0)</default>
       <summary>the colorpicker palette color 9 (default: red 5)</summary>
     </key>
+    <key name="colorpicker-color-10" type="(dddd)">
+      <default>(0.85, 0.85, 0.85, 1.0)</default>
+      <summary>the colorpicker palette color 10 (default: light gray)</summary>
+    </key>
+    <key name="colorpicker-color-11" type="(dddd)">
+      <default>(0.55, 0.55, 0.55, 1.0)</default>
+      <summary>the colorpicker palette color 11 (default: gray)</summary>
+    </key>
+    <key name="colorpicker-color-12" type="(dddd)">
+      <default>(0.25, 0.25, 0.25, 1.0)</default>
+      <summary>the colorpicker palette color 12 (default: dark gray)</summary>
+    </key>
+    <key name="colorpicker-color-13" type="(dddd)">
+      <default>(0.55, 0.35, 0.75, 1.0)</default>
+      <summary>the colorpicker palette color 13 (default: purple)</summary>
+    </key>
+    <key name="colorpicker-color-14" type="(dddd)">
+      <default>(0.85, 0.25, 0.60, 1.0)</default>
+      <summary>the colorpicker palette color 14 (default: magenta)</summary>
+    </key>
+    <key name="colorpicker-color-15" type="(dddd)">
+      <default>(0.10, 0.70, 0.80, 1.0)</default>
+      <summary>the colorpicker palette color 15 (default: cyan)</summary>
+    </key>
+    <key name="colorpicker-color-16" type="(dddd)">
+      <default>(0.05, 0.55, 0.50, 1.0)</default>
+      <summary>the colorpicker palette color 16 (default: teal)</summary>
+    </key>
+    <key name="colorpicker-color-17" type="(dddd)">
+      <default>(0.55, 0.35, 0.20, 1.0)</default>
+      <summary>the colorpicker palette color 17 (default: brown)</summary>
+    </key>
+    <key name="colorpicker-color-18" type="(dddd)">
+      <default>(0.55, 0.80, 0.20, 1.0)</default>
+      <summary>the colorpicker palette color 18 (default: lime)</summary>
+    </key>
+    <key name="colorpicker-color-19" type="(dddd)">
+      <default>(0.10, 0.20, 0.50, 1.0)</default>
+      <summary>the colorpicker palette color 19 (default: navy)</summary>
+    </key>
+    <key name="colorpicker-color-20" type="(dddd)">
+      <default>(0.95, 0.55, 0.70, 1.0)</default>
+      <summary>the colorpicker palette color 20 (default: pink)</summary>
+    </key>
+    <key name="colorpicker-color-21" type="(dddd)">
+      <default>(0.55, 0.55, 0.15, 1.0)</default>
+      <summary>the colorpicker palette color 21 (default: olive)</summary>
+    </key>
+    <key name="colorpicker-color-22" type="(dddd)">
+      <default>(0.35, 0.75, 0.95, 1.0)</default>
+      <summary>the colorpicker palette color 22 (default: sky blue)</summary>
+    </key>
     <key name="brush-width-1" type="d">
       <default>2.0</default>
       <summary>the first brush stroke palette width</summary>

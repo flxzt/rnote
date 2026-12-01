@@ -1206,9 +1206,9 @@ impl RnAppWindow {
                         };
 
                         if canvas.engine_ref().nothing_selected() {
-                            appwindow
-                                .overlays()
-                                .dispatch_toast_error(&gettext("Save as sticker failed: nothing selected"));
+                            appwindow.overlays().dispatch_toast_error(&gettext(
+                                "Save as sticker failed: nothing selected",
+                            ));
                             return;
                         }
 
@@ -1244,9 +1244,9 @@ impl RnAppWindow {
                         }
 
                         let Some(json_bytes) = json_bytes else {
-                            appwindow
-                                .overlays()
-                                .dispatch_toast_error(&gettext("Save as sticker failed: no stroke data"));
+                            appwindow.overlays().dispatch_toast_error(&gettext(
+                                "Save as sticker failed: no stroke data",
+                            ));
                             return;
                         };
 
@@ -1284,9 +1284,10 @@ impl RnAppWindow {
                             .tools_page()
                             .refresh_stickers(&appwindow);
 
-                        appwindow
-                            .overlays()
-                            .dispatch_toast_text(&gettext("Saved selection as sticker"), crate::overlays::TEXT_TOAST_TIMEOUT_DEFAULT);
+                        appwindow.overlays().dispatch_toast_text(
+                            &gettext("Saved selection as sticker"),
+                            crate::overlays::TEXT_TOAST_TIMEOUT_DEFAULT,
+                        );
                     }
                 ));
             }

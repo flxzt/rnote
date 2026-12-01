@@ -197,6 +197,7 @@ impl RnAppWindow {
                 .as_ref()
                 .is_some_and(|schema| schema.has_key(&key))
             {
+                tracing::warn!("GSettings key '{key}' missing from schema, skipping binding");
                 continue;
             }
 

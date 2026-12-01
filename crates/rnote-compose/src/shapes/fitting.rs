@@ -36,7 +36,15 @@ pub fn fit_shape(points: &[Vector2]) -> Option<Shape> {
         return None;
     }
 
-    let closed = is_closed(&points, path_length);
+    let spacing = (diag / 96.0).clamp(1.5, 8.0);
+    let resampled = resample_polyline(&points, spacing);
+    let fit_points = if resampled.len() >= 4 {
+        &resampled[..]
+    } else {
+        &points[..]
+    };
+
+    let closed = is_closed(fit_points, path_length, diag);
 
     // (error, bias, shape). A small bias keeps simple primitives preferred
     // over polygons when both fit equally well.
@@ -46,26 +54,29 @@ pub fn fit_shape(points: &[Vector2]) -> Option<Shape> {
             return;
         }
         let score = error + bias;
-        if best.as_ref().is_none_or(|(best_score, _)| score < *best_score) {
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score < *best_score)
+        {
             best = Some((score, shape));
         }
     };
 
     if closed {
-        if let Some((shape, error)) = fit_rectangle(&points) {
+        if let Some((shape, error)) = fit_rectangle(fit_points, diag) {
             consider(error, 0.0, shape);
         }
-        if let Some((shape, error)) = fit_ellipse(&points) {
+        if let Some((shape, error)) = fit_ellipse(fit_points, diag) {
             consider(error, 0.002, shape);
         }
-        if let Some((shape, error)) = fit_polygon(&points, diag) {
+        if let Some((shape, error)) = fit_polygon(fit_points, diag) {
             consider(error, 0.006, shape);
         }
     } else {
-        if let Some((shape, error)) = fit_line(&points) {
+        if let Some((shape, error)) = fit_line(fit_points) {
             consider(error, 0.0, shape);
         }
-        if let Some((shape, error)) = fit_arc(&points) {
+        if let Some((shape, error)) = fit_arc(fit_points) {
             consider(error, 0.004, shape);
         }
     }
@@ -87,6 +98,43 @@ fn dedup_points(points: &[Vector2], min_distance: f64) -> Vec<Vector2> {
     result
 }
 
+/// Resamples a polyline to approximately uniform arc-length spacing so slow
+/// pen movement does not skew centroids, covariances, or RMS errors.
+fn resample_polyline(points: &[Vector2], spacing: f64) -> Vec<Vector2> {
+    if points.len() < 2 || spacing <= 0.0 {
+        return points.to_vec();
+    }
+
+    let mut result = Vec::with_capacity(points.len());
+    result.push(points[0]);
+    let mut accumulated = 0.0;
+    let mut prev = points[0];
+
+    for &curr in &points[1..] {
+        let mut seg = curr - prev;
+        let mut seg_len = seg.length();
+        while accumulated + seg_len >= spacing && seg_len > 1e-9 {
+            let t = (spacing - accumulated) / seg_len;
+            let next_pt = prev + seg * t;
+            result.push(next_pt);
+            prev = next_pt;
+            seg = curr - prev;
+            seg_len = seg.length();
+            accumulated = 0.0;
+        }
+        accumulated += seg_len;
+        prev = curr;
+    }
+
+    if let Some(&last) = points.last()
+        && result.last().is_none_or(|p| (last - *p).length() > 1e-6)
+    {
+        result.push(last);
+    }
+
+    result
+}
+
 fn polyline_length(points: &[Vector2]) -> f64 {
     points
         .windows(2)
@@ -104,10 +152,21 @@ fn bounding_diagonal(points: &[Vector2]) -> f64 {
     (maxs - mins).length()
 }
 
-fn is_closed(points: &[Vector2], path_length: f64) -> bool {
-    let gap = (points[points.len() - 1] - points[0]).length();
-    let diag = bounding_diagonal(points);
-    gap <= (CLOSED_GAP_RATIO * path_length).max(CLOSED_GAP_MIN) && gap <= 0.35 * diag
+fn is_closed(points: &[Vector2], path_length: f64, diag: f64) -> bool {
+    let max_gap = (CLOSED_GAP_RATIO * path_length)
+        .max(CLOSED_GAP_MIN)
+        .min(0.35 * diag);
+    let first = points[0];
+    let last = points[points.len() - 1];
+    if (last - first).length() <= max_gap {
+        return true;
+    }
+
+    // Handle slight overshoot past the start point at the end of a closed stroke.
+    let head_end = (points.len() / 6).max(1);
+    points[..head_end]
+        .iter()
+        .any(|p| (last - *p).length() <= max_gap)
 }
 
 fn mean_point(points: &[Vector2]) -> Vector2 {
@@ -160,9 +219,11 @@ fn distance_to_segment(point: Vector2, start: Vector2, end: Vector2) -> f64 {
     (point - (start + segment * t)).length()
 }
 
-/// Kasa circle fit: algebraic least squares fit of `x^2 + y^2 = 2ax + 2by + c`.
+/// Kasa circle fit: algebraic least squares fit of `x^2 + y^2 = 2ax + 2by + c`,
+/// centered around the point cloud mean for numerical stability.
 fn fit_circle(points: &[Vector2]) -> Option<(Vector2, f64)> {
     let n = points.len() as f64;
+    let origin = mean_point(points);
     let mut sx = 0.0;
     let mut sy = 0.0;
     let mut sxx = 0.0;
@@ -173,8 +234,8 @@ fn fit_circle(points: &[Vector2]) -> Option<(Vector2, f64)> {
     let mut sz = 0.0;
 
     for point in points {
-        let x = point.x;
-        let y = point.y;
+        let x = point.x - origin.x;
+        let y = point.y - origin.y;
         let z = x * x + y * y;
         sx += x;
         sy += y;
@@ -197,7 +258,7 @@ fn fit_circle(points: &[Vector2]) -> Option<(Vector2, f64)> {
     if !radius_sq.is_finite() || radius_sq <= 0.0 {
         return None;
     }
-    Some((Vector2::new(a, b), radius_sq.sqrt()))
+    Some((origin + Vector2::new(a, b), radius_sq.sqrt()))
 }
 
 fn fit_line(points: &[Vector2]) -> Option<(Shape, f64)> {
@@ -282,7 +343,7 @@ fn fit_arc(points: &[Vector2]) -> Option<(Shape, f64)> {
         previous = angle;
     }
 
-    if sweep.abs() < 0.35 || sweep.abs() > 3.6 {
+    if sweep.abs() < 0.35 || sweep.abs() > std::f64::consts::PI {
         return None;
     }
 
@@ -321,7 +382,7 @@ fn fit_arc(points: &[Vector2]) -> Option<(Shape, f64)> {
     ))
 }
 
-fn fit_ellipse(points: &[Vector2]) -> Option<(Shape, f64)> {
+fn fit_ellipse(points: &[Vector2], diag: f64) -> Option<(Shape, f64)> {
     let n = points.len() as f64;
     let center = mean_point(points);
 
@@ -360,18 +421,30 @@ fn fit_ellipse(points: &[Vector2]) -> Option<(Shape, f64)> {
     let major_axis = Vector2::new(angle.cos(), angle.sin());
     let minor_axis = Vector2::new(-angle.sin(), angle.cos());
 
-    let mut squared_error = 0.0;
+    let mut squared_radial_error = 0.0;
+    let mut squared_diag_error = 0.0;
     for point in points {
         let delta = *point - center;
         let x = delta.dot(major_axis) / major_radius;
         let y = delta.dot(minor_axis) / minor_radius;
-        let radial = (x * x + y * y).sqrt() - 1.0;
-        squared_error += radial * radial;
+        let norm = (x * x + y * y).sqrt();
+        let radial = norm - 1.0;
+        squared_radial_error += radial * radial;
+        // Approximate Euclidean distance to the ellipse divided by `diag` so
+        // scores are directly comparable with `fit_rectangle` and `fit_polygon`.
+        let approx_dist = if norm > 1e-9 {
+            delta.length() * (1.0 - 1.0 / norm).abs()
+        } else {
+            minor_radius
+        };
+        let norm_diag = approx_dist / diag;
+        squared_diag_error += norm_diag * norm_diag;
     }
-    let error = (squared_error / n).sqrt();
-    if error > 0.13 {
+    let radial_error = (squared_radial_error / n).sqrt();
+    if radial_error > 0.13 {
         return None;
     }
+    let error = (squared_diag_error / n).sqrt();
 
     // A nearly circular stroke becomes a circle instead of a rotated ellipse.
     let (radii, shape_angle) = if (0.88..=1.14).contains(&(major_radius / minor_radius)) {
@@ -430,7 +503,7 @@ fn convex_hull(points: &[Vector2]) -> Vec<Vector2> {
     lower
 }
 
-fn fit_rectangle(points: &[Vector2]) -> Option<(Shape, f64)> {
+fn fit_rectangle(points: &[Vector2], diag: f64) -> Option<(Shape, f64)> {
     let hull = convex_hull(points);
     if hull.len() < 3 {
         return None;
@@ -452,7 +525,7 @@ fn fit_rectangle(points: &[Vector2]) -> Option<(Shape, f64)> {
         let mut max_axis = f64::NEG_INFINITY;
         let mut min_normal = f64::INFINITY;
         let mut max_normal = f64::NEG_INFINITY;
-        for point in points {
+        for point in &hull {
             let axis_projection = point.dot(axis);
             let normal_projection = point.dot(normal);
             min_axis = min_axis.min(axis_projection);
@@ -463,12 +536,10 @@ fn fit_rectangle(points: &[Vector2]) -> Option<(Shape, f64)> {
 
         let area = (max_axis - min_axis) * (max_normal - min_normal);
         if best.is_none_or(|(best_area, _, _, _)| area < best_area) {
-            let center = axis * ((min_axis + max_axis) * 0.5)
-                + normal * ((min_normal + max_normal) * 0.5);
-            let half_extents = Vector2::new(
-                (max_axis - min_axis) * 0.5,
-                (max_normal - min_normal) * 0.5,
-            );
+            let center =
+                axis * ((min_axis + max_axis) * 0.5) + normal * ((min_normal + max_normal) * 0.5);
+            let half_extents =
+                Vector2::new((max_axis - min_axis) * 0.5, (max_normal - min_normal) * 0.5);
             best = Some((area, center, half_extents, angle));
         }
     }
@@ -478,13 +549,14 @@ fn fit_rectangle(points: &[Vector2]) -> Option<(Shape, f64)> {
         return None;
     }
 
-    let diagonal = 2.0 * half_extents.length();
+    let rect_diagonal = 2.0 * half_extents.length();
     let axis = Vector2::new(angle.cos(), angle.sin());
     let normal = Vector2::new(-angle.sin(), angle.cos());
-    let tolerance = 0.08 * diagonal;
+    let tolerance = 0.08 * rect_diagonal;
 
     let mut squared_error = 0.0;
-    let mut edge_hits = [0usize; 4];
+    let mut edge_min = [f64::INFINITY; 4];
+    let mut edge_max = [f64::NEG_INFINITY; 4];
     for point in points {
         let delta = *point - center;
         let x = delta.dot(axis);
@@ -502,25 +574,38 @@ fn fit_rectangle(points: &[Vector2]) -> Option<(Shape, f64)> {
         squared_error += distance * distance;
 
         if (x - half_extents.x).abs() < tolerance && abs_y <= half_extents.y * 1.05 {
-            edge_hits[0] += 1;
+            edge_min[0] = edge_min[0].min(y);
+            edge_max[0] = edge_max[0].max(y);
         }
         if (x + half_extents.x).abs() < tolerance && abs_y <= half_extents.y * 1.05 {
-            edge_hits[1] += 1;
+            edge_min[1] = edge_min[1].min(y);
+            edge_max[1] = edge_max[1].max(y);
         }
         if (y - half_extents.y).abs() < tolerance && abs_x <= half_extents.x * 1.05 {
-            edge_hits[2] += 1;
+            edge_min[2] = edge_min[2].min(x);
+            edge_max[2] = edge_max[2].max(x);
         }
         if (y + half_extents.y).abs() < tolerance && abs_x <= half_extents.x * 1.05 {
-            edge_hits[3] += 1;
+            edge_min[3] = edge_min[3].min(x);
+            edge_max[3] = edge_max[3].max(x);
         }
     }
 
-    // All four sides must have been drawn, otherwise this is e.g. a triangle.
-    if edge_hits.iter().any(|hits| *hits == 0) {
-        return None;
+    // All four sides must have substantial point coverage, otherwise this is e.g. a triangle.
+    let side_lengths = [
+        2.0 * half_extents.y,
+        2.0 * half_extents.y,
+        2.0 * half_extents.x,
+        2.0 * half_extents.x,
+    ];
+    for i in 0..4 {
+        let span = (edge_max[i] - edge_min[i]).max(0.0);
+        if span < 0.25 * side_lengths[i] {
+            return None;
+        }
     }
 
-    let error = (squared_error / points.len() as f64).sqrt() / diagonal;
+    let error = (squared_error / points.len() as f64).sqrt() / diag;
     if error > 0.075 {
         return None;
     }
@@ -571,7 +656,7 @@ fn simplify_rdp(points: &[Vector2], epsilon: f64) -> Vec<Vector2> {
 
 /// Simplifies a closed stroke, starting at a point far away from the centroid
 /// so that a corner is not split in the middle.
-fn simplify_closed(points: &[Vector2], epsilon: f64) -> Vec<Vector2> {
+fn simplify_closed(points: &[Vector2], epsilon: f64, diag: f64) -> Vec<Vector2> {
     if points.len() < 4 {
         return points.to_vec();
     }
@@ -600,7 +685,7 @@ fn simplify_closed(points: &[Vector2], epsilon: f64) -> Vec<Vector2> {
         vertices.pop();
     }
 
-    let min_edge = 0.02 * bounding_diagonal(points);
+    let min_edge = 0.02 * diag;
     let mut cleaned: Vec<Vector2> = Vec::with_capacity(vertices.len());
     for vertex in vertices {
         if cleaned
@@ -613,7 +698,7 @@ fn simplify_closed(points: &[Vector2], epsilon: f64) -> Vec<Vector2> {
     if cleaned.len() > 1 && (cleaned[cleaned.len() - 1] - cleaned[0]).length() < min_edge {
         cleaned.pop();
     }
-    remove_collinear(cleaned, bounding_diagonal(points))
+    remove_collinear(cleaned, diag)
 }
 
 /// Removes vertices that only split a straight edge (e.g. a corner that was
@@ -676,34 +761,44 @@ fn is_convex(vertices: &[Vector2]) -> bool {
         return false;
     }
     let mut sign = 0.0;
+    let mut total_turn = 0.0;
     for index in 0..n {
         let a = vertices[index];
         let b = vertices[(index + 1) % n];
         let c = vertices[(index + 2) % n];
-        let cross = (b - a).perp_dot(c - b);
-        if cross.abs() < 1e-6 {
-            continue;
-        }
-        let current_sign = cross.signum();
-        if sign == 0.0 {
-            sign = current_sign;
-        } else if current_sign != sign {
+        let incoming = b - a;
+        let outgoing = c - b;
+        let len_prod = incoming.length() * outgoing.length();
+        if len_prod < 1e-9 {
             return false;
         }
+        let cross = incoming.perp_dot(outgoing);
+        if cross.abs() >= 1e-6 {
+            let current_sign = cross.signum();
+            if sign == 0.0 {
+                sign = current_sign;
+            } else if current_sign != sign {
+                return false;
+            }
+        }
+        let cosine = (incoming.dot(outgoing) / len_prod).clamp(-1.0, 1.0);
+        total_turn += cosine.acos();
     }
-    sign != 0.0
+    // A simple convex polygon has total exterior turn angle == 2*PI.
+    // Self-intersecting stars have winding >= 2 (total_turn >= 4*PI).
+    sign != 0.0 && (total_turn - std::f64::consts::TAU).abs() < 0.5
 }
 
 fn fit_polygon(points: &[Vector2], diag: f64) -> Option<(Shape, f64)> {
-    let vertices = simplify_closed(points, 0.07 * diag);
+    let vertices = simplify_closed(points, 0.07 * diag, diag);
     let n = vertices.len();
     if !(3..=8).contains(&n) || !is_convex(&vertices) {
         return None;
     }
 
-    // A quad with right angles is a rectangle, keep its rotation and extents.
+    // Rectangles are already handled by `fit_rectangle` in `fit_shape`.
     if is_near_rectangle(&vertices) {
-        return fit_rectangle(points);
+        return None;
     }
 
     let min_edge = 0.05 * diag;
@@ -847,8 +942,8 @@ mod tests {
     fn arc_points() -> Vec<Vector2> {
         noisy(
             (0..=60).map(|index| {
-                let angle = std::f64::consts::PI * 0.15
-                    + index as f64 / 60.0 * std::f64::consts::PI * 0.7;
+                let angle =
+                    std::f64::consts::PI * 0.15 + index as f64 / 60.0 * std::f64::consts::PI * 0.7;
                 Vector2::new(60.0 * angle.cos(), 60.0 * angle.sin())
             }),
             0.8,
@@ -878,8 +973,7 @@ mod tests {
             panic!("expected ellipse, got {shape:?}");
         };
         assert!(
-            (ellipse.radii.x - 110.0).abs() < 12.0
-                && (ellipse.radii.y - 55.0).abs() < 12.0,
+            (ellipse.radii.x - 110.0).abs() < 12.0 && (ellipse.radii.y - 55.0).abs() < 12.0,
             "radii: {:?}",
             ellipse.radii
         );
@@ -965,4 +1059,42 @@ mod tests {
         assert!(fit_shape(&points).is_none());
     }
 
+    #[test]
+    fn recognizes_circle_at_large_coordinates() {
+        let points = noisy(
+            (0..=90).map(|index| {
+                let angle = index as f64 / 90.0 * std::f64::consts::TAU;
+                Vector2::new(25000.0 + 60.0 * angle.cos(), 25000.0 + 60.0 * angle.sin())
+            }),
+            1.0,
+        );
+        let shape = fit_shape(&points).expect("circle at large coords");
+        assert!(matches!(shape, Shape::Ellipse(_)), "{shape:?}");
+    }
+
+    #[test]
+    fn recognizes_overshot_circle() {
+        let points = noisy(
+            (0..=105).map(|index| {
+                let angle = index as f64 / 90.0 * std::f64::consts::TAU;
+                Vector2::new(100.0 + 60.0 * angle.cos(), 100.0 + 60.0 * angle.sin())
+            }),
+            1.0,
+        );
+        let shape = fit_shape(&points).expect("overshot circle");
+        assert!(matches!(shape, Shape::Ellipse(_)), "{shape:?}");
+    }
+
+    #[test]
+    fn rejects_self_intersecting_star_polygon() {
+        // 5-pointed star (winding number 2)
+        let star = vec![
+            Vector2::new(100.0, 0.0),
+            Vector2::new(159.0, 181.0),
+            Vector2::new(5.0, 69.0),
+            Vector2::new(195.0, 69.0),
+            Vector2::new(41.0, 181.0),
+        ];
+        assert!(!is_convex(&star));
+    }
 }

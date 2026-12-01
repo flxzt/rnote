@@ -2,8 +2,8 @@
 use crate::RnAppWindow;
 use gettextrs::gettext;
 use gtk4::{
-    Button, CompositeTemplate, FlowBox, Image, Label, MenuButton, Picture, Popover,
-    ScrolledWindow, ToggleButton, Widget, glib, glib::clone, prelude::*, subclass::prelude::*,
+    Button, CompositeTemplate, FlowBox, Image, Label, MenuButton, Picture, Popover, ScrolledWindow,
+    ToggleButton, Widget, glib, glib::clone, prelude::*, subclass::prelude::*,
 };
 use rnote_engine::pens::pensconfig::toolsconfig::ToolStyle;
 use std::cell::Cell;
@@ -318,9 +318,12 @@ impl RnToolsPage {
         if let Ok(stickers_dir) = crate::env::stickers_dir()
             && let Ok(entries) = fs::read_dir(stickers_dir)
         {
-            sticker_files.extend(entries.flatten().map(|entry| entry.path()).filter(|path| {
-                path.extension().and_then(|ext| ext.to_str()) == Some("json")
-            }));
+            sticker_files.extend(
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json")),
+            );
         }
 
         // Newest stickers first.
@@ -387,9 +390,16 @@ impl RnToolsPage {
                 button,
                 #[strong]
                 sticker_path,
+                #[strong]
+                suppress_click,
                 move |gesture, _, _, _| {
                     gesture.set_state(gtk4::EventSequenceState::Claimed);
-                    toolspage.show_sticker_menu(&appwindow, &button, sticker_path.clone());
+                    toolspage.show_sticker_menu(
+                        &appwindow,
+                        &button,
+                        sticker_path.clone(),
+                        suppress_click.clone(),
+                    );
                 }
             ));
             button.add_controller(secondary_click);
@@ -409,19 +419,12 @@ impl RnToolsPage {
                 move |gesture, _, _| {
                     gesture.set_state(gtk4::EventSequenceState::Claimed);
                     suppress_click.set(true);
-                    // The popover grabs the pointer, so the release of this
-                    // long-press may never reach the button and reset the
-                    // flag. Reset it on a timer so a later click still inserts
-                    // the sticker.
-                    glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(1000),
-                        clone!(
-                            #[strong]
-                            suppress_click,
-                            move || suppress_click.set(false)
-                        ),
+                    toolspage.show_sticker_menu(
+                        &appwindow,
+                        &button,
+                        sticker_path.clone(),
+                        suppress_click.clone(),
                     );
-                    toolspage.show_sticker_menu(&appwindow, &button, sticker_path.clone());
                 }
             ));
             button.add_controller(long_press);
@@ -436,15 +439,26 @@ impl RnToolsPage {
     }
 
     /// Shows the context menu for a saved sticker (right-click / long-press).
-    fn show_sticker_menu(&self, appwindow: &RnAppWindow, parent: &Button, sticker_path: PathBuf) {
+    fn show_sticker_menu(
+        &self,
+        appwindow: &RnAppWindow,
+        parent: &Button,
+        sticker_path: PathBuf,
+        suppress_click: Rc<Cell<bool>>,
+    ) {
         let popover = Popover::new();
         popover.set_has_arrow(true);
         popover.set_autohide(true);
-        popover.connect_closed(|popover| {
-            if popover.parent().is_some() {
-                popover.unparent();
+        popover.connect_closed(clone!(
+            #[strong]
+            suppress_click,
+            move |popover| {
+                suppress_click.set(false);
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
             }
-        });
+        ));
 
         let content = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         content.set_margin_top(6);
@@ -490,6 +504,9 @@ impl RnToolsPage {
                 let _ = fs::remove_file(&thumbnail_path);
 
                 popover.popdown();
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
                 toolspage.refresh_stickers(&appwindow);
             }
         ));

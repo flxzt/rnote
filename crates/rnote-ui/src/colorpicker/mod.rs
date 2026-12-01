@@ -198,7 +198,6 @@ mod imp {
 
             // Keep exactly one setter active at a time.
             for (index, setter) in setters.iter().enumerate() {
-                let all_setters = setters.clone();
                 setter.connect_active_notify(clone!(
                     #[weak(rename_to=colorpicker)]
                     obj,
@@ -207,7 +206,9 @@ mod imp {
                             return;
                         }
 
-                        for (other_index, other_setter) in all_setters.iter().enumerate() {
+                        for (other_index, other_setter) in
+                            colorpicker.imp().setters.borrow().iter().enumerate()
+                        {
                             if other_index != index {
                                 other_setter.set_active(false);
                             }

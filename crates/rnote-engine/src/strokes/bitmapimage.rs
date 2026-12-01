@@ -153,18 +153,22 @@ impl BitmapImage {
         let cropped_height = bottom - y;
 
         let image = self.image.clone().into_imgbuf().ok()?;
-        let cropped_image = image::imageops::crop_imm(&image, x, y, cropped_width, cropped_height)
-            .to_image();
+        let cropped_image =
+            image::imageops::crop_imm(&image, x, y, cropped_width, cropped_height).to_image();
         let new_image = Image::from(image::DynamicImage::ImageRgba8(cropped_image));
 
         let old_extents = self.rectangle.cuboid.half_extents * 2.0;
+        let actual_left = x as f64 / pixel_width as f64;
+        let actual_right = (pixel_width - right) as f64 / pixel_width as f64;
+        let actual_top = y as f64 / pixel_height as f64;
+        let actual_bottom = (pixel_height - bottom) as f64 / pixel_height as f64;
         let remaining = Vector2::new(
-            1.0 - crop_edges.left - crop_edges.right,
-            1.0 - crop_edges.top - crop_edges.bottom,
+            cropped_width as f64 / pixel_width as f64,
+            cropped_height as f64 / pixel_height as f64,
         );
         let local_offset = Vector2::new(
-            (crop_edges.left - crop_edges.right) * 0.5 * old_extents[0],
-            (crop_edges.top - crop_edges.bottom) * 0.5 * old_extents[1],
+            (actual_left - actual_right) * 0.5 * old_extents[0],
+            (actual_top - actual_bottom) * 0.5 * old_extents[1],
         );
 
         let mut rectangle = self.rectangle;
@@ -305,11 +309,7 @@ mod tests {
     use rnote_compose::shapes::Shapeable;
 
     fn bitmap_image(width: u32, height: u32) -> BitmapImage {
-        let image = image::RgbaImage::from_pixel(
-            width,
-            height,
-            image::Rgba([10, 20, 30, 255]),
-        );
+        let image = image::RgbaImage::from_pixel(width, height, image::Rgba([10, 20, 30, 255]));
         let image = Image::from(image::DynamicImage::ImageRgba8(image));
         let rectangle = Rectangle::from_half_extents(
             Vector2::new(10.0, 10.0),
@@ -359,6 +359,10 @@ mod tests {
     fn invalid_crop_is_rejected() {
         let bitmap = bitmap_image(4, 4);
         assert!(bitmap.cropped(CropEdges::new(0.6, 0.6, 0.0, 0.0)).is_none());
-        assert!(bitmap.cropped(CropEdges::new(-0.1, 0.0, 0.0, 0.0)).is_none());
+        assert!(
+            bitmap
+                .cropped(CropEdges::new(-0.1, 0.0, 0.0, 0.0))
+                .is_none()
+        );
     }
 }

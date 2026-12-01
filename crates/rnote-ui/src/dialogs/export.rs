@@ -121,7 +121,8 @@ pub(crate) async fn dialog_export_doc_pdf_quick(appwindow: &RnAppWindow, canvas:
     };
 
     let file_title = canvas.doc_title_display();
-    let file = dir.child(format!("{file_title}.pdf"));
+    let safe_stem = file_title.replace(['/', '\\'], "_");
+    let file = dir.child(format!("{safe_stem}.pdf"));
 
     appwindow.overlays().progressbar_start_pulsing();
 

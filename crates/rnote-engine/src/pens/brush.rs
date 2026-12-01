@@ -24,6 +24,13 @@ use rnote_compose::shapes::fitting::fit_shape;
 use rnote_compose::style::smooth::SmoothOptions;
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, Copy)]
+enum HoldSnapState {
+    Armed { last_movement: Instant },
+    Checked,
+    Snapped,
+}
+
 #[derive(Debug)]
 enum BrushState {
     Idle,
@@ -31,12 +38,10 @@ enum BrushState {
         path_builder: Box<dyn Buildable<Emit = Segment>>,
         current_stroke_key: StrokeKey,
         preview_style: Style,
-        /// Time of the last significant pen movement.
-        last_movement: Instant,
         /// The pen position the hold detection is measured against.
         hold_anchor: Vector2,
-        /// Whether the current hold already attempted (and possibly applied) a shape snap.
-        hold_snapped: bool,
+        /// Hold-to-snap state for the active stroke.
+        hold_snap: HoldSnapState,
     },
 }
 
@@ -130,14 +135,15 @@ impl PenBehaviour for Brush {
                         ),
                         current_stroke_key,
                         preview_style,
-                        last_movement: now,
                         hold_anchor: element.pos,
-                        hold_snapped: false,
+                        hold_snap: HoldSnapState::Armed { last_movement: now },
                     };
 
                     // Drive the tick callback so that holding the pen still can be
                     // detected without any further input events.
-                    let _ = engine_view.animation.claim_frame();
+                    if !engine_view.animation.frame_in_flight() {
+                        let _ = engine_view.animation.claim_frame();
+                    }
 
                     EventResult {
                         handled: true,
@@ -159,12 +165,15 @@ impl PenBehaviour for Brush {
             },
             (
                 BrushState::Drawing {
-                    current_stroke_key, ..
+                    current_stroke_key,
+                    hold_snap,
+                    ..
                 },
                 PenEvent::Cancel,
             ) => {
-                if let Some(Stroke::BrushStroke(brushstroke)) =
-                    engine_view.store.get_stroke_mut(*current_stroke_key)
+                if !matches!(hold_snap, HoldSnapState::Snapped)
+                    && let Some(Stroke::BrushStroke(brushstroke)) =
+                        engine_view.store.get_stroke_mut(*current_stroke_key)
                 {
                     brushstroke.style = engine_view
                         .config
@@ -202,108 +211,14 @@ impl PenBehaviour for Brush {
                 BrushState::Drawing {
                     path_builder,
                     current_stroke_key,
-                    last_movement,
                     hold_anchor,
-                    hold_snapped,
+                    hold_snap,
                     ..
                 },
                 pen_event,
             ) => {
-                // Movement while drawing arrives as repeated `PenEvent::Down`. Any
-                // significant movement restarts the hold timer and re-arms the snap.
-                if let PenEvent::Down { element, .. } | PenEvent::Up { element, .. } = &pen_event {
-                    let threshold =
-                        Self::HOLD_MOVE_THRESHOLD / engine_view.camera.total_zoom().max(0.1);
-                    if (element.pos - *hold_anchor).length() > threshold {
-                        *hold_anchor = element.pos;
-                        *last_movement = now;
-                        if *hold_snapped {
-                            *hold_snapped = false;
-                        }
-                        let _ = engine_view.animation.claim_frame();
-                    }
-                }
-
-                let builder_result =
-                    path_builder.handle_event(pen_event, now, Constraints::default());
-                let handled = builder_result.handled;
-                let propagate = builder_result.propagate;
-
-                let progress = match builder_result.progress {
-                    BuilderProgress::InProgress => {
-                        #[cfg(feature = "ui")]
-                        {
-                            if engine_view.config.pens_config.brush_config.style
-                                != BrushStyle::Marker
-                            {
-                                trigger_brush_sound(engine_view);
-                            }
-                        }
-
-                        PenProgress::InProgress
-                    }
-                    BuilderProgress::EmitContinue(segments) => {
-                        #[cfg(feature = "ui")]
-                        {
-                            if engine_view.config.pens_config.brush_config.style
-                                != BrushStyle::Marker
-                            {
-                                trigger_brush_sound(engine_view);
-                            }
-                        }
-
-                        let n_segments = segments.len();
-
-                        if n_segments != 0 {
-                            if let Some(Stroke::BrushStroke(brushstroke)) =
-                                engine_view.store.get_stroke_mut(*current_stroke_key)
-                            {
-                                brushstroke.extend_w_segments(segments);
-                                widget_flags.store_modified = true;
-                            }
-
-                            engine_view.store.append_rendering_last_segments(
-                                engine_view.tasks_tx.clone(),
-                                *current_stroke_key,
-                                n_segments,
-                                engine_view.camera.viewport(),
-                                engine_view.camera.image_scale(),
-                            );
-                        }
-
-                        PenProgress::InProgress
-                    }
-                    BuilderProgress::Finished(segments) => {
-                        let n_segments = segments.len();
-
-                        if n_segments != 0 {
-                            if let Some(Stroke::BrushStroke(brushstroke)) =
-                                engine_view.store.get_stroke_mut(*current_stroke_key)
-                            {
-                                brushstroke.extend_w_segments(segments);
-                                widget_flags.store_modified = true;
-                            }
-
-                            engine_view.store.append_rendering_last_segments(
-                                engine_view.tasks_tx.clone(),
-                                *current_stroke_key,
-                                n_segments,
-                                engine_view.camera.viewport(),
-                                engine_view.camera.image_scale(),
-                            );
-                        }
-
-                        if let Some(Stroke::BrushStroke(brushstroke)) =
-                            engine_view.store.get_stroke_mut(*current_stroke_key)
-                        {
-                            brushstroke.style = engine_view
-                                .config
-                                .pens_config
-                                .brush_config
-                                .style_for_current_options();
-                        }
-
-                        // Finish up the last stroke
+                if matches!(hold_snap, HoldSnapState::Snapped) {
+                    if matches!(pen_event, PenEvent::Up { .. }) {
                         engine_view
                             .store
                             .update_geometry_for_stroke(*current_stroke_key);
@@ -322,14 +237,140 @@ impl PenBehaviour for Brush {
                         widget_flags |= engine_view.store.record(Instant::now());
                         widget_flags.store_modified = true;
 
-                        PenProgress::Finished
+                        EventResult {
+                            handled: true,
+                            propagate: EventPropagation::Stop,
+                            progress: PenProgress::Finished,
+                        }
+                    } else {
+                        EventResult {
+                            handled: true,
+                            propagate: EventPropagation::Stop,
+                            progress: PenProgress::InProgress,
+                        }
                     }
-                };
+                } else {
+                    // Movement while drawing arrives as repeated `PenEvent::Down`. Any
+                    // significant movement restarts the hold timer and re-arms the snap.
+                    if let PenEvent::Down { element, .. } = &pen_event {
+                        let threshold =
+                            Self::HOLD_MOVE_THRESHOLD / engine_view.camera.total_zoom().max(0.1);
+                        if (element.pos - *hold_anchor).length() > threshold {
+                            *hold_anchor = element.pos;
+                            *hold_snap = HoldSnapState::Armed { last_movement: now };
+                            if !engine_view.animation.frame_in_flight() {
+                                let _ = engine_view.animation.claim_frame();
+                            }
+                        }
+                    }
 
-                EventResult {
-                    handled,
-                    propagate,
-                    progress,
+                    let builder_result =
+                        path_builder.handle_event(pen_event, now, Constraints::default());
+                    let handled = builder_result.handled;
+                    let propagate = builder_result.propagate;
+
+                    let progress = match builder_result.progress {
+                        BuilderProgress::InProgress => {
+                            #[cfg(feature = "ui")]
+                            {
+                                if engine_view.config.pens_config.brush_config.style
+                                    != BrushStyle::Marker
+                                {
+                                    trigger_brush_sound(engine_view);
+                                }
+                            }
+
+                            PenProgress::InProgress
+                        }
+                        BuilderProgress::EmitContinue(segments) => {
+                            #[cfg(feature = "ui")]
+                            {
+                                if engine_view.config.pens_config.brush_config.style
+                                    != BrushStyle::Marker
+                                {
+                                    trigger_brush_sound(engine_view);
+                                }
+                            }
+
+                            let n_segments = segments.len();
+
+                            if n_segments != 0 {
+                                if let Some(Stroke::BrushStroke(brushstroke)) =
+                                    engine_view.store.get_stroke_mut(*current_stroke_key)
+                                {
+                                    brushstroke.extend_w_segments(segments);
+                                    widget_flags.store_modified = true;
+                                }
+
+                                engine_view.store.append_rendering_last_segments(
+                                    engine_view.tasks_tx.clone(),
+                                    *current_stroke_key,
+                                    n_segments,
+                                    engine_view.camera.viewport(),
+                                    engine_view.camera.image_scale(),
+                                );
+                            }
+
+                            PenProgress::InProgress
+                        }
+                        BuilderProgress::Finished(segments) => {
+                            let n_segments = segments.len();
+
+                            if n_segments != 0 {
+                                if let Some(Stroke::BrushStroke(brushstroke)) =
+                                    engine_view.store.get_stroke_mut(*current_stroke_key)
+                                {
+                                    brushstroke.extend_w_segments(segments);
+                                    widget_flags.store_modified = true;
+                                }
+
+                                engine_view.store.append_rendering_last_segments(
+                                    engine_view.tasks_tx.clone(),
+                                    *current_stroke_key,
+                                    n_segments,
+                                    engine_view.camera.viewport(),
+                                    engine_view.camera.image_scale(),
+                                );
+                            }
+
+                            if let Some(Stroke::BrushStroke(brushstroke)) =
+                                engine_view.store.get_stroke_mut(*current_stroke_key)
+                            {
+                                brushstroke.style = engine_view
+                                    .config
+                                    .pens_config
+                                    .brush_config
+                                    .style_for_current_options();
+                            }
+
+                            // Finish up the last stroke
+                            engine_view
+                                .store
+                                .update_geometry_for_stroke(*current_stroke_key);
+                            engine_view.store.regenerate_rendering_for_stroke_threaded(
+                                engine_view.tasks_tx.clone(),
+                                *current_stroke_key,
+                                engine_view.camera.viewport(),
+                                engine_view.camera.image_scale(),
+                            );
+                            widget_flags |= engine_view
+                                .document
+                                .resize_autoexpand(engine_view.store, engine_view.camera);
+
+                            self.state = BrushState::Idle;
+
+                            widget_flags |= engine_view.store.record(Instant::now());
+                            widget_flags.store_modified = true;
+
+                            PenProgress::Finished
+                        }
+                    };
+
+                    EventResult {
+                        handled,
+                        propagate,
+                        progress,
+                    }
                 }
             }
         };
@@ -338,35 +379,39 @@ impl PenBehaviour for Brush {
     }
 
     fn handle_animation_frame(&mut self, engine_view: &mut EngineViewMut) {
-        let now = Instant::now();
+        self.handle_animation_frame_at(engine_view, Instant::now());
+    }
+}
 
+impl Brush {
+    fn handle_animation_frame_at(&mut self, engine_view: &mut EngineViewMut, now: Instant) {
         let BrushState::Drawing {
             current_stroke_key,
-            last_movement,
-            hold_snapped,
+            hold_snap,
             ..
         } = &mut self.state
         else {
             return;
         };
 
-        if *hold_snapped {
-            return;
-        }
+        let last_movement = match *hold_snap {
+            HoldSnapState::Armed { last_movement } => last_movement,
+            HoldSnapState::Checked | HoldSnapState::Snapped => return,
+        };
 
         // Keep the tick callback running while the pen is held still.
-        if now.duration_since(*last_movement) < Self::HOLD_DURATION {
-            let _ = engine_view.animation.claim_frame();
+        if now.duration_since(last_movement) < Self::HOLD_DURATION {
+            if !engine_view.animation.frame_in_flight() {
+                let _ = engine_view.animation.claim_frame();
+            }
             return;
         }
 
-        // Only try once per hold. Moving the pen again re-arms the detection.
-        *hold_snapped = true;
         let current_stroke_key = *current_stroke_key;
-
         let Some(Stroke::BrushStroke(brushstroke)) =
             engine_view.store.get_stroke_ref(current_stroke_key)
         else {
+            *hold_snap = HoldSnapState::Checked;
             return;
         };
 
@@ -384,8 +429,12 @@ impl PenBehaviour for Brush {
         }
 
         let Some(shape) = fit_shape(&points) else {
+            // Keep `Checked` (not `Snapped`) so the brush preview continues rendering.
+            *hold_snap = HoldSnapState::Checked;
             return;
         };
+
+        *hold_snap = HoldSnapState::Snapped;
 
         let mut style = engine_view
             .config
@@ -406,15 +455,15 @@ impl PenBehaviour for Brush {
             *stroke = Stroke::ShapeStroke(ShapeStroke::new(shape, style));
         }
 
-        engine_view.store.update_geometry_for_stroke(current_stroke_key);
         engine_view
             .store
-            .regenerate_rendering_for_stroke_threaded(
-                engine_view.tasks_tx.clone(),
-                current_stroke_key,
-                engine_view.camera.viewport(),
-                engine_view.camera.image_scale(),
-            );
+            .update_geometry_for_stroke(current_stroke_key);
+        engine_view.store.regenerate_rendering_for_stroke_threaded(
+            engine_view.tasks_tx.clone(),
+            current_stroke_key,
+            engine_view.camera.viewport(),
+            engine_view.camera.image_scale(),
+        );
         let _ = engine_view
             .document
             .resize_autoexpand(engine_view.store, engine_view.camera);
@@ -433,10 +482,10 @@ impl DrawableOnDoc for Brush {
             BrushState::Idle => None,
             BrushState::Drawing {
                 path_builder,
-                hold_snapped,
+                hold_snap,
                 ..
             } => {
-                if *hold_snapped {
+                if matches!(hold_snap, HoldSnapState::Snapped) {
                     None
                 } else {
                     path_builder.bounds(&style, engine_view.camera.zoom())
@@ -457,12 +506,12 @@ impl DrawableOnDoc for Brush {
             BrushState::Drawing {
                 path_builder,
                 preview_style,
-                hold_snapped,
+                hold_snap,
                 ..
             } => {
                 // The stroke was already replaced by the snapped shape, don't
                 // draw the rough preview on top of it anymore.
-                if *hold_snapped {
+                if matches!(hold_snap, HoldSnapState::Snapped) {
                     cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
                     return Ok(());
                 }
@@ -574,6 +623,29 @@ mod tests {
         assert!(
             matches!(stroke, Stroke::ShapeStroke(_)),
             "stroke was not snapped: {stroke:?}"
+        );
+
+        // Moving the pen after snapping and lifting must preserve the ShapeStroke.
+        let move_after_snap = PenEvent::Down {
+            element: Element::new(end + Vector2::new(20.0, 20.0), 0.5),
+            modifier_keys: HashSet::new(),
+        };
+        let _ = engine.handle_pen_event(
+            move_after_snap,
+            None,
+            now + HOLD_WAIT + Duration::from_millis(70),
+        );
+        let up_event = PenEvent::Up {
+            element: Element::new(end + Vector2::new(20.0, 20.0), 0.5),
+            modifier_keys: HashSet::new(),
+        };
+        let (res, _) =
+            engine.handle_pen_event(up_event, None, now + HOLD_WAIT + Duration::from_millis(80));
+        assert!(matches!(res, EventPropagation::Stop));
+        let stroke = engine.store.get_stroke_ref(keys[0]).expect("stroke");
+        assert!(
+            matches!(stroke, Stroke::ShapeStroke(_)),
+            "ShapeStroke was corrupted after post-snap movement: {stroke:?}"
         );
     }
 

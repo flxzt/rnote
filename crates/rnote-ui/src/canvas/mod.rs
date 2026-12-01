@@ -816,6 +816,10 @@ impl RnCanvas {
     /// cause the file watcher task to either be stopped if `output_file` is
     /// set to `None` or be replaced if set to `Some(...)`.
     pub(crate) fn set_output_file(&self, output_file: Option<gio::File>) {
+        // Forget the remembered PDF export folder when saving to a different document file.
+        if self.output_file().map(|f| f.uri()) != output_file.as_ref().map(|f| f.uri()) {
+            self.imp().last_export_pdf_dir.replace(None);
+        }
         self.set_property("output-file", output_file.to_value());
     }
 

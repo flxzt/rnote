@@ -328,13 +328,128 @@ fn tools_schema() -> Value {
         },
         {
             "name": "rnote_search_text",
-            "description": "Case-insensitive search across all text/Markdown/LaTeX strokes in a closed .rnote file.",
+            "description": "Case-insensitive search across all text/Markdown/LaTeX strokes in a closed .rnote file or open tab.",
             "inputSchema": {
                 "type": "object",
-                "required": ["file_path", "query"],
+                "required": ["query"],
                 "properties": {
                     "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
                     "query": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "rnote_list_pages",
+            "description": "List all pages in the notebook with dimensions, stroke/handwriting/text/artifact/image counts, and text previews. Automatically syncs with the open tab if file_path is open in Rnote.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "rnote_read_page",
+            "description": "Read a page's full HTML code representation (numbered lines, embedded handwriting SVGs, text, shapes, images, HTML artifacts). Works like read_file.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_index"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "page_index": { "type": "integer" },
+                    "start_line": { "type": "integer" },
+                    "end_line": { "type": "integer" },
+                    "include_image_data": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "rnote_grep_pages",
+            "description": "Search across all pages' HTML code (text, handwriting, shapes, HTML/CSS/JS artifacts). Works like grep_search.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "query": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "rnote_edit_page",
+            "description": "Edit a page's HTML code via search-and-replace (target -> replacement) and sync live to the open document or directly into the .rnote file on disk.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_index", "target", "replacement"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "page_index": { "type": "integer" },
+                    "target": { "type": "string" },
+                    "replacement": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "rnote_write_page",
+            "description": "Write/replace the full HTML of a page and sync live to the open document or directly into the .rnote file on disk.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_index", "html"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "page_index": { "type": "integer" },
+                    "html": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "rnote_list_html_graphics",
+            "description": "List all editable HTML/SVG artifacts in the document.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "rnote_get_html_graphic",
+            "description": "Get full HTML/CSS/JS source code of an artifact by stroke_id.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["stroke_id"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "stroke_id": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "rnote_update_html_graphic",
+            "description": "Update an existing HTML/CSS/JS artifact by stroke_id and re-render it in place.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["stroke_id"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "stroke_id": { "type": "integer" },
+                    "html": { "type": "string" },
+                    "css": { "type": "string" },
+                    "js": { "type": "string" },
+                    "width": { "type": "number" },
+                    "height": { "type": "number" },
+                    "animated": { "type": "boolean" },
+                    "fps": { "type": "integer" },
+                    "duration_ms": { "type": "integer" }
                 }
             }
         }
@@ -532,20 +647,111 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
             };
             execute_mutation(&args, mutation).await
         }
-        "rnote_search_text" => {
-            let file_path = req_str(&args, "file_path")?;
-            let query = req_str(&args, "query")?;
-            let mut engine = load_engine_from_file(Path::new(&file_path)).await?;
-            let (res, _) = rnote_engine::mcp::execute_engine_tool(
-                &mut engine,
-                "rnote_search_text",
-                &json!({ "query": query }),
-            )?;
-            let pretty = serde_json::to_string_pretty(&res)?;
-            Ok(vec![json!({ "type": "text", "text": pretty })])
+        "rnote_search_text"
+        | "rnote_list_pages"
+        | "rnote_read_page"
+        | "rnote_grep_pages"
+        | "rnote_list_html_graphics"
+        | "rnote_get_html_graphic" => execute_engine_query(name, &args).await,
+        "rnote_edit_page" => {
+            let page_index = args
+                .get("page_index")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?
+                as usize;
+            let target = req_str(&args, "target")?;
+            let replacement = req_str(&args, "replacement")?;
+            execute_mutation(
+                &args,
+                McpMutation::EditPage {
+                    page_index,
+                    target,
+                    replacement,
+                },
+            )
+            .await
+        }
+        "rnote_write_page" => {
+            let page_index = args
+                .get("page_index")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?
+                as usize;
+            let html = req_str(&args, "html")?;
+            execute_mutation(&args, McpMutation::WritePage { page_index, html }).await
+        }
+        "rnote_update_html_graphic" => {
+            let stroke_id = args
+                .get("stroke_id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'stroke_id' parameter"))?;
+            let mutation = McpMutation::UpdateHtmlGraphic {
+                stroke_id,
+                html: args.get("html").and_then(Value::as_str).map(ToOwned::to_owned),
+                css: args.get("css").and_then(Value::as_str).map(ToOwned::to_owned),
+                js: args.get("js").and_then(Value::as_str).map(ToOwned::to_owned),
+                width: args.get("width").and_then(Value::as_f64),
+                height: args.get("height").and_then(Value::as_f64),
+                animated: args.get("animated").and_then(Value::as_bool),
+                fps: args
+                    .get("fps")
+                    .and_then(Value::as_u64)
+                    .map(|n| n.clamp(1, 30) as u8),
+                duration_ms: args
+                    .get("duration_ms")
+                    .and_then(Value::as_u64)
+                    .map(|n| n.clamp(250, 15_000) as u32),
+            };
+            execute_mutation(&args, mutation).await
         }
         other => anyhow::bail!("Unknown tool: {other}"),
     }
+}
+
+fn find_open_tab_for_file(file_path: &str) -> Option<usize> {
+    let target = std::fs::canonicalize(Path::new(file_path)).ok()?;
+    let tabs_val = send_ipc(McpIpcRequest::ListOpenTabs).ok()?;
+    let tabs = tabs_val.get("tabs")?.as_array()?;
+    for tab in tabs {
+        if let Some(tab_file) = tab.get("file").and_then(Value::as_str)
+            && let Ok(canon) = std::fs::canonicalize(Path::new(tab_file))
+            && canon == target
+        {
+            return tab
+                .get("tab_index")
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok());
+        }
+    }
+    None
+}
+
+async fn execute_engine_query(name: &str, args: &Value) -> anyhow::Result<Vec<Value>> {
+    let file_path = args.get("file_path").and_then(Value::as_str);
+    let tab_index = parse_tab_index(args)?;
+
+    let data = if let Some(path_str) = file_path {
+        if let Some(open_tab) = find_open_tab_for_file(path_str) {
+            send_ipc(McpIpcRequest::ExecuteTool {
+                tab_index: Some(open_tab),
+                name: name.to_string(),
+                args: args.clone(),
+            })?
+        } else {
+            let mut engine = load_engine_from_file(Path::new(path_str)).await?;
+            let (res, _) = rnote_engine::mcp::execute_engine_tool(&mut engine, name, args)?;
+            res
+        }
+    } else {
+        send_ipc(McpIpcRequest::ExecuteTool {
+            tab_index,
+            name: name.to_string(),
+            args: args.clone(),
+        })?
+    };
+
+    let pretty = serde_json::to_string_pretty(&data)?;
+    Ok(vec![json!({ "type": "text", "text": pretty })])
 }
 
 fn parse_tab_index(args: &Value) -> anyhow::Result<Option<usize>> {
@@ -564,11 +770,18 @@ async fn execute_mutation(args: &Value, mutation: McpMutation) -> anyhow::Result
     let tab_index = parse_tab_index(args)?;
 
     let data = if let Some(path_str) = file_path {
-        let path = Path::new(path_str);
-        let mut engine = load_engine_from_file(path).await?;
-        let (res, _) = apply_mutation(&mut engine, mutation)?;
-        save_engine_to_file(&engine, path).await?;
-        serde_json::to_value(res)?
+        if let Some(open_tab) = find_open_tab_for_file(path_str) {
+            send_ipc(McpIpcRequest::MutateTab {
+                tab_index: Some(open_tab),
+                mutation,
+            })?
+        } else {
+            let path = Path::new(path_str);
+            let mut engine = load_engine_from_file(path).await?;
+            let (res, _) = apply_mutation(&mut engine, mutation)?;
+            save_engine_to_file(&engine, path).await?;
+            serde_json::to_value(res)?
+        }
     } else {
         send_ipc(McpIpcRequest::MutateTab {
             tab_index,
@@ -683,7 +896,7 @@ mod tests {
             .unwrap();
             assert!(list.error.is_none());
             let tools = list.result.unwrap()["tools"].as_array().unwrap().len();
-            assert_eq!(tools, 12);
+            assert_eq!(tools, 20);
         });
     }
 

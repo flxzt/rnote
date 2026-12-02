@@ -30,7 +30,7 @@ const DEFAULT_MODELS: &[&str] = &[
     "mistralai/mistral-small-3.1-24b-instruct:free",
 ];
 
-const MAX_TOOL_ROUNDS: usize = 8;
+const MAX_TOOL_ROUNDS: usize = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct AiChatConfig {
@@ -819,8 +819,19 @@ impl RnAiChatPanel {
         let context_json = if cfg.include_context {
             appwindow.active_tab_canvas().map(|canvas| {
                 let engine_ref = canvas.engine_ref();
-                serde_json::to_string(&rnote_engine::mcp::inspect_engine(&engine_ref))
-                    .unwrap_or_default()
+                let mut val = serde_json::json!({
+                    "inspect": rnote_engine::mcp::inspect_engine(&engine_ref),
+                    "pages": rnote_engine::page_html::list_pages_summary(&engine_ref),
+                });
+                if let Some(path) = canvas.output_file().and_then(|f| f.path())
+                    && let Some(obj) = val.as_object_mut()
+                {
+                    obj.insert(
+                        "active_file_path".to_string(),
+                        serde_json::json!(path.display().to_string()),
+                    );
+                }
+                serde_json::to_string(&val).unwrap_or_default()
             })
         } else {
             None
@@ -839,7 +850,7 @@ impl RnAiChatPanel {
                 }
                 let mut msgs = Vec::new();
                 let mut sys_prompt = String::from(
-                    "You are HyprNote's built-in AI assistant. You can answer questions and directly inspect or edit the user's active note using the provided tools (adding/updating Markdown & LaTeX text, adding/editing shapes, moving/deleting strokes, changing paper background, searching text, and adding HTML/SVG graphics). When editing the note, inspect document bounds/strokes first if needed so new elements do not overlap existing content.",
+                    "You are HyprNote's built-in agentic AI assistant. Each notebook page is represented as inspectable, editable HTML containing embedded handwriting SVGs, Markdown/LaTeX text blocks, shapes, images, and HTML/CSS/JS artifacts.\n\nUse coding-agent tools to inspect and edit notebooks:\n- `rnote_list_pages` / `rnote_read_page` / `rnote_grep_pages`: inspect pages line-by-line (including handwriting SVGs, text, shapes, images, and artifact code).\n- `rnote_edit_page` / `rnote_write_page`: edit or rewrite a page's HTML and sync changes live to the open document (or directly into a closed `.rnote` file if `file_path` is provided).\n- `rnote_add_html_graphic` / `rnote_list_html_graphics` / `rnote_get_html_graphic` / `rnote_update_html_graphic`: create and edit rich (including animated CSS/JS) HTML artifacts.\n- `rnote_add_text` / `rnote_update_text` / `rnote_add_shape` / `rnote_edit_shape` / `rnote_move_strokes` / `rnote_delete_strokes` / `rnote_set_background`.\n\nAlways inspect the relevant page(s) with `rnote_list_pages` and `rnote_read_page` (or `rnote_grep_pages`) before making edits so you see everything on the page and avoid overlapping existing handwriting or elements.",
                 );
                 if round == 0
                     && let Some(ctx) = &context_json
@@ -1085,6 +1096,113 @@ impl RnAiChatPanel {
                                     } else {
                                         Err(anyhow::anyhow!(
                                             "Missing 'stroke_id' parameter for rnote_update_html_graphic"
+                                        ))
+                                    }
+                                }
+                                Ok(args) if tc.function.name == "rnote_edit_page" => {
+                                    let page_index = args
+                                        .get("page_index")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n as usize);
+                                    let target = args.get("target").and_then(|v| v.as_str());
+                                    let replacement = args.get("replacement").and_then(|v| v.as_str());
+                                    if let (Some(page_index), Some(target), Some(replacement)) =
+                                        (page_index, target, replacement)
+                                    {
+                                        let plan_res = {
+                                            let engine = canvas.engine_ref();
+                                            rnote_engine::mcp::apply_edit_page_target(
+                                                &engine,
+                                                page_index,
+                                                target,
+                                                replacement,
+                                            )
+                                            .and_then(|new_html| {
+                                                rnote_engine::page_html::prepare_page_html_sync(
+                                                    &engine,
+                                                    page_index,
+                                                    &new_html,
+                                                )
+                                            })
+                                        };
+                                        match plan_res {
+                                            Ok(plan) => {
+                                                let rendered = blocking::unblock(move || {
+                                                    let arts = rnote_engine::page_html::render_plan_artifacts(&plan)?;
+                                                    Ok::<_, anyhow::Error>((plan, arts))
+                                                })
+                                                .await;
+                                                if panel.imp().generation.get() != generation {
+                                                    return;
+                                                }
+                                                match rendered {
+                                                    Ok((plan, arts)) => {
+                                                        let mut engine = canvas.engine_mut();
+                                                        rnote_engine::page_html::commit_page_html_sync(
+                                                            &mut engine,
+                                                            plan,
+                                                            arts,
+                                                        )
+                                                        .and_then(|(res, flags)| {
+                                                            Ok((serde_json::to_value(res)?, flags))
+                                                        })
+                                                    }
+                                                    Err(e) => Err(e),
+                                                }
+                                            }
+                                            Err(e) => Err(e),
+                                        }
+                                    } else {
+                                        Err(anyhow::anyhow!(
+                                            "Missing 'page_index', 'target', or 'replacement' for rnote_edit_page"
+                                        ))
+                                    }
+                                }
+                                Ok(args) if tc.function.name == "rnote_write_page" => {
+                                    let page_index = args
+                                        .get("page_index")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n as usize);
+                                    let html = args.get("html").and_then(|v| v.as_str());
+                                    if let (Some(page_index), Some(html)) = (page_index, html) {
+                                        let plan_res = {
+                                            let engine = canvas.engine_ref();
+                                            rnote_engine::page_html::prepare_page_html_sync(
+                                                &engine,
+                                                page_index,
+                                                html,
+                                            )
+                                        };
+                                        match plan_res {
+                                            Ok(plan) => {
+                                                let rendered = blocking::unblock(move || {
+                                                    let arts = rnote_engine::page_html::render_plan_artifacts(&plan)?;
+                                                    Ok::<_, anyhow::Error>((plan, arts))
+                                                })
+                                                .await;
+                                                if panel.imp().generation.get() != generation {
+                                                    return;
+                                                }
+                                                match rendered {
+                                                    Ok((plan, arts)) => {
+                                                        let mut engine = canvas.engine_mut();
+                                                        rnote_engine::page_html::commit_page_html_sync(
+                                                            &mut engine,
+                                                            plan,
+                                                            arts,
+                                                        )
+                                                        .and_then(|(res, flags)| {
+                                                            Ok((serde_json::to_value(res)?, flags))
+                                                        })
+                                                    }
+                                                    Err(e) => Err(e),
+                                                }
+                                            }
+                                            Err(e) => Err(e),
+                                        }
+                                    } else {
+                                        Err(anyhow::anyhow!(
+                                            "Missing 'page_index' or 'html' for rnote_write_page"
                                         ))
                                     }
                                 }

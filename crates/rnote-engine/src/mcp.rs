@@ -195,6 +195,15 @@ pub enum McpMutation {
         #[serde(default)]
         duration_ms: Option<u32>,
     },
+    EditPage {
+        page_index: usize,
+        target: String,
+        replacement: String,
+    },
+    WritePage {
+        page_index: usize,
+        html: String,
+    },
     MoveStrokes {
         stroke_ids: Vec<u64>,
         dx: f64,
@@ -252,6 +261,11 @@ pub enum McpIpcRequest {
     MutateTab {
         tab_index: Option<usize>,
         mutation: McpMutation,
+    },
+    ExecuteTool {
+        tab_index: Option<usize>,
+        name: String,
+        args: serde_json::Value,
     },
 }
 
@@ -718,6 +732,17 @@ pub fn apply_mutation(
             )?;
             return replace_rendered_stroke(engine, stroke_id, stroke);
         }
+        McpMutation::EditPage {
+            page_index,
+            target,
+            replacement,
+        } => {
+            let new_html = apply_edit_page_target(engine, page_index, &target, &replacement)?;
+            return crate::page_html::sync_page_html(engine, page_index, &new_html);
+        }
+        McpMutation::WritePage { page_index, html } => {
+            return crate::page_html::sync_page_html(engine, page_index, &html);
+        }
         McpMutation::MoveStrokes { stroke_ids, dx, dy } => {
             ensure_finite(dx, "dx")?;
             ensure_finite(dy, "dy")?;
@@ -932,6 +957,25 @@ pub fn prepare_update_html_graphic(
     })
 }
 
+/// Replaces `target` with `replacement` in the exported HTML of `page_index`.
+pub fn apply_edit_page_target(
+    engine: &Engine,
+    page_index: usize,
+    target: &str,
+    replacement: &str,
+) -> anyhow::Result<String> {
+    if target.is_empty() {
+        anyhow::bail!("'target' must not be empty");
+    }
+    let current = crate::page_html::export_page_html(engine, page_index, false)?;
+    if !current.contains(target) {
+        anyhow::bail!(
+            "'target' snippet not found on page {page_index}. Call rnote_read_page first to inspect exact HTML."
+        );
+    }
+    Ok(current.replacen(target, replacement, 1))
+}
+
 /// Replaces an existing artifact stroke (`old_stroke_id`) with a newly rendered `Stroke`,
 /// recording undo history and updating rendering.
 pub fn replace_rendered_stroke(
@@ -996,6 +1040,11 @@ pub fn openai_tools_schema() -> serde_json::Value {
         ("rnote_list_html_graphics", "List all editable HTML/SVG artifacts in the document with their stroke_ids and bounds.", json!({ "type": "object", "properties": {} })),
         ("rnote_get_html_graphic", "Get the full HTML/CSS/JS source code and animation settings of an artifact by stroke_id.", json!({ "type": "object", "required": ["stroke_id"], "properties": { "stroke_id": { "type": "integer" } } })),
         ("rnote_update_html_graphic", "Update the HTML/CSS/JS code, size, or animation settings of an existing artifact by stroke_id and re-render it in place.", json!({ "type": "object", "required": ["stroke_id"], "properties": { "stroke_id": { "type": "integer" }, "html": { "type": "string" }, "css": { "type": "string" }, "js": { "type": "string" }, "width": { "type": "number" }, "height": { "type": "number" }, "animated": { "type": "boolean" }, "fps": { "type": "integer" }, "duration_ms": { "type": "integer" } } })),
+        ("rnote_list_pages", "List all notebook pages with dimensions, stroke/handwriting/text/artifact/image counts, and text previews. Optional file_path targets a closed .rnote file or matching open tab.", json!({ "type": "object", "properties": { "file_path": { "type": "string" } } })),
+        ("rnote_read_page", "Read a single page's full HTML code representation (with numbered lines, embedded handwriting SVGs, text, shapes, images, and HTML artifacts). Works like read_file.", json!({ "type": "object", "required": ["page_index"], "properties": { "page_index": { "type": "integer" }, "start_line": { "type": "integer" }, "end_line": { "type": "integer" }, "include_image_data": { "type": "boolean" }, "file_path": { "type": "string" } } })),
+        ("rnote_grep_pages", "Search across all pages' HTML code (text, handwriting, shapes, HTML/CSS/JS artifacts) for a query string. Works like grep_search.", json!({ "type": "object", "required": ["query"], "properties": { "query": { "type": "string" }, "file_path": { "type": "string" } } })),
+        ("rnote_edit_page", "Edit a page's HTML code via search-and-replace (target -> replacement) and sync changes live to the open document or .rnote file on disk. Works like edit_file.", json!({ "type": "object", "required": ["page_index", "target", "replacement"], "properties": { "page_index": { "type": "integer" }, "target": { "type": "string" }, "replacement": { "type": "string" }, "file_path": { "type": "string" } } })),
+        ("rnote_write_page", "Replace the full HTML of a page and sync changes live to the open document or .rnote file on disk. Works like write_file.", json!({ "type": "object", "required": ["page_index", "html"], "properties": { "page_index": { "type": "integer" }, "html": { "type": "string" }, "file_path": { "type": "string" } } })),
     ];
     serde_json::Value::Array(
         tools
@@ -1170,6 +1219,78 @@ pub fn execute_engine_tool(
             let (res, flags) = apply_mutation(engine, mutation)?;
             Ok((serde_json::to_value(res)?, flags))
         }
+        "rnote_list_pages" => {
+            let pages = crate::page_html::list_pages_summary(engine);
+            Ok((serde_json::json!({ "pages": pages }), WidgetFlags::default()))
+        }
+        "rnote_read_page" => {
+            let page_index = args
+                .get("page_index")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?
+                as usize;
+            let include_image_data = args
+                .get("include_image_data")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let html = crate::page_html::export_page_html(engine, page_index, include_image_data)?;
+            let lines: Vec<&str> = html.lines().collect();
+            let total_lines = lines.len();
+            let start = args
+                .get("start_line")
+                .and_then(|v| v.as_u64())
+                .map(|n| (n.max(1) as usize).saturating_sub(1))
+                .unwrap_or(0)
+                .min(total_lines);
+            let end = args
+                .get("end_line")
+                .and_then(|v| v.as_u64())
+                .map(|n| (n as usize).min(total_lines))
+                .unwrap_or(total_lines)
+                .max(start);
+            let numbered = lines[start..end]
+                .iter()
+                .enumerate()
+                .map(|(i, l)| format!("{}: {l}", start + i + 1))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok((
+                serde_json::json!({
+                    "page_index": page_index,
+                    "total_lines": total_lines,
+                    "start_line": start + 1,
+                    "end_line": end,
+                    "content": numbered,
+                }),
+                WidgetFlags::default(),
+            ))
+        }
+        "rnote_grep_pages" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing 'query' parameter"))?;
+            let matches = crate::page_html::grep_pages(engine, query)?;
+            Ok((serde_json::json!({ "matches": matches }), WidgetFlags::default()))
+        }
+        "rnote_edit_page" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("edit_page"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_write_page" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("write_page"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
         other => anyhow::bail!("Unknown engine tool: {other}"),
     }
 }
@@ -1320,7 +1441,58 @@ mod tests {
             &serde_json::json!({ "pattern": "grid" }),
         )
         .unwrap();
-        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 13);
+        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 18);
+    }
+
+    #[test]
+    fn mcp_page_html_coding_agent_tools_roundtrip() {
+        let mut engine = Engine::default();
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_add_text",
+            &serde_json::json!({ "text": "Original Note", "x": 100.0, "y": 100.0 }),
+        )
+        .unwrap();
+
+        let (pages_val, _) =
+            execute_engine_tool(&mut engine, "rnote_list_pages", &serde_json::json!({})).unwrap();
+        assert!(!pages_val["pages"].as_array().unwrap().is_empty());
+
+        let (grep_val, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_grep_pages",
+            &serde_json::json!({ "query": "Original Note" }),
+        )
+        .unwrap();
+        assert_eq!(grep_val["matches"].as_array().unwrap().len(), 1);
+        let page_idx = grep_val["matches"][0]["page_index"].as_u64().unwrap();
+
+        let (read_val, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_read_page",
+            &serde_json::json!({ "page_index": page_idx }),
+        )
+        .unwrap();
+        assert!(read_val["content"].as_str().unwrap().contains("Original Note"));
+
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_edit_page",
+            &serde_json::json!({
+                "page_index": page_idx,
+                "target": "Original Note",
+                "replacement": "Updated Note"
+            }),
+        )
+        .unwrap();
+
+        let (grep_after, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_grep_pages",
+            &serde_json::json!({ "query": "Updated Note" }),
+        )
+        .unwrap();
+        assert_eq!(grep_after["matches"].as_array().unwrap().len(), 1);
     }
 
     #[test]

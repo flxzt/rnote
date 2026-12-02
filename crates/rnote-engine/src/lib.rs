@@ -20,6 +20,7 @@ pub mod fileformats;
 pub mod html_render;
 pub mod image;
 pub mod mcp;
+pub mod page_html;
 pub mod pens;
 pub mod selectioncollision;
 pub mod snap;

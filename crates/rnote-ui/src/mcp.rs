@@ -343,6 +343,68 @@ async fn handle_request_on_main(
                         Err(e) => Err(e),
                     }
                 }
+                rnote_engine::mcp::McpMutation::EditPage {
+                    page_index,
+                    target,
+                    replacement,
+                } => {
+                    let plan_res = rnote_engine::mcp::apply_edit_page_target(
+                        &canvas.engine_ref(),
+                        page_index,
+                        &target,
+                        &replacement,
+                    )
+                    .and_then(|new_html| {
+                        rnote_engine::page_html::prepare_page_html_sync(
+                            &canvas.engine_ref(),
+                            page_index,
+                            &new_html,
+                        )
+                    });
+                    match plan_res {
+                        Ok(plan) => {
+                            let rendered = blocking::unblock(move || {
+                                let arts = rnote_engine::page_html::render_plan_artifacts(&plan)?;
+                                Ok::<_, anyhow::Error>((plan, arts))
+                            })
+                            .await;
+                            match rendered {
+                                Ok((plan, arts)) => rnote_engine::page_html::commit_page_html_sync(
+                                    &mut canvas.engine_mut(),
+                                    plan,
+                                    arts,
+                                ),
+                                Err(e) => Err(e),
+                            }
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+                rnote_engine::mcp::McpMutation::WritePage { page_index, html } => {
+                    let plan_res = rnote_engine::page_html::prepare_page_html_sync(
+                        &canvas.engine_ref(),
+                        page_index,
+                        &html,
+                    );
+                    match plan_res {
+                        Ok(plan) => {
+                            let rendered = blocking::unblock(move || {
+                                let arts = rnote_engine::page_html::render_plan_artifacts(&plan)?;
+                                Ok::<_, anyhow::Error>((plan, arts))
+                            })
+                            .await;
+                            match rendered {
+                                Ok((plan, arts)) => rnote_engine::page_html::commit_page_html_sync(
+                                    &mut canvas.engine_mut(),
+                                    plan,
+                                    arts,
+                                ),
+                                Err(e) => Err(e),
+                            }
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
                 other => apply_mutation(&mut canvas.engine_mut(), other),
             };
             match outcome {
@@ -352,6 +414,23 @@ async fn handle_request_on_main(
                     McpIpcResponse::ok(res)
                 }
                 Err(e) => McpIpcResponse::err(format!("Mutation failed: {e}")),
+            }
+        }
+        McpIpcRequest::ExecuteTool {
+            tab_index,
+            name,
+            args,
+        } => {
+            let canvas = match resolve_tab(&app, tab_index) {
+                Ok(c) => c,
+                Err(e) => return McpIpcResponse::err(e),
+            };
+            match rnote_engine::mcp::execute_engine_tool(&mut canvas.engine_mut(), &name, &args) {
+                Ok((res, widget_flags)) => {
+                    canvas.emit_handle_widget_flags(widget_flags);
+                    McpIpcResponse::ok(res)
+                }
+                Err(e) => McpIpcResponse::err(format!("Tool execution failed: {e}")),
             }
         }
     }

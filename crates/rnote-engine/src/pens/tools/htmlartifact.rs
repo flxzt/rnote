@@ -27,10 +27,13 @@ impl HtmlArtifactTool {
                 pos.into(),
             ));
         keys.into_iter().rev().find(|&key| {
-            engine_view
-                .store
-                .get_stroke_ref(key)
-                .is_some_and(|stroke| stroke.html_source().is_some())
+            engine_view.store.get_stroke_ref(key).is_some_and(|stroke| {
+                stroke.html_source().is_some()
+                    && stroke
+                        .hitboxes()
+                        .iter()
+                        .any(|hb| hb.contains_local_point(pos.into()))
+            })
         })
     }
 
@@ -65,12 +68,18 @@ impl HtmlArtifactTool {
                 (handled, widget_flags)
             }
             PenEvent::Up { element, .. } => {
-                let pos = self.down_pos.take().unwrap_or(element.pos);
+                let Some(down_pos) = self.down_pos.take() else {
+                    return (handled, widget_flags);
+                };
+                let max_click_dist = 16.0 / engine_view.camera.total_zoom().max(0.1);
+                if (element.pos - down_pos).length() > max_click_dist {
+                    return (handled, widget_flags);
+                }
                 let hit = Self::find_artifact_at_mut(engine_view, element.pos)
-                    .or_else(|| Self::find_artifact_at_mut(engine_view, pos));
+                    .or_else(|| Self::find_artifact_at_mut(engine_view, down_pos));
                 self.hovered_key = hit;
                 widget_flags.open_artifact_editor =
-                    Some((hit, [pos[0].round() as i32, pos[1].round() as i32]));
+                    Some((hit, [down_pos[0].round() as i32, down_pos[1].round() as i32]));
                 widget_flags.redraw = true;
                 (
                     EventResult {

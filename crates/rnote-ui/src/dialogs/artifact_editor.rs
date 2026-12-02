@@ -13,6 +13,11 @@ use rnote_engine::mcp::{
     stroke_key_to_u64,
 };
 use rnote_engine::store::StrokeKey;
+use std::cell::RefCell;
+
+thread_local! {
+    static ACTIVE_EDITOR: RefCell<Option<glib::WeakRef<adw::Window>>> = const { RefCell::new(None) };
+}
 
 const STARTER_HTML: &str = "<div class=\"card\">\n  <div class=\"orb\"></div>\n  <span>Live HTML Artifact</span>\n</div>";
 const STARTER_CSS: &str = ".card {\n  width: 100%; height: 100%;\n  display: flex; align-items: center; justify-content: center; gap: 14px;\n  font-family: sans-serif; font-size: 20px; font-weight: 700; color: #f8fafc;\n  background: linear-gradient(135deg, #1e293b, #0f172a);\n  border-radius: 16px;\n}\n.orb {\n  width: 28px; height: 28px; border-radius: 50%;\n  background: #38bdf8;\n  animation: pulse 1.5s ease-in-out infinite;\n}\n@keyframes pulse {\n  0%, 100% { transform: scale(0.85); opacity: 0.7; }\n  50% { transform: scale(1.25); opacity: 1.0; }\n}";
@@ -47,6 +52,11 @@ pub(crate) fn open_artifact_editor(
     stroke_key: Option<StrokeKey>,
     pos: [f64; 2],
 ) {
+    ACTIVE_EDITOR.with(|slot| {
+        if let Some(prev) = slot.borrow_mut().take().and_then(|w| w.upgrade()) {
+            prev.close();
+        }
+    });
     let (initial_source, target_pos) = {
         let engine = canvas.engine_ref();
         if let Some(key) = stroke_key
@@ -269,5 +279,8 @@ pub(crate) fn open_artifact_editor(
     ));
 
     let _ = Align::Fill;
+    ACTIVE_EDITOR.with(|slot| {
+        *slot.borrow_mut() = Some(window.downgrade());
+    });
     window.present();
 }

@@ -47,7 +47,8 @@ impl Composer<TexturedOptions> for PenPath {
         let mut prev = self.start;
 
         for seg in self.segments.iter() {
-            if seg.end().pos == self.start.pos {
+            if seg.end().pos == prev.pos {
+                prev = seg.end();
                 options.advance_seed();
                 continue;
             }
@@ -112,21 +113,36 @@ impl Composer<TexturedOptions> for PenPath {
 }
 
 fn compose_textured_line_path(line: &Line, options: &TexturedOptions) -> kurbo::BezPath {
-    // Return early if line has no length, else Uniform::new() will panic for range with low >= high
-    if (line.end - line.start).length() <= 0.0 {
+    let line_vec = line.end - line.start;
+    let line_len = line_vec.length();
+    // Return early if line has no length or invalid options, else Uniform::try_from() will panic for range with low >= high
+    if !line_len.is_finite()
+        || line_len <= 0.0
+        || !options.stroke_width.is_finite()
+        || options.stroke_width <= 0.0
+        || !options.density.is_finite()
+        || options.density <= 0.0
+    {
         return kurbo::BezPath::new();
     }
 
     let mut rng = crate::utils::new_rng_default_pcg64(options.seed);
 
-    let line_vec = line.end - line.start;
     let line_rect = line.line_w_width_to_rect(options.stroke_width);
+    if !line_rect.cuboid.half_extents[0].is_finite()
+        || !line_rect.cuboid.half_extents[1].is_finite()
+        || line_rect.cuboid.half_extents[0] <= 0.0
+        || line_rect.cuboid.half_extents[1] <= 0.0
+    {
+        return kurbo::BezPath::new();
+    }
 
     let area = 4.0 * line_rect.cuboid.half_extents[0] * line_rect.cuboid.half_extents[1];
 
     // Radii scale with the stroke width, with a weight.
-    let dots_radii = TexturedOptions::DOTS_RADII_DEFAULT
-        * (1.0 + options.stroke_width * TexturedOptions::STROKE_WIDTH_RADII_WEIGHT);
+    let dots_radii = (TexturedOptions::DOTS_RADII_DEFAULT
+        * (1.0 + options.stroke_width * TexturedOptions::STROKE_WIDTH_RADII_WEIGHT))
+        .max(Vector2::splat(0.1));
 
     // Ranges for randomization
     let range_x = -line_rect.cuboid.half_extents[0]..line_rect.cuboid.half_extents[0];
@@ -135,12 +151,21 @@ fn compose_textured_line_path(line: &Line, options: &TexturedOptions) -> kurbo::
     let range_dots_rx = dots_radii[0] * 0.8..dots_radii[0] * 1.25;
     let range_dots_ry = dots_radii[1] * 0.8..dots_radii[1] * 1.25;
 
-    let distr_x = Uniform::try_from(range_x).unwrap();
-    let distr_dots_rot = Uniform::try_from(range_dots_rot).unwrap();
-    let distr_dots_rx = Uniform::try_from(range_dots_rx).unwrap();
-    let distr_dots_ry = Uniform::try_from(range_dots_ry).unwrap();
+    let Ok(distr_x) = Uniform::try_from(range_x) else {
+        return kurbo::BezPath::new();
+    };
+    let Ok(distr_dots_rot) = Uniform::try_from(range_dots_rot) else {
+        return kurbo::BezPath::new();
+    };
+    let Ok(distr_dots_rx) = Uniform::try_from(range_dots_rx) else {
+        return kurbo::BezPath::new();
+    };
+    let Ok(distr_dots_ry) = Uniform::try_from(range_dots_ry) else {
+        return kurbo::BezPath::new();
+    };
 
-    let n_dots = (area * 0.1 * options.density).round() as i32;
+    let n_dots = ((area * 0.1 * options.density).round() as i64).clamp(0, 10_000) as usize;
+    let base_angle = Vector2::X.angle_to(line_vec);
 
     let mut bez_path = kurbo::BezPath::new();
 
@@ -152,7 +177,7 @@ fn compose_textured_line_path(line: &Line, options: &TexturedOptions) -> kurbo::
         let pos = line_rect
             .affine
             .transform_point2(Vector2::new(x_pos, y_pos));
-        let rotation_angle = Vector2::X.angle_to(line_vec) + distr_dots_rot.sample(&mut rng);
+        let rotation_angle = base_angle + distr_dots_rot.sample(&mut rng);
         let radii = Vector2::new(
             distr_dots_rx.sample(&mut rng),
             distr_dots_ry.sample(&mut rng),

@@ -132,6 +132,13 @@ where
 
     let parent_directory = filepath
         .parent()
+        .map(|p| {
+            if p.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                p
+            }
+        })
         .ok_or_else(|| anyhow::anyhow!("The filepath does not have a parent directory"))?;
 
     // We first create the named temporary file, specifically in the parent

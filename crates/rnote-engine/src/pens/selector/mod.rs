@@ -53,6 +53,10 @@ pub(super) enum ModifyState {
         start_pos: Vector2,
         last_rendered_bounds: Aabb,
     },
+    EditShapeHandle {
+        stroke_key: StrokeKey,
+        handle_index: usize,
+    },
 }
 
 impl Default for ModifyState {
@@ -300,8 +304,22 @@ impl DrawableOnDoc for Selector {
                 }
             }
             SelectorState::ModifySelection {
-                selection_bounds, ..
-            } => Some(selection_bounds.extend_by(Self::RESIZE_NODE_SIZE / total_zoom)),
+                selection,
+                selection_bounds,
+                ..
+            } => {
+                let pad = Self::RESIZE_NODE_SIZE / total_zoom;
+                let mut bounds = selection_bounds.extend_by(pad);
+                if selection.len() == 1
+                    && let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+                        engine_view.store.get_stroke_ref(selection[0])
+                {
+                    for pos in Self::shape_edit_handles(&shapestroke.shape) {
+                        bounds.merge(&Aabb::from_half_extents(pos, pad));
+                    }
+                }
+                Some(bounds)
+            }
         }
     }
 
@@ -436,6 +454,73 @@ impl DrawableOnDoc for Selector {
                     engine_view.document.config.background.color,
                 )?;
 
+                if selection.len() == 1
+                    && let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+                        engine_view.store.get_stroke_ref(selection[0])
+                {
+                    let handles = Self::shape_edit_handles(&shapestroke.shape);
+                    if !handles.is_empty() {
+                        // Draw dashed tangent lines for Bezier control points
+                        match &shapestroke.shape {
+                            rnote_compose::Shape::QuadraticBezier(qb) => {
+                                let mut dash = piet::StrokeStyle::new();
+                                dash.set_dash_pattern(vec![4.0 / total_zoom, 4.0 / total_zoom]);
+                                let line_col = piet::Color::rgba8(53, 132, 228, 160);
+                                cx.stroke_styled(
+                                    kurbo::Line::new(
+                                        qb.start.to_kurbo_point(),
+                                        qb.cp.to_kurbo_point(),
+                                    ),
+                                    &line_col,
+                                    1.2 / total_zoom,
+                                    &dash,
+                                );
+                                cx.stroke_styled(
+                                    kurbo::Line::new(
+                                        qb.cp.to_kurbo_point(),
+                                        qb.end.to_kurbo_point(),
+                                    ),
+                                    &line_col,
+                                    1.2 / total_zoom,
+                                    &dash,
+                                );
+                            }
+                            rnote_compose::Shape::CubicBezier(cb) => {
+                                let mut dash = piet::StrokeStyle::new();
+                                dash.set_dash_pattern(vec![4.0 / total_zoom, 4.0 / total_zoom]);
+                                let line_col = piet::Color::rgba8(53, 132, 228, 160);
+                                cx.stroke_styled(
+                                    kurbo::Line::new(
+                                        cb.start.to_kurbo_point(),
+                                        cb.cp1.to_kurbo_point(),
+                                    ),
+                                    &line_col,
+                                    1.2 / total_zoom,
+                                    &dash,
+                                );
+                                cx.stroke_styled(
+                                    kurbo::Line::new(
+                                        cb.end.to_kurbo_point(),
+                                        cb.cp2.to_kurbo_point(),
+                                    ),
+                                    &line_col,
+                                    1.2 / total_zoom,
+                                    &dash,
+                                );
+                            }
+                            _ => {}
+                        }
+                        let r = 5.5 / total_zoom;
+                        let fill = piet::Color::WHITE;
+                        let stroke = piet::Color::rgba8(53, 132, 228, 240);
+                        for pt in handles {
+                            let c = kurbo::Circle::new(pt.to_kurbo_point(), r);
+                            cx.fill(c, &fill);
+                            cx.stroke(c, &stroke, 2.0 / total_zoom);
+                        }
+                    }
+                }
+
                 match modify_state {
                     ModifyState::Rotate {
                         rotation_center,
@@ -486,11 +571,11 @@ impl Selector {
                 path.push(element);
             }
             SelectorStyle::Rectangle => {
-                path.push(element);
-
-                if path.len() > 2 {
-                    path.resize(2, Element::default());
-                    path.insert(1, element);
+                if path.is_empty() {
+                    path.push(element);
+                } else {
+                    path.truncate(1);
+                    path.push(element);
                 }
             }
         }
@@ -813,6 +898,143 @@ impl Selector {
 
         *widget_flags |= self.update_state(engine_view);
     }
+
+    /// Returns draggable vertex / control-point handles in document space for a single selected shape.
+    pub(super) fn shape_edit_handles(shape: &rnote_compose::Shape) -> Vec<Vector2> {
+        match shape {
+            rnote_compose::Shape::Line(line) => vec![line.start, line.end],
+            rnote_compose::Shape::Arrow(arrow) => vec![arrow.start, arrow.tip],
+            rnote_compose::Shape::Rectangle(rect) => {
+                let hx = rect.cuboid.half_extents[0];
+                let hy = rect.cuboid.half_extents[1];
+                [
+                    Vector2::new(-hx, -hy),
+                    Vector2::new(hx, -hy),
+                    Vector2::new(hx, hy),
+                    Vector2::new(-hx, hy),
+                ]
+                .into_iter()
+                .map(|p| rect.affine.transform_point2(p))
+                .collect()
+            }
+            rnote_compose::Shape::Ellipse(ellipse) => [
+                Vector2::new(ellipse.radii[0], 0.0),
+                Vector2::new(0.0, ellipse.radii[1]),
+            ]
+            .into_iter()
+            .map(|p| ellipse.affine.transform_point2(p))
+            .collect(),
+            rnote_compose::Shape::Polygon(poly) => {
+                std::iter::once(poly.start)
+                    .chain(poly.path.iter().copied())
+                    .collect()
+            }
+            rnote_compose::Shape::Polyline(poly) => {
+                std::iter::once(poly.start)
+                    .chain(poly.path.iter().copied())
+                    .collect()
+            }
+            rnote_compose::Shape::QuadraticBezier(qb) => vec![qb.start, qb.cp, qb.end],
+            rnote_compose::Shape::CubicBezier(cb) => vec![cb.start, cb.cp1, cb.cp2, cb.end],
+        }
+    }
+
+    /// Applies a handle drag in document space to a `Shape`, keeping rotated frames intact.
+    pub(super) fn apply_shape_handle_drag(
+        shape: &mut rnote_compose::Shape,
+        handle_index: usize,
+        new_pos: Vector2,
+        shift_held: bool,
+    ) {
+        let snap_endpoint = |anchor: Vector2, target: Vector2| -> Vector2 {
+            if !shift_held {
+                return target;
+            }
+            let delta = target - anchor;
+            let len = delta.length();
+            if len < 1e-3 {
+                return target;
+            }
+            let angle = rnote_compose::shapes::fitting::snap_angle_15deg(delta.y.atan2(delta.x));
+            anchor + Vector2::new(angle.cos(), angle.sin()) * len
+        };
+
+        match shape {
+            rnote_compose::Shape::Line(line) => match handle_index {
+                0 => line.start = snap_endpoint(line.end, new_pos),
+                1 => line.end = snap_endpoint(line.start, new_pos),
+                _ => {}
+            },
+            rnote_compose::Shape::Arrow(arrow) => match handle_index {
+                0 => arrow.start = snap_endpoint(arrow.tip, new_pos),
+                1 => arrow.tip = snap_endpoint(arrow.start, new_pos),
+                _ => {}
+            },
+            rnote_compose::Shape::Rectangle(rect) => {
+                if handle_index >= 4 {
+                    return;
+                }
+                let hx = rect.cuboid.half_extents[0];
+                let hy = rect.cuboid.half_extents[1];
+                let local_corners = [
+                    Vector2::new(-hx, -hy),
+                    Vector2::new(hx, -hy),
+                    Vector2::new(hx, hy),
+                    Vector2::new(-hx, hy),
+                ];
+                let opp_local = local_corners[(handle_index + 2) % 4];
+                let local_drag = rect.affine.inverse().transform_point2(new_pos);
+                let new_half = Vector2::new(
+                    ((local_drag.x - opp_local.x).abs() * 0.5).max(2.0),
+                    ((local_drag.y - opp_local.y).abs() * 0.5).max(2.0),
+                );
+                let sign_x = if local_drag.x >= opp_local.x { 1.0 } else { -1.0 };
+                let sign_y = if local_drag.y >= opp_local.y { 1.0 } else { -1.0 };
+                let opp_world = rect.affine.transform_point2(opp_local);
+                let local_center_shift = Vector2::new(sign_x * new_half.x, sign_y * new_half.y);
+                let rot_only = rect
+                    .affine
+                    .transform_vector2(local_center_shift);
+                rect.cuboid.half_extents = new_half;
+                rect.affine.translation = opp_world + rot_only;
+            }
+            rnote_compose::Shape::Ellipse(ellipse) => {
+                let local = ellipse.affine.inverse().transform_point2(new_pos);
+                match handle_index {
+                    0 => ellipse.radii[0] = local.x.abs().max(2.0),
+                    1 => ellipse.radii[1] = local.y.abs().max(2.0),
+                    _ => {}
+                }
+            }
+            rnote_compose::Shape::Polygon(poly) => {
+                if handle_index == 0 {
+                    poly.start = new_pos;
+                } else if let Some(pt) = poly.path.get_mut(handle_index - 1) {
+                    *pt = new_pos;
+                }
+            }
+            rnote_compose::Shape::Polyline(poly) => {
+                if handle_index == 0 {
+                    poly.start = new_pos;
+                } else if let Some(pt) = poly.path.get_mut(handle_index - 1) {
+                    *pt = new_pos;
+                }
+            }
+            rnote_compose::Shape::QuadraticBezier(qb) => match handle_index {
+                0 => qb.start = new_pos,
+                1 => qb.cp = new_pos,
+                2 => qb.end = new_pos,
+                _ => {}
+            },
+            rnote_compose::Shape::CubicBezier(cb) => match handle_index {
+                0 => cb.start = new_pos,
+                1 => cb.cp1 = new_pos,
+                2 => cb.cp2 = new_pos,
+                3 => cb.end = new_pos,
+                _ => {}
+            },
+        }
+    }
 }
 
 fn cancel_selection(selection: &[StrokeKey], engine_view: &mut EngineViewMut) -> WidgetFlags {
@@ -830,4 +1052,28 @@ fn cancel_selection(selection: &[StrokeKey], engine_view: &mut EngineViewMut) ->
     widget_flags.store_modified = true;
     widget_flags.resize = true;
     widget_flags
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rnote_compose::Shape;
+    use rnote_compose::shapes::Line;
+
+    #[test]
+    fn shape_edit_handles_moves_line_endpoints_cleanly() {
+        let mut shape = Shape::Line(Line {
+            start: Vector2::new(10.0, 20.0),
+            end: Vector2::new(100.0, 20.0),
+        });
+        let handles = Selector::shape_edit_handles(&shape);
+        assert_eq!(handles, vec![Vector2::new(10.0, 20.0), Vector2::new(100.0, 20.0)]);
+
+        Selector::apply_shape_handle_drag(&mut shape, 1, Vector2::new(150.0, 40.0), false);
+        let Shape::Line(line) = shape else {
+            panic!("expected line");
+        };
+        assert_eq!(line.start, Vector2::new(10.0, 20.0));
+        assert_eq!(line.end, Vector2::new(150.0, 40.0));
+    }
 }

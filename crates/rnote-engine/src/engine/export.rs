@@ -905,6 +905,13 @@ impl Engine {
             ..Default::default()
         };
 
+        if size == 0 {
+            let _ = oneshot_sender.send(Err(anyhow::anyhow!(
+                "Thumbnail size must be greater than 0."
+            )));
+            return oneshot_receiver;
+        }
+
         let content = self.extract_thumbnail_content(Vector2::new(size as f64, size as f64));
         rayon::spawn(move || {
             let result = || -> Result<Option<Vec<u8>>, anyhow::Error> {
@@ -924,7 +931,13 @@ impl Engine {
                     SelectionExportFormat::Jpeg => image::ImageFormat::Jpeg,
                 };
 
-                let image = svg.gen_image(1.0)?;
+                let max_svg_dim = svg.bounds.extents()[0].max(svg.bounds.extents()[1]);
+                let render_scale = if max_svg_dim > 0.0 {
+                    (size as f64 / max_svg_dim).clamp(0.05, 4.0)
+                } else {
+                    1.0
+                };
+                let image = svg.gen_image(render_scale)?;
                 let (resize_width, resize_height) = {
                     let width = image.pixel_width;
                     let height = image.pixel_height;
@@ -935,15 +948,15 @@ impl Engine {
                         // Portrait
                         height as f64 / size as f64
                     };
-                    let nwidth = width as f64 / ratio;
-                    let nheight = height as f64 / ratio;
+                    let nwidth = (width as f64 / ratio).max(1.0);
+                    let nheight = (height as f64 / ratio).max(1.0);
                     (nwidth, nheight)
                 };
                 let image = image::imageops::resize(
                     &image.into_imgbuf()?,
                     resize_width.ceil() as u32,
                     resize_height.ceil() as u32,
-                    image::imageops::FilterType::Nearest,
+                    image::imageops::FilterType::Triangle,
                 );
                 let mut bytes: Cursor<Vec<u8>> = Cursor::new(Vec::new());
                 image.write_to(&mut bytes, image_format)?;

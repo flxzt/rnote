@@ -208,35 +208,36 @@ impl Composer<SmoothOptions> for Polygon {
     }
 
     fn draw_composed(&self, cx: &mut impl piet::RenderContext, options: &SmoothOptions) {
-        let Some(color) = options.stroke_color else {
-            return;
-        };
         let n_points = self.path.len();
         let single_pos = self.path.iter().all(|p| *p == self.start);
 
         // Single element/position polylines need special treatment to be rendered
         if n_points == 0 || single_pos {
-            cx.fill(
-                kurbo::Circle::new(self.start.to_kurbo_point(), options.stroke_width),
-                &Into::<piet::Color>::into(color),
-            );
+            if let Some(color) = options.stroke_color.or(options.fill_color) {
+                cx.fill(
+                    kurbo::Circle::new(self.start.to_kurbo_point(), options.stroke_width * 0.5),
+                    &Into::<piet::Color>::into(color),
+                );
+            }
         } else {
             let outline_path = self.outline_path();
             if let Some(fill_color) = options.fill_color {
                 cx.fill(&outline_path, &Into::<piet::Color>::into(fill_color));
             }
-            let style = options
-                .piet_stroke_style
-                .clone()
-                .line_cap(piet::LineCap::Butt)
-                .line_join(piet::LineJoin::Bevel);
+            if let Some(color) = options.stroke_color {
+                let style = options
+                    .piet_stroke_style
+                    .clone()
+                    .line_cap(piet::LineCap::Butt)
+                    .line_join(piet::LineJoin::Bevel);
 
-            cx.stroke_styled(
-                &outline_path,
-                &Into::<piet::Color>::into(color),
-                options.stroke_width,
-                &style,
-            );
+                cx.stroke_styled(
+                    &outline_path,
+                    &Into::<piet::Color>::into(color),
+                    options.stroke_width,
+                    &style,
+                );
+            }
         }
     }
 }
@@ -258,7 +259,8 @@ impl Composer<SmoothOptions> for PenPath {
         cx.save().unwrap();
 
         for seg in self.segments.iter() {
-            if seg.end().pos == self.start.pos {
+            if seg.end().pos == prev.pos {
+                prev = seg.end();
                 continue;
             } else {
                 single_pos = false;

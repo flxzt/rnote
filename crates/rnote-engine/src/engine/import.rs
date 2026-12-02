@@ -369,6 +369,10 @@ impl Engine {
     ) -> WidgetFlags {
         let mut widget_flags = WidgetFlags::default();
 
+        if content.strokes.is_empty() {
+            return widget_flags;
+        }
+
         // we need to always deselect all strokes
         // even though changing the pen style deselects too, but only when the pen is actually different.
         let all_strokes = self.store.stroke_keys_as_rendered();
@@ -378,7 +382,11 @@ impl Engine {
         // calculate ratio
         let ratio = match resize {
             ImageSizeOption::ResizeImage(resize) => {
-                calculate_resize_ratio(resize, content.size().unwrap(), pos)
+                if let Some(size) = content.size() {
+                    calculate_resize_ratio(resize, size, pos)
+                } else {
+                    1.0f64
+                }
             }
             _ => 1.0f64,
         };
@@ -393,11 +401,13 @@ impl Engine {
             self.camera.image_scale(),
         );
 
+        widget_flags |= self.doc_resize_autoexpand();
         widget_flags |= self
             .penholder
             .current_pen_update_state(&mut engine_view_mut!(self));
 
         widget_flags |= self.store.record(Instant::now());
+        widget_flags.store_modified = true;
         widget_flags.redraw = true;
 
         widget_flags

@@ -279,6 +279,64 @@ fn tools_schema() -> Value {
                     "height": { "type": "number", "default": 320 }
                 }
             }
+        },
+        {
+            "name": "rnote_move_strokes",
+            "description": "Move one or more strokes by (dx, dy) on an open tab or closed .rnote file.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["stroke_ids", "dx", "dy"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "stroke_ids": { "type": "array", "items": { "type": "integer" } },
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" }
+                }
+            }
+        },
+        {
+            "name": "rnote_edit_shape",
+            "description": "Edit an existing shape stroke's geometry or style by stroke_id.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["stroke_id"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "stroke_id": { "type": "integer" },
+                    "shape": { "type": "object" },
+                    "stroke_width": { "type": "number" },
+                    "stroke_color": { "type": "array", "items": { "type": "number" } },
+                    "fill_color": { "type": "array", "items": { "type": "number" } }
+                }
+            }
+        },
+        {
+            "name": "rnote_set_background",
+            "description": "Set document background color and pattern (none|lines|grid|dots).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "color": { "type": "array", "items": { "type": "number" } },
+                    "pattern": { "type": "string" },
+                    "pattern_size": { "type": "array", "items": { "type": "number" } }
+                }
+            }
+        },
+        {
+            "name": "rnote_search_text",
+            "description": "Case-insensitive search across all text/Markdown/LaTeX strokes in a closed .rnote file.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["file_path", "query"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "query": { "type": "string" }
+                }
+            }
         }
     ])
 }
@@ -292,10 +350,7 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
         }
         "rnote_get_document_context" => {
             let file_path = args.get("file_path").and_then(Value::as_str);
-            let tab_index = args
-                .get("tab_index")
-                .and_then(Value::as_u64)
-                .map(|v| v as usize);
+            let tab_index = parse_tab_index(&args)?;
 
             let data = if let Some(path) = file_path {
                 let engine = load_engine_from_file(Path::new(path)).await?;
@@ -308,10 +363,7 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
         }
         "rnote_render_preview" => {
             let file_path = args.get("file_path").and_then(Value::as_str);
-            let tab_index = args
-                .get("tab_index")
-                .and_then(Value::as_u64)
-                .map(|v| v as usize);
+            let tab_index = parse_tab_index(&args)?;
             let scale = args.get("scale").and_then(Value::as_f64);
 
             let pages_base64: Vec<String> = if let Some(path) = file_path {
@@ -424,16 +476,80 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
             )
             .await
         }
+        "rnote_move_strokes" => {
+            let ids_val = args
+                .get("stroke_ids")
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("Missing 'stroke_ids'"))?;
+            let stroke_ids: Vec<u64> = serde_json::from_value(ids_val)?;
+            let dx = req_f64(&args, "dx")?;
+            let dy = req_f64(&args, "dy")?;
+            execute_mutation(&args, McpMutation::MoveStrokes { stroke_ids, dx, dy }).await
+        }
+        "rnote_edit_shape" => {
+            let stroke_id = args
+                .get("stroke_id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'stroke_id'"))?;
+            let shape = args
+                .get("shape")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?;
+            let mutation = McpMutation::EditShape {
+                stroke_id,
+                shape,
+                stroke_width: args.get("stroke_width").and_then(Value::as_f64),
+                stroke_color: parse_rgba(&args, "stroke_color")?,
+                fill_color: parse_rgba(&args, "fill_color")?,
+            };
+            execute_mutation(&args, mutation).await
+        }
+        "rnote_set_background" => {
+            let mutation = McpMutation::SetBackground {
+                color: parse_rgba(&args, "color")?,
+                pattern: args
+                    .get("pattern")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned),
+                pattern_size: args
+                    .get("pattern_size")
+                    .cloned()
+                    .map(serde_json::from_value)
+                    .transpose()?,
+            };
+            execute_mutation(&args, mutation).await
+        }
+        "rnote_search_text" => {
+            let file_path = req_str(&args, "file_path")?;
+            let query = req_str(&args, "query")?;
+            let mut engine = load_engine_from_file(Path::new(&file_path)).await?;
+            let (res, _) = rnote_engine::mcp::execute_engine_tool(
+                &mut engine,
+                "rnote_search_text",
+                &json!({ "query": query }),
+            )?;
+            let pretty = serde_json::to_string_pretty(&res)?;
+            Ok(vec![json!({ "type": "text", "text": pretty })])
+        }
         other => anyhow::bail!("Unknown tool: {other}"),
+    }
+}
+
+fn parse_tab_index(args: &Value) -> anyhow::Result<Option<usize>> {
+    match args.get("tab_index") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| anyhow::anyhow!("Invalid 'tab_index': expected a non-negative integer")),
     }
 }
 
 async fn execute_mutation(args: &Value, mutation: McpMutation) -> anyhow::Result<Vec<Value>> {
     let file_path = args.get("file_path").and_then(Value::as_str);
-    let tab_index = args
-        .get("tab_index")
-        .and_then(Value::as_u64)
-        .map(|v| v as usize);
+    let tab_index = parse_tab_index(args)?;
 
     let data = if let Some(path_str) = file_path {
         let path = Path::new(path_str);
@@ -555,7 +671,7 @@ mod tests {
             .unwrap();
             assert!(list.error.is_none());
             let tools = list.result.unwrap()["tools"].as_array().unwrap().len();
-            assert_eq!(tools, 8);
+            assert_eq!(tools, 12);
         });
     }
 

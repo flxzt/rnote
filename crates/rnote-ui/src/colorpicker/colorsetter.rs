@@ -15,6 +15,7 @@ mod imp {
     pub(crate) struct RnColorSetter {
         pub(crate) color: Cell<gdk::RGBA>,
         pub(crate) position: Cell<PositionType>,
+        pub(crate) css: CssProvider,
     }
 
     #[glib::object_subclass]
@@ -31,6 +32,7 @@ mod imp {
                     super::RnColorSetter::COLOR_DEFAULT,
                 )),
                 position: Cell::new(PositionType::Right),
+                css: CssProvider::new(),
             }
         }
     }
@@ -47,6 +49,9 @@ mod imp {
             obj.set_width_request(34);
             obj.set_height_request(34);
             obj.set_css_classes(&["colorsetter"]);
+            #[allow(deprecated)]
+            obj.style_context()
+                .add_provider(&self.css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
 
             self.update_appearance(super::RnColorSetter::COLOR_DEFAULT);
         }
@@ -103,8 +108,6 @@ mod imp {
 
     impl RnColorSetter {
         fn update_appearance(&self, color: Color) {
-            let css = CssProvider::new();
-
             let colorsetter_color = color.to_css_color_attr();
             let colorsetter_fg_color = if color.a == 0.0 {
                 String::from("@window_fg_color")
@@ -117,15 +120,7 @@ mod imp {
             let custom_css = format!(
                 "@define-color colorsetter_color {colorsetter_color}; @define-color colorsetter_fg_color {colorsetter_fg_color};",
             );
-            css.load_from_string(&custom_css);
-
-            // adding custom css is deprecated.
-            // TODO: We should refactor to drawing through snapshot().
-            // Doing this will also get rid of the css checkerboard glitches that appear on some devices and scaling levels.
-            #[allow(deprecated)]
-            self.obj()
-                .style_context()
-                .add_provider(&css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            self.css.load_from_string(&custom_css);
 
             self.obj().queue_draw();
         }

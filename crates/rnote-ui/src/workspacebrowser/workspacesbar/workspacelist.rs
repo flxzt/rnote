@@ -85,8 +85,10 @@ impl RnWorkspaceList {
     #[allow(unused)]
     pub(crate) fn pop(&self) -> Option<RnWorkspaceListEntry> {
         let popped = self.imp().list.borrow_mut().pop();
-
-        self.items_changed(self.n_items().saturating_sub(1), 1, 0);
+        if popped.is_some() {
+            let pos = self.n_items();
+            self.items_changed(pos, 1, 0);
+        }
 
         popped
     }
@@ -117,7 +119,7 @@ impl RnWorkspaceList {
         let amount = items.len() as u32;
 
         if amount > 0 {
-            let pos = self.n_items().saturating_sub(1);
+            let pos = self.n_items();
             self.imp().list.borrow_mut().append(&mut items);
 
             self.items_changed(pos, 0, amount);

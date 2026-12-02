@@ -41,9 +41,26 @@
                       </object>
                     </child>
                     <child>
-                      <object class="RnOverlays" id="overlays">
+                      <object class="GtkBox">
+                        <property name="orientation">horizontal</property>
                         <property name="hexpand">true</property>
                         <property name="vexpand">true</property>
+                        <child>
+                          <object class="RnOverlays" id="overlays">
+                            <property name="hexpand">true</property>
+                            <property name="vexpand">true</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkRevealer" id="ai_chat_revealer">
+                            <property name="transition-type">slide-left</property>
+                            <property name="reveal-child">false</property>
+                            <child>
+                              <object class="RnAiChatPanel" id="ai_chat_panel">
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                       </object>
                     </child>
                   </object>

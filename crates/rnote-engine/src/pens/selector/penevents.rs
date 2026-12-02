@@ -104,6 +104,26 @@ impl Selector {
                             {
                                 *selection_bounds = new_bounds;
                             }
+                        } else if let Some((stroke_key, handle_index)) = (selection.len() == 1)
+                            .then_some(selection[0])
+                            .and_then(|key| {
+                                let crate::strokes::Stroke::ShapeStroke(ss) =
+                                    engine_view.store.get_stroke_ref(key)?
+                                else {
+                                    return None;
+                                };
+                                let hit_r = 10.0 / engine_view.camera.total_zoom().max(0.1);
+                                Self::shape_edit_handles(&ss.shape)
+                                    .into_iter()
+                                    .enumerate()
+                                    .find(|(_, pt)| (*pt - element.pos).length() <= hit_r)
+                                    .map(|(idx, _)| (key, idx))
+                            })
+                        {
+                            *modify_state = ModifyState::EditShapeHandle {
+                                stroke_key,
+                                handle_index,
+                            };
                         } else if Self::rotate_node_sphere(*selection_bounds, engine_view.camera)
                             .contains_local_point(element.pos)
                         {
@@ -335,12 +355,28 @@ impl Selector {
                         if lock_aspectratio {
                             let start_extents = start_bounds.extents();
                             let start_mean = start_extents.mean();
-                            let offset_mean = offset_to_start.mean();
-                            offset_to_start = start_extents * (offset_mean / start_mean);
+                            if start_mean > 1e-6 {
+                                let offset_mean = offset_to_start.mean();
+                                offset_to_start = start_extents * (offset_mean / start_mean);
+                            }
                         }
-                        let min_extents = Vector2::splat(2.) / engine_view.camera.total_zoom();
-                        let scale = (start_bounds.extents() + offset_to_start).maxs(&min_extents)
-                            / selection_bounds.extents();
+                        let min_extents =
+                            Vector2::splat(2.) / engine_view.camera.total_zoom().max(0.01);
+                        let sel_extents = selection_bounds.extents();
+                        let target_extents =
+                            (start_bounds.extents() + offset_to_start).maxs(&min_extents);
+                        let scale = Vector2::new(
+                            if sel_extents[0] > 1e-6 {
+                                target_extents[0] / sel_extents[0]
+                            } else {
+                                1.0
+                            },
+                            if sel_extents[1] > 1e-6 {
+                                target_extents[1] / sel_extents[1]
+                            } else {
+                                1.0
+                            },
+                        );
 
                         // resize strokes
                         engine_view
@@ -364,8 +400,20 @@ impl Selector {
 
                         // Rerender but based on some conditions
                         const RERENDER_BOUNDS_FACTOR: f64 = 1.5;
-                        let last_rendered_bounds_scale =
-                            selection_bounds.extents() / last_rendered_bounds.extents();
+                        let last_ext = last_rendered_bounds.extents();
+                        let sel_ext = selection_bounds.extents();
+                        let last_rendered_bounds_scale = Vector2::new(
+                            if last_ext[0] > 1e-6 {
+                                sel_ext[0] / last_ext[0]
+                            } else {
+                                1.0
+                            },
+                            if last_ext[1] > 1e-6 {
+                                sel_ext[1] / last_ext[1]
+                            } else {
+                                1.0
+                            },
+                        );
 
                         if last_rendered_bounds_scale[0] < 1. / RERENDER_BOUNDS_FACTOR
                             || last_rendered_bounds_scale[0] > RERENDER_BOUNDS_FACTOR
@@ -386,6 +434,40 @@ impl Selector {
                                 engine_view.camera.image_scale(),
                             );
                             *last_rendered_bounds = *selection_bounds;
+                        }
+                    }
+                    ModifyState::EditShapeHandle {
+                        stroke_key,
+                        handle_index,
+                    } => {
+                        let snap_radius = 12.0 / engine_view.camera.total_zoom().max(0.1);
+                        let shift_held = modifier_keys.contains(&ModifierKey::KeyboardShift);
+                        let snapped_pos = crate::snap::find_snap_point(
+                            engine_view.store,
+                            Some(*stroke_key),
+                            element.pos,
+                            snap_radius,
+                        )
+                        .map(|t| t.pos);
+                        if let Some(crate::strokes::Stroke::ShapeStroke(ss)) =
+                            engine_view.store.get_stroke_mut(*stroke_key)
+                        {
+                            Selector::apply_shape_handle_drag(
+                                &mut ss.shape,
+                                *handle_index,
+                                snapped_pos.unwrap_or(element.pos),
+                                shift_held,
+                            );
+                        }
+                        engine_view.store.update_geometry_for_stroke(*stroke_key);
+                        engine_view.store.regenerate_rendering_for_stroke_threaded(
+                            engine_view.tasks_tx.clone(),
+                            *stroke_key,
+                            engine_view.camera.viewport(),
+                            engine_view.camera.image_scale(),
+                        );
+                        if let Some(new_bounds) = engine_view.store.bounds_for_strokes(selection) {
+                            *selection_bounds = new_bounds;
                         }
                     }
                 }
@@ -500,7 +582,8 @@ impl Selector {
                 match modify_state {
                     ModifyState::Translate { .. }
                     | ModifyState::Rotate { .. }
-                    | ModifyState::Resize { .. } => {
+                    | ModifyState::Resize { .. }
+                    | ModifyState::EditShapeHandle { .. } => {
                         engine_view.store.update_geometry_for_strokes(selection);
                         widget_flags |= engine_view
                             .document
@@ -542,9 +625,9 @@ impl Selector {
         element: Element,
         _modifier_keys: HashSet<ModifierKey>,
         _now: Instant,
-        _engine_view: &mut EngineViewMut,
+        engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
-        let widget_flags = WidgetFlags::default();
+        let mut widget_flags = WidgetFlags::default();
         self.pos = Some(element.pos);
 
         let event_result = match &mut self.state {
@@ -558,8 +641,23 @@ impl Selector {
                 propagate: EventPropagation::Stop,
                 progress: PenProgress::InProgress,
             },
-            SelectorState::ModifySelection { modify_state, .. } => {
-                *modify_state = ModifyState::Idle;
+            SelectorState::ModifySelection {
+                modify_state,
+                selection,
+                ..
+            } => {
+                if !matches!(modify_state, ModifyState::Idle) {
+                    engine_view.store.update_geometry_for_strokes(selection);
+                    engine_view.store.regenerate_rendering_in_viewport_threaded(
+                        engine_view.tasks_tx.clone(),
+                        false,
+                        engine_view.camera.viewport(),
+                        engine_view.camera.image_scale(),
+                    );
+                    widget_flags |= engine_view.store.record(Instant::now());
+                    widget_flags.redraw = true;
+                    *modify_state = ModifyState::Idle;
+                }
 
                 EventResult {
                     handled: true,

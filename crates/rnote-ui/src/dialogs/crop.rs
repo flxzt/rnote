@@ -163,14 +163,20 @@ pub(crate) fn dialog_crop_image(appwindow: &RnAppWindow, canvas: &RnCanvas) {
                 return;
             }
 
-            let widget_flags = canvas.engine_mut().crop_selected_image(crop_edges);
-            canvas.emit_handle_widget_flags(widget_flags);
+            let cropped = canvas.engine_mut().crop_selected_image(crop_edges);
             dialog.close();
 
-            appwindow.overlays().dispatch_toast_text(
-                &gettext("Cropped image"),
-                crate::overlays::TEXT_TOAST_TIMEOUT_DEFAULT,
-            );
+            if let Some(widget_flags) = cropped {
+                canvas.emit_handle_widget_flags(widget_flags);
+                appwindow.overlays().dispatch_toast_text(
+                    &gettext("Cropped image"),
+                    crate::overlays::TEXT_TOAST_TIMEOUT_DEFAULT,
+                );
+            } else {
+                appwindow
+                    .overlays()
+                    .dispatch_toast_error(&gettext("Failed to crop image"));
+            }
         }
     ));
 

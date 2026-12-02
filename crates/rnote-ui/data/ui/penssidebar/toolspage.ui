@@ -41,7 +41,7 @@
         </child>
         <child>
           <object class="GtkSeparator">
-            <property name="orientation">vertical</property>
+            <property name="orientation">horizontal</property>
           </object>
         </child>
         <child>
@@ -56,7 +56,7 @@
         </child>
         <child>
           <object class="GtkSeparator">
-            <property name="orientation">vertical</property>
+            <property name="orientation">horizontal</property>
           </object>
         </child>
         <child>
@@ -71,7 +71,7 @@
         </child>
         <child>
           <object class="GtkSeparator">
-            <property name="orientation">vertical</property>
+            <property name="orientation">horizontal</property>
           </object>
         </child>
         <child>
@@ -86,7 +86,7 @@
         </child>
         <child>
           <object class="GtkSeparator">
-            <property name="orientation">vertical</property>
+            <property name="orientation">horizontal</property>
           </object>
         </child>
         <child>

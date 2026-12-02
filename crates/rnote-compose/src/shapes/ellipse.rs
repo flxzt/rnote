@@ -74,12 +74,20 @@ impl Ellipse {
         let sum = (point - foci[0]).length() + (point - foci[1]).length();
         let d = (foci[0] - foci[1]).length() * 0.5;
         let semimajor = sum * 0.5;
-        let semiminor = (semimajor.powi(2) - d.powi(2)).sqrt();
+        let semiminor = (semimajor.powi(2) - d.powi(2)).max(0.0).sqrt();
         let vec = foci[1] - foci[0];
         let center = (foci[0] + foci[1]) * 0.5;
         let angle = Vector2::X.angle_to(vec);
-        let semimajor = if semimajor == 0.0 { 1.0 } else { semimajor };
-        let semiminor = if semiminor == 0.0 { 1.0 } else { semiminor };
+        let semimajor = if !semimajor.is_finite() || semimajor == 0.0 {
+            1.0
+        } else {
+            semimajor
+        };
+        let semiminor = if !semiminor.is_finite() || semiminor == 0.0 {
+            1.0
+        } else {
+            semiminor
+        };
         let radii = Vector2::new(semimajor, semiminor);
         let affine = DAffine2::from_angle_translation(angle, center);
 
@@ -104,5 +112,27 @@ impl Ellipse {
         });
 
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_foci_and_point_degenerate_has_finite_radii() {
+        let f1 = Vector2::new(10.0, 10.0);
+        let f2 = Vector2::new(50.0, 10.0);
+        // Collinear point inside the foci segment (distance < foci distance)
+        let ellipse = Ellipse::from_foci_and_point([f1, f2], Vector2::new(30.0, 10.0));
+        assert!(ellipse.radii.is_finite());
+        assert!(ellipse.radii.x > 0.0);
+        assert!(ellipse.radii.y > 0.0);
+
+        // Coincident foci and point
+        let degen = Ellipse::from_foci_and_point([f1, f1], f1);
+        assert!(degen.radii.is_finite());
+        assert!(degen.radii.x > 0.0);
+        assert!(degen.radii.y > 0.0);
     }
 }

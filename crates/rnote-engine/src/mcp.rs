@@ -170,6 +170,30 @@ pub enum McpMutation {
         #[serde(default)]
         height: Option<f64>,
     },
+    MoveStrokes {
+        stroke_ids: Vec<u64>,
+        dx: f64,
+        dy: f64,
+    },
+    EditShape {
+        stroke_id: u64,
+        #[serde(default)]
+        shape: Option<McpShapeSpec>,
+        #[serde(default)]
+        stroke_width: Option<f64>,
+        #[serde(default)]
+        stroke_color: Option<[f64; 4]>,
+        #[serde(default)]
+        fill_color: Option<[f64; 4]>,
+    },
+    SetBackground {
+        #[serde(default)]
+        color: Option<[f64; 4]>,
+        #[serde(default)]
+        pattern: Option<String>,
+        #[serde(default)]
+        pattern_size: Option<[f64; 2]>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -633,6 +657,105 @@ pub fn apply_mutation(
             );
             affected.push(key_to_u64(key));
         }
+        McpMutation::MoveStrokes { stroke_ids, dx, dy } => {
+            ensure_finite(dx, "dx")?;
+            ensure_finite(dy, "dy")?;
+            let keys: Vec<StrokeKey> = stroke_ids
+                .iter()
+                .copied()
+                .map(u64_to_key)
+                .filter(|k| {
+                    engine.store.trashed(*k) == Some(false)
+                        && engine.store.get_stroke_ref(*k).is_some()
+                })
+                .collect();
+            if keys.is_empty() {
+                anyhow::bail!("No matching active strokes found to move");
+            }
+            let offset = Vector2::new(dx, dy);
+            engine.store.translate_strokes(&keys, offset);
+            engine.store.translate_strokes_images(&keys, offset);
+            engine.store.update_geometry_for_strokes(&keys);
+            engine.store.regenerate_rendering_for_strokes_threaded(
+                engine.engine_tasks_tx(),
+                &keys,
+                engine.camera.viewport(),
+                engine.camera.image_scale(),
+            );
+            for k in keys {
+                affected.push(key_to_u64(k));
+            }
+        }
+        McpMutation::EditShape {
+            stroke_id,
+            shape,
+            stroke_width,
+            stroke_color,
+            fill_color,
+        } => {
+            let key = u64_to_key(stroke_id);
+            if engine.store.trashed(key) != Some(false) {
+                anyhow::bail!("Stroke {stroke_id} not found or has been deleted");
+            }
+            let built_shape = shape.map(build_shape).transpose()?;
+            let Some(Stroke::ShapeStroke(ss)) = engine.store.get_stroke_mut(key) else {
+                anyhow::bail!("Stroke {stroke_id} not found or is not a ShapeStroke");
+            };
+            if let Some(new_shape) = built_shape {
+                ss.shape = new_shape;
+            }
+            if stroke_width.is_some() || stroke_color.is_some() || fill_color.is_some() {
+                if let Style::Smooth(opts) = &mut ss.style {
+                    if let Some(w) = stroke_width {
+                        ensure_finite(w, "stroke_width")?;
+                        opts.stroke_width = w.clamp(0.1, 500.0);
+                    }
+                    if let Some(c) = stroke_color {
+                        opts.stroke_color = Some(arr_to_color(c));
+                    }
+                    if let Some(f) = fill_color {
+                        opts.fill_color = Some(arr_to_color(f));
+                    }
+                }
+            }
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                engine.engine_tasks_tx(),
+                key,
+                engine.camera.viewport(),
+                engine.camera.image_scale(),
+            );
+            affected.push(stroke_id);
+        }
+        McpMutation::SetBackground {
+            color,
+            pattern,
+            pattern_size,
+        } => {
+            if let Some(c) = color {
+                engine.document.config.background.color = arr_to_color(c);
+            }
+            if let Some(pat) = pattern {
+                use crate::document::background::PatternStyle;
+                engine.document.config.background.pattern = match pat.as_str() {
+                    "none" => PatternStyle::None,
+                    "lines" => PatternStyle::Lines,
+                    "grid" => PatternStyle::Grid,
+                    "dots" => PatternStyle::Dots,
+                    other => anyhow::bail!(
+                        "Unsupported background pattern '{other}' (expected none|lines|grid|dots)"
+                    ),
+                };
+            }
+            if let Some([pw, ph]) = pattern_size {
+                ensure_finite(pw, "pattern_size[0]")?;
+                ensure_finite(ph, "pattern_size[1]")?;
+                engine.document.config.background.pattern_size =
+                    Vector2::new(pw.max(4.0), ph.max(4.0));
+            }
+            widget_flags |= engine.background_rendering_regenerate();
+            widget_flags.resize = true;
+        }
     }
 
     widget_flags |= engine.current_pen_update_state();
@@ -649,6 +772,187 @@ pub fn apply_mutation(
         },
         widget_flags,
     ))
+}
+
+/// Renders an HTML/CSS/SVG/JS graphic onto a `Stroke` off the main thread.
+pub fn render_html_graphic_at(
+    html: &str,
+    css: &str,
+    js: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> anyhow::Result<Stroke> {
+    crate::html_render::render_html_graphic(html, css, js, Vector2::new(x, y), width, height)
+}
+
+/// Inserts a pre-rendered `Stroke` (e.g. from `render_html_graphic_at` on a worker thread)
+/// into `engine` with full undo recording, auto-expand, and rendering scheduling.
+pub fn insert_rendered_stroke(
+    engine: &mut Engine,
+    stroke: Stroke,
+) -> anyhow::Result<(McpMutationResult, WidgetFlags)> {
+    let mut widget_flags = WidgetFlags::default();
+    let key = engine.store.insert_stroke(stroke, None);
+    engine.store.regenerate_rendering_for_stroke_threaded(
+        engine.engine_tasks_tx(),
+        key,
+        engine.camera.viewport(),
+        engine.camera.image_scale(),
+    );
+    widget_flags |= engine.current_pen_update_state();
+    widget_flags |= engine.doc_resize_autoexpand();
+    widget_flags |= engine.record(Instant::now());
+    widget_flags.store_modified = true;
+    widget_flags.redraw = true;
+    let stroke_count = engine.store.stroke_keys_as_rendered().len();
+    Ok((
+        McpMutationResult {
+            affected_stroke_ids: vec![key_to_u64(key)],
+            stroke_count,
+        },
+        widget_flags,
+    ))
+}
+
+/// Returns OpenAI/OpenRouter-compatible function tool definitions for direct Engine editing.
+pub fn openai_tools_schema() -> serde_json::Value {
+    use serde_json::json;
+    let shape_schema = json!({
+        "type": "object",
+        "description": "Shape spec with 'shape_type': 'line' ({start:[x,y],end:[x,y]}), 'arrow' ({start:[x,y],end:[x,y],tip_length?,tip_angle_deg?}), 'rectangle' ({center:[x,y],half_extents:[hw,hh],angle_deg?}), 'ellipse' ({center:[x,y],radii:[rx,ry],angle_deg?}), or 'polygon' ({points:[[x,y],...],closed?})."
+    });
+    let tools = [
+        ("rnote_get_document_context", "Inspect the current note's document dimensions, viewport, and all strokes (IDs, text/Markdown/LaTeX content, shapes, bounds).", json!({ "type": "object", "properties": {} })),
+        ("rnote_search_text", "Case-insensitive search across all text/Markdown/LaTeX strokes in the current note.", json!({ "type": "object", "required": ["query"], "properties": { "query": { "type": "string" } } })),
+        ("rnote_add_text", "Add a text, Markdown, or LaTeX block at (x, y).", json!({ "type": "object", "required": ["text", "x", "y"], "properties": { "text": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "font_size": { "type": "number" }, "color": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 }, "max_width": { "type": "number" }, "markdown_enabled": { "type": "boolean" } } })),
+        ("rnote_update_text", "Update the text/Markdown/LaTeX of an existing text stroke by stroke_id.", json!({ "type": "object", "required": ["stroke_id", "text"], "properties": { "stroke_id": { "type": "integer" }, "text": { "type": "string" } } })),
+        ("rnote_add_shape", "Add a geometric shape (line, arrow, rectangle, ellipse, polygon).", json!({ "type": "object", "required": ["shape"], "properties": { "shape": shape_schema, "stroke_width": { "type": "number" }, "stroke_color": { "type": "array", "items": { "type": "number" } }, "fill_color": { "type": "array", "items": { "type": "number" } } } })),
+        ("rnote_edit_shape", "Edit an existing shape stroke's geometry or style by stroke_id.", json!({ "type": "object", "required": ["stroke_id"], "properties": { "stroke_id": { "type": "integer" }, "shape": shape_schema, "stroke_width": { "type": "number" }, "stroke_color": { "type": "array", "items": { "type": "number" } }, "fill_color": { "type": "array", "items": { "type": "number" } } } })),
+        ("rnote_move_strokes", "Move one or more strokes by (dx, dy).", json!({ "type": "object", "required": ["stroke_ids", "dx", "dy"], "properties": { "stroke_ids": { "type": "array", "items": { "type": "integer" } }, "dx": { "type": "number" }, "dy": { "type": "number" } } })),
+        ("rnote_delete_strokes", "Delete strokes by their stroke_ids.", json!({ "type": "object", "required": ["stroke_ids"], "properties": { "stroke_ids": { "type": "array", "items": { "type": "integer" } } } })),
+        ("rnote_set_background", "Set document background color and pattern (none|lines|grid|dots).", json!({ "type": "object", "properties": { "color": { "type": "array", "items": { "type": "number" } }, "pattern": { "type": "string" }, "pattern_size": { "type": "array", "items": { "type": "number" } } } })),
+        ("rnote_add_html_graphic", "Render an HTML/CSS/SVG/JS graphic onto the canvas at (x, y).", json!({ "type": "object", "required": ["html", "x", "y"], "properties": { "html": { "type": "string" }, "css": { "type": "string" }, "js": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" } } })),
+    ];
+    serde_json::Value::Array(
+        tools
+            .into_iter()
+            .map(|(name, description, parameters)| {
+                json!({
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "description": description,
+                        "parameters": parameters
+                    }
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Executes a named MCP/AI tool directly against `Engine`.
+pub fn execute_engine_tool(
+    engine: &mut Engine,
+    name: &str,
+    args: &serde_json::Value,
+) -> anyhow::Result<(serde_json::Value, WidgetFlags)> {
+    match name {
+        "rnote_get_document_context" => {
+            Ok((serde_json::to_value(inspect_engine(engine))?, WidgetFlags::default()))
+        }
+        "rnote_search_text" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("Missing 'query'"))?;
+            let matches: Vec<serde_json::Value> = engine
+                .search_text(query)
+                .into_iter()
+                .map(|(k, b)| {
+                    serde_json::json!({
+                        "stroke_id": key_to_u64(k),
+                        "bounds": [b.mins.x, b.mins.y, b.maxs.x, b.maxs.y]
+                    })
+                })
+                .collect();
+            Ok((serde_json::json!({ "matches": matches }), WidgetFlags::default()))
+        }
+        "rnote_add_text" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("add_text"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_update_text" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("update_text"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_add_shape" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("add_shape"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_edit_shape" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("edit_shape"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_move_strokes" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("move_strokes"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_delete_strokes" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("delete_strokes"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_set_background" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("set_background"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_add_html_graphic" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("add_html_graphic"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        other => anyhow::bail!("Unknown engine tool: {other}"),
+    }
 }
 
 #[cfg(test)]
@@ -745,6 +1049,59 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn mcp_move_edit_shape_and_search() {
+        let mut engine = Engine::default();
+        let (t_res, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_add_text",
+            &serde_json::json!({ "text": "Quantum mechanics", "x": 10.0, "y": 20.0 }),
+        )
+        .unwrap();
+        assert_eq!(t_res["stroke_count"], 1);
+
+        let (search_res, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_search_text",
+            &serde_json::json!({ "query": "quantum" }),
+        )
+        .unwrap();
+        assert_eq!(search_res["matches"].as_array().unwrap().len(), 1);
+
+        let (s_res, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_add_shape",
+            &serde_json::json!({
+                "shape": { "shape_type": "line", "x1": 0.0, "y1": 0.0, "x2": 50.0, "y2": 0.0 }
+            }),
+        )
+        .unwrap();
+        let shape_id = s_res["affected_stroke_ids"][0].as_u64().unwrap();
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_edit_shape",
+            &serde_json::json!({
+                "stroke_id": shape_id,
+                "stroke_width": 6.0,
+                "shape": { "shape_type": "arrow", "x1": 0.0, "y1": 0.0, "x2": 100.0, "y2": 50.0 }
+            }),
+        )
+        .unwrap();
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_move_strokes",
+            &serde_json::json!({ "stroke_ids": [shape_id], "dx": 15.0, "dy": 25.0 }),
+        )
+        .unwrap();
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_set_background",
+            &serde_json::json!({ "pattern": "grid" }),
+        )
+        .unwrap();
+        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 10);
     }
 
     #[test]

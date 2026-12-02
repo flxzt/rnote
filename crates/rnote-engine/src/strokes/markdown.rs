@@ -34,6 +34,7 @@ enum Block {
     },
     Table {
         headers: Vec<Vec<Inline>>,
+        alignments: Vec<TextAlignment>,
         rows: Vec<Vec<Vec<Inline>>>,
     },
     HorizontalRule,
@@ -47,6 +48,8 @@ enum Inline {
         italic: bool,
         strike: bool,
         code: bool,
+        highlight: bool,
+        link: bool,
     },
     Math {
         latex: String,
@@ -60,6 +63,8 @@ struct InlineFmt {
     bold: bool,
     italic: bool,
     strike: bool,
+    highlight: bool,
+    link: bool,
 }
 
 fn push_text(out: &mut Vec<Inline>, text: String, fmt: InlineFmt, code: bool) {
@@ -72,10 +77,14 @@ fn push_text(out: &mut Vec<Inline>, text: String, fmt: InlineFmt, code: bool) {
         italic,
         strike,
         code: prev_code,
+        highlight,
+        link,
     }) = out.last_mut()
         && *bold == fmt.bold
         && *italic == fmt.italic
         && *strike == fmt.strike
+        && *highlight == fmt.highlight
+        && *link == fmt.link
         && *prev_code == code
     {
         prev.push_str(&text);
@@ -87,6 +96,8 @@ fn push_text(out: &mut Vec<Inline>, text: String, fmt: InlineFmt, code: bool) {
         italic: fmt.italic,
         strike: fmt.strike,
         code,
+        highlight: fmt.highlight,
+        link: fmt.link,
     });
 }
 
@@ -128,7 +139,14 @@ fn find_closing_math(s: &str) -> Option<usize> {
     None
 }
 
-fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
+const MAX_INLINE_DEPTH: usize = 16;
+
+fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, depth: usize, out: &mut Vec<Inline>) {
+    if depth >= MAX_INLINE_DEPTH {
+        push_text(out, input.to_string(), fmt, false);
+        return;
+    }
+
     let mut i = 0;
     let mut buf = String::new();
 
@@ -188,6 +206,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                         italic: true,
                         ..fmt
                     },
+                    depth + 1,
                     out,
                 );
                 i += 3 + end + 3;
@@ -202,10 +221,53 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                     && end > 0
                 {
                     push_text(out, std::mem::take(&mut buf), fmt, false);
-                    parse_inlines_with_fmt(&rest[2..2 + end], InlineFmt { bold: true, ..fmt }, out);
+                    parse_inlines_with_fmt(
+                        &rest[2..2 + end],
+                        InlineFmt { bold: true, ..fmt },
+                        depth + 1,
+                        out,
+                    );
                     i += 2 + end + 2;
                     continue 'outer;
                 }
+            }
+        }
+
+        // Highlight ==...==
+        if rest.starts_with("==") {
+            if let Some(end) = find_closing_delim(&rest[2..], "==")
+                && end > 0
+            {
+                push_text(out, std::mem::take(&mut buf), fmt, false);
+                parse_inlines_with_fmt(
+                    &rest[2..2 + end],
+                    InlineFmt {
+                        highlight: true,
+                        ..fmt
+                    },
+                    depth + 1,
+                    out,
+                );
+                i += 2 + end + 2;
+                continue;
+            }
+        }
+
+        // Markdown link [label](url)
+        if rest.starts_with('[') && rest[1..].contains("](") {
+            if let Some(label_end) = find_closing_delim(&rest[1..], "]")
+                && rest[1 + label_end + 1..].starts_with('(')
+                && let Some(url_end) = rest[1 + label_end + 2..].find(')')
+            {
+                push_text(out, std::mem::take(&mut buf), fmt, false);
+                parse_inlines_with_fmt(
+                    &rest[1..1 + label_end],
+                    InlineFmt { link: true, ..fmt },
+                    depth + 1,
+                    out,
+                );
+                i += 1 + label_end + 1 + 1 + url_end + 1;
+                continue;
             }
         }
 
@@ -221,6 +283,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                         strike: true,
                         ..fmt
                     },
+                    depth + 1,
                     out,
                 );
                 i += 2 + end + 2;
@@ -241,6 +304,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                         italic: true,
                         ..fmt
                     },
+                    depth + 1,
                     out,
                 );
                 i += 1 + end + 1;
@@ -266,6 +330,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
                         italic: true,
                         ..fmt
                     },
+                    depth + 1,
                     out,
                 );
                 i += 1 + end + 1;
@@ -283,7 +348,7 @@ fn parse_inlines_with_fmt(input: &str, fmt: InlineFmt, out: &mut Vec<Inline>) {
 
 fn parse_inlines(input: &str) -> Vec<Inline> {
     let mut out = Vec::new();
-    parse_inlines_with_fmt(input, InlineFmt::default(), &mut out);
+    parse_inlines_with_fmt(input, InlineFmt::default(), 0, &mut out);
     out
 }
 
@@ -346,6 +411,25 @@ fn parse_list_item(line: &str) -> Option<(usize, String, &str)> {
     None
 }
 
+fn has_table_closing_math(s: &str) -> bool {
+    let Some(end) = find_closing_math(s) else {
+        return false;
+    };
+    if end == 0 {
+        return false;
+    }
+    let next_non_ws = s.chars().next().is_some_and(|c| !c.is_whitespace());
+    let prev_non_ws = s[..end]
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace());
+    let after_non_digit = s[end + 1..]
+        .chars()
+        .next()
+        .is_none_or(|c| !c.is_ascii_digit());
+    next_non_ws && prev_non_ws && after_non_digit
+}
+
 fn parse_table_cells(line: &str) -> Vec<&str> {
     let mut trimmed = line.trim();
     if let Some(rest) = trimmed.strip_prefix('|') {
@@ -371,17 +455,20 @@ fn parse_table_cells(line: &str) -> Vec<&str> {
     while i < trimmed.len() {
         let rest = &trimmed[i..];
         let ch = rest.chars().next().unwrap();
-        if ch == '\\' && rest.len() > 1 {
+        if ch == '`' && !in_math {
+            in_code = !in_code;
+        } else if !in_code && ch == '\\' && rest.len() > 1 {
             let mut chars = rest.chars();
             chars.next();
             let next_len = chars.next().map(|c| c.len_utf8()).unwrap_or(0);
             i += 1 + next_len;
             continue;
-        }
-        if ch == '`' && !in_math {
-            in_code = !in_code;
-        } else if ch == '$' && !in_code {
-            in_math = !in_math;
+        } else if !in_code && ch == '$' {
+            if in_math {
+                in_math = false;
+            } else if !rest.starts_with("$$") && has_table_closing_math(&rest[1..]) {
+                in_math = true;
+            }
         } else if ch == '|' && !in_math && !in_code {
             cells.push(trimmed[start..i].trim());
             start = i + 1;
@@ -392,17 +479,37 @@ fn parse_table_cells(line: &str) -> Vec<&str> {
     cells
 }
 
-fn is_table_separator(line: &str) -> bool {
+fn parse_table_separator(line: &str) -> Option<Vec<TextAlignment>> {
     let trimmed = line.trim();
     if !trimmed.starts_with('|') {
-        return false;
+        return None;
     }
     let cells = parse_table_cells(trimmed);
-    !cells.is_empty()
-        && cells.iter().all(|c| {
-            let s = c.trim_matches(':').trim();
-            s.len() >= 3 && s.chars().all(|ch| ch == '-')
-        })
+    if cells.is_empty() {
+        return None;
+    }
+    let mut alignments = Vec::with_capacity(cells.len());
+    for cell in cells {
+        let t = cell.trim();
+        let left_colon = t.starts_with(':');
+        let right_colon = t.ends_with(':');
+        let inner = t.strip_prefix(':').unwrap_or(t);
+        let inner = inner.strip_suffix(':').unwrap_or(inner);
+        if inner.is_empty() || !inner.chars().all(|ch| ch == '-') {
+            return None;
+        }
+        let align = match (left_colon, right_colon) {
+            (true, true) => TextAlignment::Center,
+            (false, true) => TextAlignment::End,
+            _ => TextAlignment::Start,
+        };
+        alignments.push(align);
+    }
+    Some(alignments)
+}
+
+fn is_table_separator(line: &str) -> bool {
+    parse_table_separator(line).is_some()
 }
 
 fn parse_blocks(input: &str) -> Vec<Block> {
@@ -502,28 +609,35 @@ fn parse_blocks(input: &str) -> Vec<Block> {
         // Markdown table (| col | col | followed by | --- | --- |)
         if trimmed.starts_with('|')
             && i + 1 < lines.len()
-            && is_table_separator(lines[i + 1].trim())
+            && let Some(alignments) = parse_table_separator(lines[i + 1].trim())
         {
-            let headers = parse_table_cells(trimmed)
-                .into_iter()
-                .map(|cell| parse_inlines(cell))
-                .collect::<Vec<_>>();
-            i += 2;
-            let mut rows = Vec::new();
-            while i < lines.len() {
-                let row_trimmed = lines[i].trim();
-                if !row_trimmed.starts_with('|') || is_table_separator(row_trimmed) {
-                    break;
-                }
-                let cells = parse_table_cells(row_trimmed)
+            let raw_headers = parse_table_cells(trimmed);
+            if raw_headers.len() == alignments.len() {
+                let headers = raw_headers
                     .into_iter()
                     .map(|cell| parse_inlines(cell))
-                    .collect();
-                rows.push(cells);
-                i += 1;
+                    .collect::<Vec<_>>();
+                i += 2;
+                let mut rows = Vec::new();
+                while i < lines.len() {
+                    let row_trimmed = lines[i].trim();
+                    if !row_trimmed.starts_with('|') || is_table_separator(row_trimmed) {
+                        break;
+                    }
+                    let cells = parse_table_cells(row_trimmed)
+                        .into_iter()
+                        .map(|cell| parse_inlines(cell))
+                        .collect();
+                    rows.push(cells);
+                    i += 1;
+                }
+                blocks.push(Block::Table {
+                    headers,
+                    alignments,
+                    rows,
+                });
+                continue;
             }
-            blocks.push(Block::Table { headers, rows });
-            continue;
         }
 
         // List item
@@ -574,6 +688,8 @@ enum Atom {
         italic: bool,
         strike: bool,
         code: bool,
+        highlight: bool,
+        link: bool,
         width: f64,
         ascent: f64,
         descent: f64,
@@ -723,6 +839,8 @@ fn tokenize_inlines<T: Text>(
                 italic,
                 strike,
                 code,
+                highlight,
+                link,
             } => {
                 let bold = *bold || force_bold;
                 if *code {
@@ -735,6 +853,8 @@ fn tokenize_inlines<T: Text>(
                         italic: *italic,
                         strike: *strike,
                         code: true,
+                        highlight: *highlight,
+                        link: *link,
                         width: w,
                         ascent: a,
                         descent: d,
@@ -759,6 +879,8 @@ fn tokenize_inlines<T: Text>(
                             italic: *italic,
                             strike: *strike,
                             code: false,
+                            highlight: *highlight,
+                            link: *link,
                             width: w,
                             ascent: a,
                             descent: d,
@@ -778,6 +900,8 @@ fn tokenize_inlines<T: Text>(
                         italic: *italic,
                         strike: *strike,
                         code: false,
+                        highlight: *highlight,
+                        link: *link,
                         width: w,
                         ascent: a,
                         descent: d,
@@ -896,11 +1020,24 @@ fn draw_wrapped_lines(
                     italic,
                     strike,
                     code,
+                    highlight,
+                    link,
                     width,
                     ascent,
                     descent,
                     ..
                 } => {
+                    if *highlight {
+                        let hl_color = piet::Color::rgba8(255, 224, 70, 115);
+                        let rect = RoundedRect::new(
+                            cur_x,
+                            baseline_y - ascent * 0.92,
+                            cur_x + *width,
+                            baseline_y + descent * 0.78,
+                            font_size * 0.14,
+                        );
+                        cx.fill(rect, &hl_color);
+                    }
                     if *code {
                         let bg_color = piet::Color::rgba8(128, 128, 128, 38);
                         let rect = RoundedRect::new(
@@ -912,6 +1049,10 @@ fn draw_wrapped_lines(
                         );
                         cx.fill(rect, &bg_color);
                     }
+                    let mut run_style = style.clone();
+                    if *link {
+                        run_style.color = Color::new(0.18, 0.48, 0.88, style.color.a);
+                    }
                     if let Some(layout) = build_run_layout(
                         cx.text(),
                         text,
@@ -920,7 +1061,7 @@ fn draw_wrapped_lines(
                         *italic,
                         *strike,
                         *code,
-                        style,
+                        &run_style,
                     ) {
                         let pad = if *code { font_size * 0.11 } else { 0.0 };
                         let lm_base = layout
@@ -928,6 +1069,15 @@ fn draw_wrapped_lines(
                             .map(|lm| lm.baseline)
                             .unwrap_or(*ascent);
                         cx.draw_text(&layout, Point::new(cur_x + pad, baseline_y - lm_base));
+                    }
+                    if *link {
+                        let link_color = piet::Color::rgba8(46, 122, 224, 210);
+                        let ul_y = baseline_y + (font_size * 0.12).max(1.5);
+                        cx.stroke(
+                            kurbo::Line::new((cur_x, ul_y), (cur_x + *width, ul_y)),
+                            &link_color,
+                            (font_size * 0.055).max(1.0),
+                        );
                     }
                     cur_x += *width;
                 }
@@ -969,9 +1119,98 @@ fn heading_scale(level: usize) -> f64 {
     }
 }
 
+struct TableLayout {
+    col_widths: Vec<f64>,
+    row_heights: Vec<f64>,
+    alignments: Vec<TextAlignment>,
+    all_rows: Vec<Vec<Vec<Atom>>>,
+    pad_x: f64,
+    pad_y: f64,
+}
+
+fn layout_table<T: Text>(
+    piet_text: &mut T,
+    headers: &[Vec<Inline>],
+    alignments: &[TextAlignment],
+    rows: &[Vec<Vec<Inline>>],
+    max_w_limit: f64,
+    style: &TextStyle,
+) -> TableLayout {
+    let fs = style.font_size;
+    let num_cols = headers
+        .len()
+        .max(rows.iter().map(|r| r.len()).max().unwrap_or(0))
+        .max(1);
+    let pad_x = fs * 0.45;
+    let pad_y = fs * 0.28;
+    let mut col_widths = vec![fs * 2.5; num_cols];
+    let mut all_rows: Vec<Vec<Vec<Atom>>> = Vec::with_capacity(1 + rows.len());
+
+    let mut tokenize_row = |cells: &[Vec<Inline>], bold: bool| {
+        let mut row_atoms = Vec::with_capacity(num_cols);
+        for c in 0..num_cols {
+            let empty = Vec::new();
+            let cell = cells.get(c).unwrap_or(&empty);
+            let atoms = tokenize_inlines(piet_text, cell, fs, bold, style);
+            let lines = wrap_atoms(atoms.clone(), f64::INFINITY, fs);
+            let (w, _) = measure_wrapped_lines(&lines, fs);
+            col_widths[c] = col_widths[c].max(w + pad_x * 2.0);
+            row_atoms.push(atoms);
+        }
+        all_rows.push(row_atoms);
+    };
+
+    tokenize_row(headers, true);
+    for row in rows {
+        tokenize_row(row, false);
+    }
+
+    // Respect box `max_width` by scaling columns down before wrapping cell content.
+    let natural_w: f64 = col_widths.iter().sum();
+    if max_w_limit.is_finite() && natural_w > max_w_limit && natural_w > 0.0 {
+        let scale = max_w_limit / natural_w;
+        for cw in &mut col_widths {
+            *cw = (*cw * scale).max(pad_x * 2.0 + fs * 0.8);
+        }
+        let clamped_w: f64 = col_widths.iter().sum();
+        if clamped_w > max_w_limit {
+            let shrink = (max_w_limit / clamped_w).max(1e-3);
+            for cw in &mut col_widths {
+                *cw *= shrink;
+            }
+        }
+    }
+
+    let mut row_heights = Vec::with_capacity(all_rows.len());
+    for row_atoms in &all_rows {
+        let mut max_h = fs * 1.3;
+        for (atoms, &cw) in row_atoms.iter().zip(&col_widths) {
+            let cell_avail = (cw - pad_x * 2.0).max(1.0);
+            let wrapped = wrap_atoms(atoms.clone(), cell_avail + 1e-6, fs);
+            let (_, h) = measure_wrapped_lines(&wrapped, fs);
+            max_h = max_h.max(h + pad_y * 2.0);
+        }
+        row_heights.push(max_h);
+    }
+
+    let col_alignments = (0..num_cols)
+        .map(|c| alignments.get(c).copied().unwrap_or(TextAlignment::Start))
+        .collect();
+
+    TableLayout {
+        col_widths,
+        row_heights,
+        alignments: col_alignments,
+        all_rows,
+        pad_x,
+        pad_y,
+    }
+}
+
 pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyle) -> Vector2 {
     let blocks = parse_blocks(text);
     let max_w_limit = style.max_width().unwrap_or(f64::INFINITY);
+    let aligned_to_box = !matches!(style.alignment, TextAlignment::Start | TextAlignment::Fill);
     let fs = style.font_size;
     let block_gap = fs * 0.45;
     let mut total_w = 0.0_f64;
@@ -985,6 +1224,9 @@ pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyl
                 let lines = wrap_atoms(atoms, max_w_limit, h_fs);
                 let (w, h) = measure_wrapped_lines(&lines, h_fs);
                 total_w = total_w.max(w);
+                if max_w_limit.is_finite() && (*level <= 2 || aligned_to_box) {
+                    total_w = total_w.max(max_w_limit);
+                }
                 total_h += h + if *level <= 2 { fs * 0.2 } else { 0.0 };
             }
             Block::Paragraph { lines: para_lines } => {
@@ -994,6 +1236,9 @@ pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyl
                     let wrapped = wrap_atoms(atoms, max_w_limit, fs);
                     let (w, h) = measure_wrapped_lines(&wrapped, fs);
                     total_w = total_w.max(w);
+                    if max_w_limit.is_finite() && aligned_to_box {
+                        total_w = total_w.max(max_w_limit);
+                    }
                     total_h += h;
                     if li + 1 < para_lines.len() {
                         total_h += line_gap;
@@ -1003,13 +1248,15 @@ pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyl
             Block::DisplayMath { latex } => {
                 let m = latex::measure_latex(piet_text, latex, fs * 1.15, true, &style.font_family);
                 total_w = total_w.max(m.width);
+                if max_w_limit.is_finite() {
+                    total_w = total_w.max(max_w_limit);
+                }
                 total_h += m.height() + fs * 0.2;
             }
             Block::CodeBlock { code } => {
-                let c_fs = fs * 0.85;
                 let pad = fs * 0.4;
                 if let Some(layout) =
-                    build_run_layout(piet_text, code, c_fs, false, false, false, true, style)
+                    build_run_layout(piet_text, code, fs, false, false, false, true, style)
                 {
                     let sz = layout.size();
                     total_w = total_w.max(sz.width + 2.0 * pad);
@@ -1025,6 +1272,9 @@ pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyl
                     let wrapped = wrap_atoms(atoms, avail, fs);
                     let (w, h) = measure_wrapped_lines(&wrapped, fs);
                     total_w = total_w.max(indent + w);
+                    if max_w_limit.is_finite() && aligned_to_box {
+                        total_w = total_w.max(max_w_limit);
+                    }
                     q_h += h + if li + 1 < lines.len() { fs * 0.2 } else { 0.0 };
                 }
                 total_h += q_h;
@@ -1042,39 +1292,19 @@ pub fn measure_markdown<T: Text>(piet_text: &mut T, text: &str, style: &TextStyl
                 let lines = wrap_atoms(atoms, avail, fs);
                 let (w, h) = measure_wrapped_lines(&lines, fs);
                 total_w = total_w.max(left + mw + w);
+                if max_w_limit.is_finite() && aligned_to_box {
+                    total_w = total_w.max(max_w_limit);
+                }
                 total_h += h;
             }
-            Block::Table { headers, rows } => {
-                let num_cols = headers
-                    .len()
-                    .max(rows.iter().map(|r| r.len()).max().unwrap_or(0))
-                    .max(1);
-                let pad_x = fs * 0.45;
-                let pad_y = fs * 0.28;
-                let mut col_widths = vec![fs * 2.5; num_cols];
-                let mut row_heights = Vec::with_capacity(1 + rows.len());
-
-                let mut measure_row = |cells: &[Vec<Inline>], bold: bool| -> f64 {
-                    let mut max_h = fs * 1.3;
-                    for c in 0..num_cols {
-                        let empty = Vec::new();
-                        let cell = cells.get(c).unwrap_or(&empty);
-                        let atoms = tokenize_inlines(piet_text, cell, fs, bold, style);
-                        let lines = wrap_atoms(atoms, f64::INFINITY, fs);
-                        let (w, h) = measure_wrapped_lines(&lines, fs);
-                        col_widths[c] = col_widths[c].max(w + pad_x * 2.0);
-                        max_h = max_h.max(h + pad_y * 2.0);
-                    }
-                    max_h
-                };
-
-                row_heights.push(measure_row(headers, true));
-                for row in rows {
-                    row_heights.push(measure_row(row, false));
-                }
-
-                let table_w: f64 = col_widths.iter().sum();
-                let table_h: f64 = row_heights.iter().sum();
+            Block::Table {
+                headers,
+                alignments,
+                rows,
+            } => {
+                let table = layout_table(piet_text, headers, alignments, rows, max_w_limit, style);
+                let table_w: f64 = table.col_widths.iter().sum();
+                let table_h: f64 = table.row_heights.iter().sum();
                 total_w = total_w.max(table_w);
                 total_h += table_h;
             }
@@ -1105,7 +1335,7 @@ pub fn draw_markdown(
     let max_w_limit = style.max_width().unwrap_or(f64::INFINITY);
     let measured = measure_markdown(cx.text(), text, style);
     let box_w = if max_w_limit.is_finite() {
-        max_w_limit
+        max_w_limit.max(measured.x)
     } else {
         measured.x
     };
@@ -1165,10 +1395,9 @@ pub fn draw_markdown(
                 y += m.height() + fs * 0.2;
             }
             Block::CodeBlock { code } => {
-                let c_fs = fs * 0.85;
                 let pad = fs * 0.4;
                 if let Some(layout) =
-                    build_run_layout(cx.text(), code, c_fs, false, false, false, true, style)
+                    build_run_layout(cx.text(), code, fs, false, false, false, true, style)
                 {
                     let sz = layout.size();
                     let w = sz.width + 2.0 * pad;
@@ -1241,71 +1470,56 @@ pub fn draw_markdown(
                     y = next_y;
                 }
             }
-            Block::Table { headers, rows } => {
-                let num_cols = headers
-                    .len()
-                    .max(rows.iter().map(|r| r.len()).max().unwrap_or(0))
-                    .max(1);
-                let pad_x = fs * 0.45;
-                let pad_y = fs * 0.28;
-                let mut col_widths = vec![fs * 2.5; num_cols];
-                let mut all_rows: Vec<(bool, Vec<Vec<Atom>>)> = Vec::with_capacity(1 + rows.len());
-                let mut row_heights = Vec::with_capacity(1 + rows.len());
-
-                let mut prep_row = |cells: &[Vec<Inline>], bold: bool| {
-                    let mut max_h = fs * 1.3;
-                    let mut row_atoms = Vec::with_capacity(num_cols);
-                    for c in 0..num_cols {
-                        let empty = Vec::new();
-                        let cell = cells.get(c).unwrap_or(&empty);
-                        let atoms = tokenize_inlines(cx.text(), cell, fs, bold, style);
-                        let lines = wrap_atoms(atoms.clone(), f64::INFINITY, fs);
-                        let (w, h) = measure_wrapped_lines(&lines, fs);
-                        col_widths[c] = col_widths[c].max(w + pad_x * 2.0);
-                        max_h = max_h.max(h + pad_y * 2.0);
-                        row_atoms.push(atoms);
-                    }
-                    row_heights.push(max_h);
-                    all_rows.push((bold, row_atoms));
-                };
-
-                prep_row(headers, true);
-                for row in rows {
-                    prep_row(row, false);
-                }
-
-                let table_w: f64 = col_widths.iter().sum();
-                let table_h: f64 = row_heights.iter().sum();
+            Block::Table {
+                headers,
+                alignments,
+                rows,
+            } => {
+                let table =
+                    layout_table(cx.text(), headers, alignments, rows, max_w_limit, style);
+                let table_w: f64 = table.col_widths.iter().sum();
+                let table_h: f64 = table.row_heights.iter().sum();
                 let header_bg = piet::Color::rgba8(128, 128, 140, 38);
                 let border_color = piet::Color::rgba8(128, 128, 140, 110);
 
                 // Header background
-                if let Some(&hh) = row_heights.first() {
+                if let Some(&hh) = table.row_heights.first() {
                     cx.fill(Rect::new(0.0, y, table_w, y + hh), &header_bg);
                 }
 
                 // Draw cells
                 let mut cur_y = y;
-                for (row_idx, ((_bold, row_atoms), &rh)) in
-                    all_rows.iter().zip(&row_heights).enumerate()
+                for (row_idx, (row_atoms, &rh)) in table
+                    .all_rows
+                    .iter()
+                    .zip(&table.row_heights)
+                    .enumerate()
                 {
                     let mut cur_x = 0.0;
-                    for (atoms, &cw) in row_atoms.iter().zip(&col_widths) {
-                        let cell_w = (cw - pad_x * 2.0).max(1.0);
+                    for (col_idx, (atoms, &cw)) in
+                        row_atoms.iter().zip(&table.col_widths).enumerate()
+                    {
+                        let cell_w = (cw - table.pad_x * 2.0).max(1.0);
                         let wrapped = wrap_atoms(atoms.clone(), cell_w + 1e-6, fs);
+                        let mut cell_style = style.clone();
+                        cell_style.alignment = table
+                            .alignments
+                            .get(col_idx)
+                            .copied()
+                            .unwrap_or(TextAlignment::Start);
                         let _ = draw_wrapped_lines(
                             cx,
                             &wrapped,
-                            cur_x + pad_x,
-                            cur_y + pad_y,
+                            cur_x + table.pad_x,
+                            cur_y + table.pad_y,
                             cell_w,
                             fs,
-                            style,
+                            &cell_style,
                         );
                         cur_x += cw;
                     }
                     cur_y += rh;
-                    if row_idx + 1 < all_rows.len() {
+                    if row_idx + 1 < table.all_rows.len() {
                         cx.stroke(
                             kurbo::Line::new((0.0, cur_y), (table_w, cur_y)),
                             &border_color,
@@ -1314,10 +1528,20 @@ pub fn draw_markdown(
                     }
                 }
 
-                // Outer border and column dividers
-                cx.stroke(Rect::new(0.0, y, table_w, y + table_h), &border_color, 1.2);
+                // Inset outer border by half stroke width so the 1.2px border stays inside table bounds.
+                let half_b = 0.6;
+                cx.stroke(
+                    Rect::new(
+                        half_b,
+                        y + half_b,
+                        (table_w - half_b).max(half_b),
+                        (y + table_h - half_b).max(y + half_b),
+                    ),
+                    &border_color,
+                    1.2,
+                );
                 let mut col_x = 0.0;
-                for &cw in &col_widths[..col_widths.len().saturating_sub(1)] {
+                for &cw in &table.col_widths[..table.col_widths.len().saturating_sub(1)] {
                     col_x += cw;
                     cx.stroke(
                         kurbo::Line::new((col_x, y), (col_x, y + table_h)),
@@ -1472,7 +1696,7 @@ let x = 1;
         let blocks = parse_blocks(md);
         assert_eq!(blocks.len(), 1);
         match &blocks[0] {
-            Block::Table { headers, rows } => {
+            Block::Table { headers, rows, .. } => {
                 assert_eq!(headers.len(), 2);
                 assert_eq!(rows.len(), 2);
             }
@@ -1497,6 +1721,8 @@ let x = 1;
                     italic: false,
                     strike: false,
                     code: false,
+                    highlight: false,
+                    link: false,
                 },
                 Inline::Text {
                     text: "ä und ".to_string(),
@@ -1504,6 +1730,8 @@ let x = 1;
                     italic: false,
                     strike: false,
                     code: false,
+                    highlight: false,
+                    link: false,
                 },
                 Inline::Text {
                     text: "stark".to_string(),
@@ -1511,6 +1739,8 @@ let x = 1;
                     italic: false,
                     strike: false,
                     code: false,
+                    highlight: false,
+                    link: false,
                 },
                 Inline::Text {
                     text: " b".to_string(),
@@ -1518,6 +1748,8 @@ let x = 1;
                     italic: false,
                     strike: false,
                     code: false,
+                    highlight: false,
+                    link: false,
                 },
             ]
         );
@@ -1529,7 +1761,7 @@ let x = 1;
         let blocks = parse_blocks(md);
         assert_eq!(blocks.len(), 1);
         match &blocks[0] {
-            Block::Table { headers, rows } => {
+            Block::Table { headers, rows, .. } => {
                 assert_eq!(headers.len(), 2);
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0].len(), 2);
@@ -1542,5 +1774,74 @@ let x = 1;
             }
             other => panic!("Expected Table, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn table_splits_currency_inline_code_and_alignments() {
+        let md = "| Col1 | Col2 | Col3 |\n| - | :-: | -: |\n| $5 | $10 | `a\\|b` |";
+        let blocks = parse_blocks(md);
+        assert_eq!(blocks.len(), 1);
+        match &blocks[0] {
+            Block::Table {
+                headers,
+                alignments,
+                rows,
+            } => {
+                assert_eq!(headers.len(), 3);
+                assert_eq!(
+                    alignments,
+                    &vec![
+                        TextAlignment::Start,
+                        TextAlignment::Center,
+                        TextAlignment::End
+                    ]
+                );
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].len(), 3);
+            }
+            other => panic!("Expected Table, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn wide_table_wraps_within_max_width() {
+        let md = "| Left Column Header | Middle Column Header | Right Column Header |\n| --- | --- | --- |\n| Long cell value with several words | Another long cell with words | Third long cell here |";
+        let mut text = piet_cairo::CairoText::new();
+        let mut style = TextStyle::default();
+        style.set_max_width(Some(240.0));
+        let size = measure_markdown(&mut text, md, &style);
+        assert!(size.x <= 240.1, "table width {} exceeded max_width 240", size.x);
+    }
+
+    #[test]
+    fn deep_inline_nesting_does_not_overflow() {
+        let nested = format!("{}text{}", "**".repeat(64), "**".repeat(64));
+        let inlines = parse_inlines(&nested);
+        assert!(!inlines.is_empty());
+    }
+
+    #[test]
+    fn display_math_and_h1_width_consistent_with_max_width() {
+        let mut text = piet_cairo::CairoText::new();
+        let mut style = TextStyle::default();
+        style.set_max_width(Some(500.0));
+        let h1_size = measure_markdown(&mut text, "# Hi", &style);
+        assert!(h1_size.x >= 500.0);
+
+        let dm_size = measure_markdown(&mut text, "$$x$$", &style);
+        assert!(dm_size.x >= 500.0);
+    }
+
+    #[test]
+    fn parses_highlight_and_links() {
+        let inlines = parse_inlines("==key== [HyprNote](https://example.com)");
+        assert!(inlines.iter().any(|i| matches!(
+            i,
+            Inline::Text { text, highlight: true, .. } if text == "key"
+        )));
+        assert!(inlines.iter().any(|i| matches!(
+            i,
+            Inline::Text { text, link: true, .. } if text == "HyprNote"
+        )));
     }
 }

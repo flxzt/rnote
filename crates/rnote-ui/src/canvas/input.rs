@@ -31,7 +31,7 @@ pub(crate) fn handle_pointer_controller_event(
     let touch_drawing = canvas.touch_drawing();
     let gdk_event_type = event.event_type();
     let gdk_modifiers = event.modifier_state();
-    let _gdk_device = event.device().unwrap();
+    let _gdk_device = event.device();
     let backlog_policy = canvas.engine_ref().penholder.backlog_policy();
     let is_stylus = event_is_stylus(event);
 
@@ -45,11 +45,10 @@ pub(crate) fn handle_pointer_controller_event(
     // A right-click on a selection opens the context menu in the canvas wrapper.
     // Don't let the pointer controller switch to the temporary shaper pen here,
     // because changing the pen style override deselects the selected strokes.
+    // Never swallow a release event when a pen stroke is already in progress.
     if !is_stylus
-        && matches!(
-            gdk_event_type,
-            gdk::EventType::ButtonPress | gdk::EventType::ButtonRelease
-        )
+        && (gdk_event_type == gdk::EventType::ButtonPress
+            || (gdk_event_type == gdk::EventType::ButtonRelease && pen_state != PenState::Down))
         && event
             .downcast_ref::<gdk::ButtonEvent>()
             .is_some_and(|button_event| button_event.button() == gdk::BUTTON_SECONDARY)
@@ -277,9 +276,9 @@ pub(crate) fn handle_key_controller_key_pressed(
     trace!("canvas event key pressed - gdk_key: {gdk_key:?}, gdk_modifiers: {gdk_modifiers:?}");
     canvas.grab_focus();
 
-    if canvas.imp().text_input_enabled.get()
-        && !gdk_modifiers.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)
-    {
+    let ctrl_without_alt = gdk_modifiers.contains(gdk::ModifierType::CONTROL_MASK)
+        && !gdk_modifiers.contains(gdk::ModifierType::ALT_MASK);
+    if canvas.imp().text_input_enabled.get() && !ctrl_without_alt {
         match process_dead_key(canvas.imp().dead_key_composer.get(), gdk_key) {
             DeadKeyAction::ConsumedPending(dk) => {
                 canvas.imp().dead_key_composer.set(Some(dk));
@@ -293,6 +292,9 @@ pub(crate) fn handle_key_controller_key_pressed(
             DeadKeyAction::PassThrough { clear_pending } => {
                 if clear_pending {
                     canvas.imp().dead_key_composer.set(None);
+                    if gdk_key == gdk::Key::Escape {
+                        return glib::Propagation::Stop;
+                    }
                 }
             }
         }
@@ -529,8 +531,15 @@ pub(crate) fn process_dead_key(pending: Option<DeadKey>, gdk_key: gdk::Key) -> D
                     clear_pending: false,
                 };
             }
-            if DeadKey::from_gdk_key(gdk_key) == Some(dk) {
-                return DeadKeyAction::CommitText(dk.standalone_char().to_string());
+            if let Some(next_dk) = DeadKey::from_gdk_key(gdk_key) {
+                if next_dk == dk {
+                    return DeadKeyAction::CommitText(dk.standalone_char().to_string());
+                }
+                return DeadKeyAction::CommitText(format!(
+                    "{}{}",
+                    dk.standalone_char(),
+                    next_dk.standalone_char()
+                ));
             }
             if gdk_key == gdk::Key::Escape {
                 return DeadKeyAction::PassThrough {
@@ -572,7 +581,7 @@ fn trace_gdk_event(event: &gdk::Event) {
 /// Returns true if input should be rejected
 pub(crate) fn reject_pointer_input(event: &gdk::Event, touch_drawing: bool) -> bool {
     if touch_drawing {
-        if event.device().unwrap().num_touches() > 1 {
+        if event.device().is_some_and(|d| d.num_touches() > 1) {
             return true;
         }
     } else {
@@ -627,7 +636,7 @@ fn retrieve_pointer_elements(
                     .inverse()
                     .transform_point2(p.to_p2d_vec())
             })
-            .unwrap()
+            .unwrap_or(pos)
     };
 
     if event.event_type() == gdk::EventType::MotionNotify
@@ -681,7 +690,9 @@ fn retrieve_pointer_elements(
         .map(|(x, y)| transform_pos(Vector2::new(x, y)))?;
 
     let pressure = if is_stylus {
-        event.axis(gdk::AxisUse::Pressure).unwrap()
+        event
+            .axis(gdk::AxisUse::Pressure)
+            .unwrap_or(Element::PRESSURE_DEFAULT)
     } else {
         Element::PRESSURE_DEFAULT
     };

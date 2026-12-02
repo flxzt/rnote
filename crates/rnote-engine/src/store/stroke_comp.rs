@@ -53,6 +53,7 @@ impl StrokeStore {
     }
 
     /// All keys from the stroke components slotmap, unordered.
+    #[allow(unused)]
     pub(crate) fn keys_unordered(&self) -> Vec<StrokeKey> {
         self.stroke_components.keys().collect()
     }
@@ -210,6 +211,9 @@ impl StrokeStore {
             return;
         };
         stroke.set_pos(pos);
+        let bounds = stroke.bounds();
+        self.key_tree.update_with_key(key, bounds);
+        self.set_rendering_dirty(key);
     }
 
     /// Translate the strokes by the offset.
@@ -705,7 +709,8 @@ impl StrokeStore {
         let strokes = keys
             .iter()
             .filter_map(|&key| {
-                let stroke = self.stroke_components.get(key).cloned()?;
+                let mut stroke = self.stroke_components.get(key).cloned()?;
+                crate::StrokeStore::clear_textstroke_editing(&mut stroke);
                 let layer = self
                     .chrono_components
                     .get(key)
@@ -729,7 +734,8 @@ impl StrokeStore {
         let strokes = keys
             .iter()
             .filter_map(|&key| {
-                let stroke = self.stroke_components.get(key).cloned()?;
+                let mut stroke = self.stroke_components.get(key).cloned()?;
+                crate::StrokeStore::clear_textstroke_editing(&mut stroke);
                 let layer = self
                     .chrono_components
                     .get(key)

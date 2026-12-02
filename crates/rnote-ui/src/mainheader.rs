@@ -21,6 +21,8 @@ mod imp {
         #[template_child]
         pub(crate) right_sidebar_reveal_toggle: TemplateChild<ToggleButton>,
         #[template_child]
+        pub(crate) ai_chat_reveal_toggle: TemplateChild<ToggleButton>,
+        #[template_child]
         pub(crate) canvasmenu: TemplateChild<RnCanvasMenu>,
         #[template_child]
         pub(crate) appmenu: TemplateChild<RnAppMenu>,
@@ -91,6 +93,10 @@ impl RnMainHeader {
 
     pub(crate) fn right_sidebar_reveal_toggle(&self) -> ToggleButton {
         self.imp().right_sidebar_reveal_toggle.get()
+    }
+
+    pub(crate) fn ai_chat_reveal_toggle(&self) -> ToggleButton {
+        self.imp().ai_chat_reveal_toggle.get()
     }
 
     pub(crate) fn canvasmenu(&self) -> RnCanvasMenu {

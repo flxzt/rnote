@@ -1,20 +1,21 @@
 // Imports
 use p2d::bounding_volume::Aabb;
 use rand::{RngExt, SeedableRng};
+use std::sync::LazyLock;
 
 /// Matches when a Xml header is present
-const XML_HEADER_REGEX: &str = r"<\?xml[^\?>]*\?>";
+const XML_HEADER_PATTERN: &str = r"<\?xml[^\?>]*\?>";
+static XML_HEADER_REGEX: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(XML_HEADER_PATTERN).unwrap());
 
 /// Check if a Xml header is present
 pub fn check_xml_header(svg: &str) -> bool {
-    let re = regex::Regex::new(XML_HEADER_REGEX).unwrap();
-    re.is_match(svg)
+    XML_HEADER_REGEX.is_match(svg)
 }
 
 /// Adds a Xml header to the &str
 pub fn add_xml_header(svg: &str) -> String {
-    let re = regex::Regex::new(XML_HEADER_REGEX).unwrap();
-    if !re.is_match(svg) {
+    if !XML_HEADER_REGEX.is_match(svg) {
         String::from(r#"<?xml version="1.0" standalone="no"?>"#) + "\n" + svg
     } else {
         String::from(svg)
@@ -23,8 +24,7 @@ pub fn add_xml_header(svg: &str) -> String {
 
 /// Remove the Xml header from the &str, if present.
 pub fn remove_xml_header(svg: &str) -> String {
-    let re = regex::Regex::new(XML_HEADER_REGEX).unwrap();
-    String::from(re.replace_all(svg, ""))
+    String::from(XML_HEADER_REGEX.replace_all(svg, ""))
 }
 
 /// Remove the root svg element from a svg document, leaving only its content.

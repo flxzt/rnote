@@ -62,6 +62,16 @@
         <child>
           <object class="GtkButton" id="colordialog_button">
             <property name="icon-name">preferences-color-symbolic</property>
+            <property name="tooltip-text" translatable="yes">Custom Color</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkToggleButton" id="expand_rows_button">
+            <property name="icon-name">pan-down-symbolic</property>
+            <property name="tooltip-text" translatable="yes">Show Multiple Color Bars</property>
             <style>
               <class name="flat" />
             </style>

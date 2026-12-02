@@ -193,9 +193,13 @@ impl VerticalSpaceTool {
                 progress: PenProgress::InProgress,
             },
             (ToolsState::Active, PenEvent::Cancel) => {
+                engine_view
+                    .store
+                    .update_geometry_for_strokes(&self.strokes_below);
                 widget_flags |= engine_view
                     .document
-                    .resize_autoexpand(engine_view.store, engine_view.camera);
+                    .resize_autoexpand(engine_view.store, engine_view.camera)
+                    | engine_view.store.record(Instant::now());
                 engine_view.store.regenerate_rendering_in_viewport_threaded(
                     engine_view.tasks_tx.clone(),
                     false,

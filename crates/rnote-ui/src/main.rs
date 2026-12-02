@@ -7,6 +7,7 @@
 )]
 
 // Modules
+pub(crate) mod aichat;
 pub(crate) mod app;
 pub(crate) mod appmenu;
 pub(crate) mod appwindow;
@@ -38,6 +39,7 @@ pub(crate) mod utils;
 pub(crate) mod workspacebrowser;
 
 // Re-exports
+pub(crate) use aichat::RnAiChatPanel;
 pub(crate) use app::RnApp;
 pub(crate) use appmenu::RnAppMenu;
 pub(crate) use appwindow::RnAppWindow;

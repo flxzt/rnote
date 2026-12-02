@@ -93,10 +93,10 @@ impl Buildable for PenPathCurvedBuilder {
         }
     }
 
-    fn bounds(&self, style: &Style, zoom: f64) -> Option<Aabb> {
+    fn bounds(&self, style: &Style, _zoom: f64) -> Option<Aabb> {
         let stroke_width = style.stroke_width();
 
-        if self.buffer.len().saturating_sub(1) < self.i {
+        if self.buffer.is_empty() || self.buffer.len().saturating_sub(1) < self.i {
             return None;
         }
 
@@ -105,8 +105,9 @@ impl Buildable for PenPathCurvedBuilder {
                 .iter()
                 .fold(Aabb::new_invalid(), |mut acc, x| {
                     acc.take_point(x.pos);
-                    acc.loosened(stroke_width / zoom)
-                }),
+                    acc
+                })
+                .loosened(stroke_width),
         )
     }
 
@@ -198,10 +199,15 @@ impl PenPathCurvedBuilder {
     }
 
     fn try_build_segments_end(&mut self) -> Vec<Segment> {
-        let buffer_last_pos = self.buffer.len().saturating_sub(1);
+        if self.buffer.len() < 2 {
+            self.reset();
+            return Vec::new();
+        }
+        let buffer_last_pos = self.buffer.len() - 1;
         let mut segments: Vec<Segment> = vec![];
+        let mut emitted_catmull = self.i > 0;
 
-        while let Some(mut new_segments) = if buffer_last_pos > self.i + 2 {
+        while buffer_last_pos >= self.i + 3 {
             if let Some(cubbez) = CubicBezier::new_w_catmull_rom(
                 self.buffer[self.i].pos,
                 self.buffer[self.i + 1].pos,
@@ -218,37 +224,24 @@ impl PenPathCurvedBuilder {
                 };
 
                 self.i += 1;
-
-                Some(vec![segment])
+                emitted_catmull = true;
+                segments.push(segment);
             } else {
                 let segment = Segment::LineTo {
                     end: self.buffer[self.i + 2],
                 };
 
                 self.i += 1;
-
-                Some(vec![segment])
+                emitted_catmull = true;
+                segments.push(segment);
             }
-        } else if buffer_last_pos > self.i + 1 {
-            let segment = Segment::LineTo {
-                end: self.buffer[self.i + 1],
-            };
+        }
 
-            self.i += 2;
-
-            Some(vec![segment])
-        } else if buffer_last_pos > self.i {
-            let segment = Segment::LineTo {
-                end: self.buffer[self.i],
-            };
-
-            self.i += 1;
-
-            Some(vec![segment])
-        } else {
-            None
-        } {
-            segments.append(&mut new_segments);
+        let next_idx = if emitted_catmull { self.i + 2 } else { 1 };
+        for idx in next_idx..=buffer_last_pos {
+            segments.push(Segment::LineTo {
+                end: self.buffer[idx],
+            });
         }
 
         self.reset();
@@ -258,6 +251,46 @@ impl PenPathCurvedBuilder {
 
     fn reset(&mut self) {
         self.buffer.clear();
+        self.i = 0;
         self.state = PenPathCurvedBuilderState::Start;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p2d::math::Vector2;
+
+    #[test]
+    fn curved_builder_reset_and_end_preserves_trailing_points() {
+        let now = Instant::now();
+        let mut builder = PenPathCurvedBuilder::start(Element::new(Vector2::new(0.0, 0.0), 0.5), now);
+        for k in 1..=5 {
+            let _ = builder.handle_event(
+                PenEvent::Down {
+                    element: Element::new(Vector2::new(k as f64 * 10.0, k as f64 * 2.0), 0.5),
+                    modifier_keys: Default::default(),
+                },
+                now,
+                Constraints::default(),
+            );
+        }
+        let end_res = builder.handle_event(
+            PenEvent::Up {
+                element: Element::new(Vector2::new(60.0, 12.0), 0.5),
+                modifier_keys: Default::default(),
+            },
+            now,
+            Constraints::default(),
+        );
+        match end_res.progress {
+            BuilderProgress::Finished(segs) => {
+                assert!(!segs.is_empty());
+                assert_eq!(segs.last().unwrap().end().pos, Vector2::new(60.0, 12.0));
+            }
+            other => panic!("Expected Finished segments, got {other:?}"),
+        }
+        assert_eq!(builder.i, 0);
+        assert!(builder.buffer.is_empty());
     }
 }

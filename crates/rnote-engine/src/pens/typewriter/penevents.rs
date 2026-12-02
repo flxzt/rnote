@@ -72,7 +72,7 @@ impl Typewriter {
                             modify_state: ModifyState::Idle,
                             stroke_key,
                             cursor,
-                            pen_down: true,
+                            pen_down: !was_markdown,
                         };
                         refresh_state = true;
                     }

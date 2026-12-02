@@ -35,6 +35,11 @@ mod imp {
                     config::APP_ID
                         .strip_suffix(".Devel")
                         .and_then(|release_app_id| schema_source.lookup(release_app_id, true))
+                        .filter(|s| {
+                            s.has_key("lock-pen")
+                                && s.has_key("lock-eraser")
+                                && s.has_key("document-config-preset")
+                        })
                 })?;
 
                 Some(gio::Settings::new_full(
@@ -78,23 +83,51 @@ mod imp {
         fn open(&self, files: &[gio::File], hint: &str) {
             self.parent_open(files, hint);
 
-            let input_file = files.first().cloned();
-            if let Some(appwindow) = self
+            if files.is_empty() {
+                return;
+            }
+            let files: Vec<gio::File> = files.to_vec();
+            let appwindow = self
                 .obj()
                 .active_window()
-                .map(|w| w.downcast::<RnAppWindow>().unwrap())
-            {
-                if let Some(input_file) = input_file {
+                .and_then(|w| w.downcast::<RnAppWindow>().ok())
+                .or_else(|| {
+                    self.obj()
+                        .windows()
+                        .into_iter()
+                        .find_map(|w| w.downcast::<RnAppWindow>().ok())
+                });
+
+            if let Some(appwindow) = appwindow {
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    appwindow,
+                    async move {
+                        for input_file in files {
+                            appwindow.open_file_w_dialogs(input_file, None, true).await;
+                        }
+                    }
+                ));
+            } else {
+                self.new_appwindow_init_show(Some(files[0].clone()));
+                if files.len() > 1
+                    && let Some(appwindow) = self
+                        .obj()
+                        .windows()
+                        .into_iter()
+                        .find_map(|w| w.downcast::<RnAppWindow>().ok())
+                {
+                    let rest = files[1..].to_vec();
                     glib::spawn_future_local(clone!(
                         #[weak]
                         appwindow,
                         async move {
-                            appwindow.open_file_w_dialogs(input_file, None, true).await;
+                            for input_file in rest {
+                                appwindow.open_file_w_dialogs(input_file, None, true).await;
+                            }
                         }
                     ));
                 }
-            } else {
-                self.new_appwindow_init_show(input_file);
             }
         }
     }
@@ -161,8 +194,40 @@ mod imp {
                     if let Some(input_file) = input_file {
                         appwindow.open_file_w_dialogs(input_file, None, false).await;
                     }
-                    // Recover drafts, if present.
-                    let drafts = crate::utils::find_drafts();
+                    // Recover drafts, excluding drafts owned by currently open tabs.
+                    let open_drafts: std::collections::HashSet<String> = appwindow
+                        .application()
+                        .map(|app| {
+                            app.windows()
+                                .into_iter()
+                                .filter_map(|w| w.downcast::<RnAppWindow>().ok())
+                                .flat_map(|win| {
+                                    let pages = win.overlays().tabview().pages();
+                                    (0..pages.n_items())
+                                        .filter_map(move |idx| {
+                                            pages
+                                                .item(idx)
+                                                .and_then(|o| o.downcast::<adw::TabPage>().ok())
+                                                .and_then(|p| {
+                                                    p.child()
+                                                        .downcast::<crate::RnCanvasWrapper>()
+                                                        .ok()
+                                                })
+                                                .map(|wrapper| wrapper.canvas().draft_file_name())
+                                        })
+                                        .collect::<Vec<_>>()
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let drafts: Vec<std::path::PathBuf> = crate::utils::find_drafts()
+                        .into_iter()
+                        .filter(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .is_none_or(|name| !open_drafts.contains(name))
+                        })
+                        .collect();
                     if !drafts.is_empty() {
                         dialogs::dialog_recover_drafts(&appwindow, drafts).await;
                     }

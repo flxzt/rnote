@@ -20,9 +20,17 @@ fn compress_to_gzip(to_compress: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
 
 /// Decompress from gzip.
 fn decompress_from_gzip(compressed: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
-    let mut decoder = flate2::read::MultiGzDecoder::new(compressed);
+    const MAX_DECOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
+    let decoder = flate2::read::MultiGzDecoder::new(compressed);
     let mut bytes: Vec<u8> = Vec::new();
-    decoder.read_to_end(&mut bytes)?;
+    decoder
+        .take(MAX_DECOMPRESSED_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_DECOMPRESSED_BYTES {
+        return Err(anyhow::anyhow!(
+            "Decompressed xopp data exceeds maximum allowed size of {MAX_DECOMPRESSED_BYTES} bytes"
+        ));
+    }
     Ok(bytes)
 }
 
@@ -529,15 +537,25 @@ impl ToXmlAttributeValue for XoppColor {
 impl XoppColor {
     /// Parse the color from a attribute value that is format `#RRGGBBAA`.
     fn from_hexcolor_attr_value(s: &str) -> Result<Self, anyhow::Error> {
-        let s = s.trim().replace('#', "");
+        let s = s.trim().trim_start_matches('#');
 
-        let value = u32::from_str_radix(s.as_str(), 16)?;
+        let value = u32::from_str_radix(s, 16)?;
+        let rgba = match s.len() {
+            6 => (value << 8) | 0xff,
+            8 => value,
+            _ => {
+                return Err(anyhow::anyhow!(
+                    "Invalid hex color length {}, expected 6 or 8 hex digits",
+                    s.len()
+                ));
+            }
+        };
 
         let color = Self {
-            red: ((value >> 24) & 0xff) as u8,
-            green: ((value >> 16) & 0xff) as u8,
-            blue: ((value >> 8) & 0xff) as u8,
-            alpha: (value & 0xff) as u8,
+            red: ((rgba >> 24) & 0xff) as u8,
+            green: ((rgba >> 16) & 0xff) as u8,
+            blue: ((rgba >> 8) & 0xff) as u8,
+            alpha: (rgba & 0xff) as u8,
         };
 
         Ok(color)
@@ -740,7 +758,7 @@ impl XmlLoadable for XoppStroke {
                     node.id()
                 )
             })?
-            .split(' ')
+            .split_whitespace()
             .filter_map(|split| split.parse::<f64>().ok())
             .collect::<Vec<f64>>();
 
@@ -758,9 +776,7 @@ impl XmlLoadable for XoppStroke {
 
         if let Some(coords) = node.text() {
             let coords = coords
-                .trim_start_matches([' ', '\n'])
-                .trim_end_matches([' ', '\n'])
-                .split(' ')
+                .split_whitespace()
                 .filter_map(|split| split.parse::<f64>().ok());
 
             self.coords = coords
@@ -1017,5 +1033,23 @@ impl XmlWritable for XoppImage {
         w.write_text(&self.data);
         w.end_element();
         w.set_preserve_whitespaces(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_hexcolor_parses_six_digit_rgb() {
+        let c = XoppColor::from_hexcolor_attr_value("#ff00aa").unwrap();
+        assert_eq!(c.red, 0xff);
+        assert_eq!(c.green, 0x00);
+        assert_eq!(c.blue, 0xaa);
+        assert_eq!(c.alpha, 0xff);
+
+        let c_alpha = XoppColor::from_hexcolor_attr_value("#11223344").unwrap();
+        assert_eq!(c_alpha.red, 0x11);
+        assert_eq!(c_alpha.alpha, 0x44);
     }
 }

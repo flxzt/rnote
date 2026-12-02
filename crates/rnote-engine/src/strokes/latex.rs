@@ -50,6 +50,7 @@ pub enum MatrixDelim {
     Bracket,
     Brace,
     Pipe,
+    DoublePipe,
     Cases,
 }
 
@@ -102,18 +103,47 @@ pub enum MathNode {
         delim: MatrixDelim,
         rows: Vec<Vec<MathNode>>,
     },
+    Boxed(Box<MathNode>),
 }
 
 // --- Parser ---
 
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     src: &'a str,
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
-        Self { src, pos: 0 }
+        Self {
+            src,
+            pos: 0,
+            depth: 0,
+        }
+    }
+
+    fn with_depth<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.depth += 1;
+        let out = f(self);
+        self.depth -= 1;
+        out
+    }
+
+    fn starts_with_stop_token(&self, tok: &str) -> bool {
+        if !self.starts_with(tok) {
+            return false;
+        }
+        if tok.starts_with('\\') && tok[1..].chars().all(|c| c.is_ascii_alphabetic()) {
+            !self.rest()[tok.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic())
+        } else {
+            true
+        }
     }
 
     fn rest(&self) -> &'a str {
@@ -145,32 +175,61 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_row(&mut self, stop_tokens: &[&str]) -> MathNode {
-        let mut nodes = Vec::new();
-        loop {
-            self.skip_whitespace();
-            if self.pos >= self.src.len() {
-                break;
-            }
-            if stop_tokens.iter().any(|tok| self.starts_with(tok)) {
-                break;
-            }
-            if self.peek() == Some('}') {
-                break;
-            }
-            nodes.push(self.parse_atom_with_scripts());
+        self.parse_row_inner(stop_tokens, false)
+    }
+
+    fn parse_row_scoped(&mut self, stop_tokens: &[&str]) -> MathNode {
+        self.parse_row_inner(stop_tokens, true)
+    }
+
+    fn parse_row_inner(&mut self, stop_tokens: &[&str], stop_on_rbrace: bool) -> MathNode {
+        if self.depth >= MAX_DEPTH {
+            self.pos = self.src.len();
+            return MathNode::Empty;
         }
-        match nodes.len() {
-            0 => MathNode::Empty,
-            1 => nodes.into_iter().next().unwrap(),
-            _ => MathNode::Row(nodes),
-        }
+        self.with_depth(|parser| {
+            let mut nodes = Vec::new();
+            loop {
+                parser.skip_whitespace();
+                if parser.pos >= parser.src.len() {
+                    break;
+                }
+                if stop_tokens
+                    .iter()
+                    .any(|tok| parser.starts_with_stop_token(tok))
+                {
+                    break;
+                }
+                if stop_on_rbrace && parser.peek() == Some('}') {
+                    break;
+                }
+                let prev_pos = parser.pos;
+                nodes.push(parser.parse_atom_with_scripts());
+                if parser.pos == prev_pos {
+                    parser.next_char();
+                }
+            }
+            match nodes.len() {
+                0 => MathNode::Empty,
+                1 => nodes.into_iter().next().unwrap(),
+                _ => MathNode::Row(nodes),
+            }
+        })
     }
 
     fn parse_group_or_atom(&mut self) -> MathNode {
         self.skip_whitespace();
+        if self.depth >= MAX_DEPTH {
+            let txt = self.parse_raw_braced_text();
+            return if txt.is_empty() {
+                MathNode::Empty
+            } else {
+                MathNode::Text(txt)
+            };
+        }
         if self.peek() == Some('{') {
             self.next_char();
-            let inner = self.parse_row(&[]);
+            let inner = self.parse_row_scoped(&[]);
             if self.peek() == Some('}') {
                 self.next_char();
             }
@@ -195,49 +254,59 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_atom_with_scripts(&mut self) -> MathNode {
-        let base = self.parse_atom();
-        let mut sub: Option<MathNode> = None;
-        let mut sup: Option<MathNode> = None;
-
-        loop {
-            self.skip_whitespace();
-            match self.peek() {
-                Some('_') if sub.is_none() => {
-                    self.next_char();
-                    sub = Some(self.parse_group_or_atom());
-                }
-                Some('^') if sup.is_none() => {
-                    self.next_char();
-                    sup = Some(self.parse_group_or_atom());
-                }
-                _ => break,
-            }
-        }
-
-        if sub.is_none() && sup.is_none() {
-            return base;
-        }
-
-        if let MathNode::BigOp {
-            symbol,
-            lower,
-            upper,
-            limits_above_below,
-        } = base
-        {
-            return MathNode::BigOp {
-                symbol,
-                lower: sub.map(Box::new).or(lower),
-                upper: sup.map(Box::new).or(upper),
-                limits_above_below,
+        if self.depth >= MAX_DEPTH {
+            let txt = self.parse_raw_braced_text();
+            return if txt.is_empty() {
+                MathNode::Empty
+            } else {
+                MathNode::Text(txt)
             };
         }
+        self.with_depth(|parser| {
+            let base = parser.parse_atom();
+            let mut sub: Option<MathNode> = None;
+            let mut sup: Option<MathNode> = None;
 
-        MathNode::Scripts {
-            base: Box::new(base),
-            sub: sub.map(Box::new),
-            sup: sup.map(Box::new),
-        }
+            loop {
+                parser.skip_whitespace();
+                match parser.peek() {
+                    Some('_') if sub.is_none() => {
+                        parser.next_char();
+                        sub = Some(parser.parse_group_or_atom());
+                    }
+                    Some('^') if sup.is_none() => {
+                        parser.next_char();
+                        sup = Some(parser.parse_group_or_atom());
+                    }
+                    _ => break,
+                }
+            }
+
+            if sub.is_none() && sup.is_none() {
+                return base;
+            }
+
+            if let MathNode::BigOp {
+                symbol,
+                lower,
+                upper,
+                limits_above_below,
+            } = base
+            {
+                return MathNode::BigOp {
+                    symbol,
+                    lower: sub.map(Box::new).or(lower),
+                    upper: sup.map(Box::new).or(upper),
+                    limits_above_below,
+                };
+            }
+
+            MathNode::Scripts {
+                base: Box::new(base),
+                sub: sub.map(Box::new),
+                sup: sup.map(Box::new),
+            }
+        })
     }
 
     fn parse_raw_braced_text(&mut self) -> String {
@@ -247,7 +316,9 @@ impl<'a> Parser<'a> {
             let start = self.pos;
             let mut depth = 1usize;
             while let Some(ch) = self.next_char() {
-                if ch == '{' {
+                if ch == '\\' {
+                    let _ = self.next_char();
+                } else if ch == '{' {
                     depth += 1;
                 } else if ch == '}' {
                     depth -= 1;
@@ -321,7 +392,7 @@ impl<'a> Parser<'a> {
         match ch {
             '{' => {
                 self.next_char();
-                let inner = self.parse_row(&[]);
+                let inner = self.parse_row_scoped(&[]);
                 if self.peek() == Some('}') {
                     self.next_char();
                 }
@@ -399,7 +470,7 @@ impl<'a> Parser<'a> {
             "left" => {
                 let left = self.parse_delimiter();
                 let body = self.parse_row(&["\\right"]);
-                let right = if self.starts_with("\\right") {
+                let right = if self.starts_with_stop_token("\\right") {
                     self.pos += "\\right".len();
                     self.parse_delimiter()
                 } else {
@@ -412,6 +483,7 @@ impl<'a> Parser<'a> {
                 }
             }
             "right" => MathNode::Empty,
+            "boxed" => MathNode::Boxed(Box::new(self.parse_group_or_atom())),
             // Environments (matrices, cases, align)
             "begin" => {
                 let env = self.parse_raw_braced_text();
@@ -419,9 +491,11 @@ impl<'a> Parser<'a> {
                 let delim = match env.as_str() {
                     "pmatrix" => MatrixDelim::Paren,
                     "bmatrix" => MatrixDelim::Bracket,
-                    "vmatrix" | "Vmatrix" => MatrixDelim::Pipe,
+                    "vmatrix" => MatrixDelim::Pipe,
+                    "Vmatrix" => MatrixDelim::DoublePipe,
                     "Bmatrix" => MatrixDelim::Brace,
                     "cases" => MatrixDelim::Cases,
+                    "align" | "aligned" | "align*" | "aligned*" => MatrixDelim::None,
                     _ => MatrixDelim::None,
                 };
                 let mut rows = Vec::new();
@@ -766,6 +840,7 @@ struct RenderCtx<'a> {
     color: Color,
     font_family: &'a str,
     style_override: Option<MathStyleKind>,
+    depth: usize,
 }
 
 impl<'a> RenderCtx<'a> {
@@ -916,8 +991,16 @@ fn style_flags(is_ident: bool, override_style: Option<MathStyleKind>) -> (bool, 
     }
 }
 
-fn measure_node<T: Text>(piet_text: &mut T, node: &MathNode, ctx: RenderCtx) -> MathMetrics {
+fn measure_node<T: Text>(piet_text: &mut T, node: &MathNode, mut ctx: RenderCtx) -> MathMetrics {
     let fs = ctx.font_size;
+    if ctx.depth >= MAX_DEPTH {
+        return MathMetrics {
+            width: 0.0,
+            ascent: fs * 0.75,
+            descent: fs * 0.2,
+        };
+    }
+    ctx.depth += 1;
     let axis = fs * 0.28;
     match node {
         MathNode::Empty => MathMetrics {
@@ -1179,6 +1262,15 @@ fn measure_node<T: Text>(piet_text: &mut T, node: &MathNode, ctx: RenderCtx) -> 
                 descent: (total_h * 0.5 - axis).max(fs * 0.2),
             }
         }
+        MathNode::Boxed(inner) => {
+            let m = measure_node(piet_text, inner, ctx);
+            let pad = fs * 0.24;
+            MathMetrics {
+                width: m.width + pad * 2.0,
+                ascent: m.ascent + pad,
+                descent: m.descent + pad,
+            }
+        }
     }
 }
 
@@ -1304,9 +1396,17 @@ fn draw_node(
     node: &MathNode,
     x: f64,
     baseline_y: f64,
-    ctx: RenderCtx,
+    mut ctx: RenderCtx,
 ) -> MathMetrics {
     let fs = ctx.font_size;
+    if ctx.depth >= MAX_DEPTH {
+        return MathMetrics {
+            width: 0.0,
+            ascent: fs * 0.75,
+            descent: fs * 0.2,
+        };
+    }
+    ctx.depth += 1;
     let axis = fs * 0.28;
     let stroke_w = (fs * 0.06).max(1.0);
     let piet_color = piet::Color::from(ctx.color);
@@ -1771,6 +1871,7 @@ fn draw_node(
                 MatrixDelim::Bracket => ("[", "]"),
                 MatrixDelim::Brace => ("{", "}"),
                 MatrixDelim::Pipe => ("|", "|"),
+                MatrixDelim::DoublePipe => ("‖", "‖"),
                 MatrixDelim::Cases => ("{", ""),
             };
             draw_scaled_delimiter(cx, ld, x, top_y, bot_y, lw, ctx.color, stroke_w);
@@ -1809,6 +1910,22 @@ fn draw_node(
                 descent,
             }
         }
+        MathNode::Boxed(inner) => {
+            let pad = fs * 0.24;
+            let m = draw_node(cx, inner, x + pad, baseline_y, ctx);
+            let box_rect = kurbo::Rect::new(
+                x,
+                baseline_y - m.ascent - pad,
+                x + m.width + pad * 2.0,
+                baseline_y + m.descent + pad,
+            );
+            cx.stroke(box_rect, &piet_color, stroke_w);
+            MathMetrics {
+                width: m.width + pad * 2.0,
+                ascent: m.ascent + pad,
+                descent: m.descent + pad,
+            }
+        }
     }
 }
 
@@ -1826,6 +1943,7 @@ pub fn measure_latex<T: Text>(
         color: Color::BLACK,
         font_family,
         style_override: None,
+        depth: 0,
     };
     measure_node(piet_text, &ast, ctx)
 }
@@ -1847,6 +1965,7 @@ pub fn draw_latex(
         color,
         font_family,
         style_override: None,
+        depth: 0,
     };
     draw_node(cx, &ast, x, baseline_y, ctx)
 }
@@ -1901,6 +2020,7 @@ mod tests {
                 color: Color::BLACK,
                 font_family: "serif",
                 style_override: None,
+                depth: 0,
             },
         );
         assert!(metrics.width > 50.0);
@@ -1923,5 +2043,76 @@ mod tests {
             assert!(m.width >= 0.0);
             assert!(m.height() > 0.0);
         }
+    }
+
+    #[test]
+    fn left_rightarrow_right_parses_completely() {
+        let node = parse_latex(r"\left( a \rightarrow b \right)");
+        match node {
+            MathNode::Delimited { left, right, .. } => {
+                assert_eq!(left, "(");
+                assert_eq!(right, ")");
+            }
+            other => panic!("Expected Delimited, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn raw_braced_text_handles_escaped_braces() {
+        let node = parse_latex(r"\text{a \{b\}}");
+        assert_eq!(node, MathNode::Text(r"a \{b\}".to_string()));
+    }
+
+    #[test]
+    fn unmatched_rbrace_preserves_trailing_math() {
+        let node = parse_latex("a} + b");
+        match node {
+            MathNode::Row(items) => {
+                assert!(items.len() >= 3);
+                assert_eq!(items.last(), Some(&MathNode::Ident("b".to_string())));
+            }
+            other => panic!("Expected Row preserving '+ b', got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn vmatrix_uses_double_pipe_delim() {
+        let node = parse_latex(r"\begin{Vmatrix} 1 & 2 \\ 3 & 4 \end{Vmatrix}");
+        match node {
+            MathNode::Matrix { delim, rows } => {
+                assert_eq!(delim, MatrixDelim::DoublePipe);
+                assert_eq!(rows.len(), 2);
+            }
+            other => panic!("Expected Matrix, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn deeply_nested_latex_never_overflows() {
+        let deep = format!("{}x{}", "{".repeat(200), "}".repeat(200));
+        let mut text = piet_cairo::CairoText::new();
+        let m = measure_latex(&mut text, &deep, 20.0, false, "serif");
+        assert!(m.width >= 0.0);
+        assert!(m.height() > 0.0);
+    }
+
+    #[test]
+    fn parse_and_measure_boxed_and_aligned() {
+        let mut text = piet_cairo::CairoText::new();
+        let boxed = parse_latex(r"\boxed{x^2 + 1}");
+        assert!(matches!(boxed, MathNode::Boxed(_)));
+        let inner_m = measure_latex(&mut text, r"x^2 + 1", 20.0, false, "serif");
+        let boxed_m = measure_latex(&mut text, r"\boxed{x^2 + 1}", 20.0, false, "serif");
+        assert!(boxed_m.width > inner_m.width);
+        assert!(boxed_m.height() > inner_m.height());
+
+        let aligned = parse_latex(r"\begin{aligned} a &= b \\ c &= d \end{aligned}");
+        assert!(matches!(
+            aligned,
+            MathNode::Matrix {
+                delim: MatrixDelim::None,
+                ..
+            }
+        ));
     }
 }

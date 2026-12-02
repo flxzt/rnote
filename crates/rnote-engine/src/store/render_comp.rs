@@ -36,6 +36,7 @@ impl Default for RenderCompState {
 #[derive(Debug, Clone)]
 pub struct RenderComponent {
     pub(super) state: RenderCompState,
+    pub(super) generation: u64,
     pub(super) images: Vec<Image>,
     #[cfg(feature = "ui")]
     pub(super) rendernodes: Vec<gtk4::gsk::RenderNode>,
@@ -45,6 +46,7 @@ impl Default for RenderComponent {
     fn default() -> Self {
         Self {
             state: RenderCompState::default(),
+            generation: 0,
             images: vec![],
             #[cfg(feature = "ui")]
             rendernodes: vec![],
@@ -85,9 +87,25 @@ impl StrokeStore {
             .map(|render_comp| render_comp.state)
     }
 
+    pub(crate) fn render_comp_generation(&self, key: StrokeKey) -> Option<u64> {
+        self.render_components
+            .get(key)
+            .map(|render_comp| render_comp.generation)
+    }
+
+    pub(crate) fn handle_render_failed(&mut self, key: StrokeKey, generation: u64) {
+        if let Some(render_comp) = self.render_components.get_mut(key)
+            && render_comp.generation == generation
+            && render_comp.state == RenderCompState::BusyRenderingInTask
+        {
+            render_comp.state = RenderCompState::Dirty;
+        }
+    }
+
     pub(crate) fn set_rendering_dirty(&mut self, key: StrokeKey) {
         if let Some(render_comp) = self.render_components.get_mut(key) {
             render_comp.state = RenderCompState::Dirty;
+            render_comp.generation = render_comp.generation.wrapping_add(1);
         }
     }
 
@@ -127,6 +145,7 @@ impl StrokeStore {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
                             render_comp.state = RenderCompState::ForViewport(viewport);
+                            render_comp.generation = render_comp.generation.wrapping_add(1);
                         }
                         Err(e) => {
                             render_comp.state = RenderCompState::Dirty;
@@ -139,6 +158,7 @@ impl StrokeStore {
                     {
                         render_comp.images = images;
                         render_comp.state = RenderCompState::ForViewport(viewport);
+                        render_comp.generation = render_comp.generation.wrapping_add(1);
                     }
                 }
                 Ok(GeneratedContentImages::Full(images)) => {
@@ -148,6 +168,7 @@ impl StrokeStore {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
                             render_comp.state = RenderCompState::Complete;
+                            render_comp.generation = render_comp.generation.wrapping_add(1);
                         }
                         Err(e) => {
                             render_comp.state = RenderCompState::Dirty;
@@ -160,6 +181,7 @@ impl StrokeStore {
                     {
                         render_comp.images = images;
                         render_comp.state = RenderCompState::Complete;
+                        render_comp.generation = render_comp.generation.wrapping_add(1);
                     }
                 }
                 Err(e) => {
@@ -201,6 +223,8 @@ impl StrokeStore {
 
             // indicates that a task is now started rendering the stroke
             render_comp.state = RenderCompState::BusyRenderingInTask;
+            render_comp.generation = render_comp.generation.wrapping_add(1);
+            let generation = render_comp.generation;
 
             // Spawn a new thread for image rendering
             rayon::spawn(
@@ -210,12 +234,14 @@ impl StrokeStore {
                             key,
                             images,
                             image_scale,
+                            generation,
                         });
                     }
                     Err(e) => {
                         error!(
                             "Generating images of stroke failed while regenerating stroke rendering, stroke key {key:?} , Err: {e:?}"
                         );
+                        tasks_tx.send(EngineTask::RenderStrokeFailed { key, generation });
                     }
                 },
             );
@@ -250,6 +276,9 @@ impl StrokeStore {
         let keys = self.render_components.keys().collect::<Vec<StrokeKey>>();
 
         for key in keys {
+            if self.trashed(key) != Some(false) {
+                continue;
+            }
             if let Some(stroke) = self.stroke_components.get(key)
                 && let Some(render_comp) = self.render_components.get_mut(key)
             {
@@ -297,6 +326,8 @@ impl StrokeStore {
 
                 // indicates that a task has now started to render the stroke
                 render_comp.state = RenderCompState::BusyRenderingInTask;
+                render_comp.generation = render_comp.generation.wrapping_add(1);
+                let generation = render_comp.generation;
                 let stroke = stroke.clone();
 
                 // Spawn a new thread for image rendering
@@ -307,12 +338,14 @@ impl StrokeStore {
                                 key,
                                 images,
                                 image_scale,
+                                generation,
                             });
                         }
                         Err(e) => {
                             error!(
                                 "Generating stroke images failed stroke while regenerating rendering in viewport `{viewport:?}`, stroke key: {key:?}, Err: {e:?}"
                             );
+                            tasks_tx.send(EngineTask::RenderStrokeFailed { key, generation });
                         }
                     },
                 );
@@ -411,6 +444,7 @@ impl StrokeStore {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
                             render_comp.state = RenderCompState::ForViewport(viewport);
+                            render_comp.generation = render_comp.generation.wrapping_add(1);
                         }
                         Err(e) => {
                             error!(
@@ -423,6 +457,7 @@ impl StrokeStore {
                     {
                         render_comp.images = images;
                         render_comp.state = RenderCompState::ForViewport(viewport);
+                        render_comp.generation = render_comp.generation.wrapping_add(1);
                     }
                 }
                 GeneratedContentImages::Full(images) => {
@@ -432,6 +467,7 @@ impl StrokeStore {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
                             render_comp.state = RenderCompState::Complete;
+                            render_comp.generation = render_comp.generation.wrapping_add(1);
                         }
                         Err(e) => {
                             error!(
@@ -444,6 +480,7 @@ impl StrokeStore {
                     {
                         render_comp.images = images;
                         render_comp.state = RenderCompState::Complete;
+                        render_comp.generation = render_comp.generation.wrapping_add(1);
                     }
                 }
             }

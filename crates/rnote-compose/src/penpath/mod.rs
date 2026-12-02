@@ -163,10 +163,7 @@ impl PenPath {
         if self.segments.is_empty() {
             return vec![(
                 None,
-                vec![Aabb::from_half_extents(
-                    self.start.pos,
-                    Vector2::splat(self.start.pressure),
-                )],
+                vec![Aabb::from_half_extents(self.start.pos, Vector2::splat(0.0))],
             )];
         }
 

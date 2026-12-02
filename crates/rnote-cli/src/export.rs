@@ -42,7 +42,7 @@ pub(crate) async fn run_export(
         } => {
             if rnote_files.len() > 1 && output_file_stem.is_some() {
                 return Err(anyhow::anyhow!(
-                    "The option \"--file-stem\" cannot be used when exporting multiple rnote files."
+                    "The option \"--output-file-stem\" cannot be used when exporting multiple rnote files."
                 ));
             }
             None
@@ -60,6 +60,11 @@ pub(crate) async fn run_export(
 
     match output_file {
         Some(output_file) => {
+            if rnote_files.len() > 1 {
+                return Err(anyhow::anyhow!(
+                    "Expected only a single rnote file. The option \"--output-format\" must be used when exporting multiple files."
+                ));
+            }
             let Some(rnote_file) = rnote_files.first() else {
                 return Err(anyhow::anyhow!(
                     "There must be at least one rnote file specified for exporting."
@@ -67,17 +72,16 @@ pub(crate) async fn run_export(
             };
 
             validators::file_has_ext(rnote_file, "rnote")?;
-            let output_file = get_output_file_path(
+            let Some(output_file) = get_output_file_path(
                 output_file,
                 on_conflict,
                 &mut on_conflict_overwrite,
                 &export_command,
-            )?;
-            if rnote_files.len() > 1 {
-                return Err(anyhow::anyhow!(
-                    "Expected only a single rnote file. The option \"--output-format\" must be used when exporting multiple files."
-                ));
-            }
+            )?
+            else {
+                println!("Skipped \"{}\".", output_file.display());
+                return Ok(());
+            };
 
             let rnote_file_disp = rnote_file.display().to_string();
             let output_file_disp = output_file.display().to_string();
@@ -132,10 +136,10 @@ pub(crate) async fn run_export(
                     on_conflict,
                     &mut on_conflict_overwrite,
                     &export_command,
-                ) {
-                    Ok(file) => file,
-                    Err(e) => {
-                        println!("Failed to generate output file path, Err: {e:?}");
+                )? {
+                    Some(file) => file,
+                    None => {
+                        println!("Skipped \"{}\".", output_file.display());
                         continue;
                     }
                 };
@@ -417,29 +421,37 @@ pub(crate) fn get_output_file_path(
     on_conflict: OnConflict,
     on_conflict_overwrite: &mut Option<OnConflict>,
     export_command: &cli::ExportCommand,
-) -> anyhow::Result<PathBuf> {
+) -> anyhow::Result<Option<PathBuf>> {
     match export_command {
         // output file will be ignored when parsing output file
-        cli::ExportCommand::DocPages { .. } => Ok(initial_output_file.to_path_buf()),
-        _ => Ok(file_conflict_prompt_action(
+        cli::ExportCommand::DocPages { .. } => Ok(Some(initial_output_file.to_path_buf())),
+        _ => match file_conflict_prompt_action(
             initial_output_file,
             on_conflict,
             on_conflict_overwrite,
-        )?
-        .unwrap_or(initial_output_file.to_path_buf())),
+        )? {
+            ConflictAction::Overwrite => Ok(Some(initial_output_file.to_path_buf())),
+            ConflictAction::UsePath(path) => Ok(Some(path)),
+            ConflictAction::Skip => Ok(None),
+        },
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum ConflictAction {
+    Overwrite,
+    UsePath(PathBuf),
+    Skip,
+}
+
 /// Opens a dialog/prompt when a file conflict (file already exists) is detected.
-///
-/// Returns a new path for the output file optionally.
 pub(crate) fn file_conflict_prompt_action(
     output_file: &Path,
     mut on_conflict: OnConflict,
     on_conflict_overwrite: &mut Option<OnConflict>,
-) -> anyhow::Result<Option<PathBuf>> {
+) -> anyhow::Result<ConflictAction> {
     if !output_file.exists() {
-        return Ok(None);
+        return Ok(ConflictAction::Overwrite);
     }
     match on_conflict_overwrite {
         Some(o) => on_conflict = *o,
@@ -504,8 +516,8 @@ pub(crate) fn file_conflict_prompt_action(
         OnConflict::Ask => Err(anyhow::anyhow!(
             "on-conflict behaviour is still Ask after prompting the user."
         )),
-        OnConflict::Overwrite => Ok(None),
-        OnConflict::Skip => Err(anyhow::anyhow!("Skipped {}", output_file.display())),
+        OnConflict::Overwrite => Ok(ConflictAction::Overwrite),
+        OnConflict::Skip => Ok(ConflictAction::Skip),
         OnConflict::Suffix => {
             let mut i = 0;
             let mut new_path = output_file.to_path_buf();
@@ -521,9 +533,13 @@ pub(crate) fn file_conflict_prompt_action(
                 .unwrap_or_default();
             while new_path.exists() {
                 i += 1;
-                new_path.set_file_name(format!("{file_stem}_{i}.{ext}"))
+                if ext.is_empty() {
+                    new_path.set_file_name(format!("{file_stem}_{i}"));
+                } else {
+                    new_path.set_file_name(format!("{file_stem}_{i}.{ext}"));
+                }
             }
-            Ok(Some(new_path))
+            Ok(ConflictAction::UsePath(new_path))
         }
         OnConflict::AlwaysOverwrite | OnConflict::AlwaysSkip | OnConflict::AlwaysSuffix => {
             Err(anyhow::anyhow!(
@@ -605,7 +621,7 @@ pub(crate) async fn export_to_file(
             };
             let pages_amount = pages_export_bytes.len();
             for (page_i, bytes) in pages_export_bytes.into_iter().enumerate() {
-                let output_file = doc_page_determine_output_file(
+                let Some(output_file) = doc_page_determine_output_file(
                     page_i,
                     pages_amount,
                     output_dir,
@@ -613,7 +629,15 @@ pub(crate) async fn export_to_file(
                     &output_file_stem,
                     on_conflict,
                     on_conflict_overwrite,
-                )?;
+                )?
+                else {
+                    println!(
+                        "Skipped page {} of \"{}\".",
+                        page_i + 1,
+                        rnote_file.as_ref().display()
+                    );
+                    continue;
+                };
                 cli::create_overwrite_file_w_bytes(&output_file, &bytes)
                     .await
                     .context(format!(
@@ -660,18 +684,17 @@ fn doc_page_determine_output_file(
     output_file_stem: &str,
     on_conflict: OnConflict,
     on_conflict_overwrite: &mut Option<OnConflict>,
-) -> anyhow::Result<PathBuf> {
+) -> anyhow::Result<Option<PathBuf>> {
     // user facing number is one-indexed
     page_i += 1;
     let leading_zeros = pages_amount.to_string().len();
-    let mut out = output_dir.join(format!(
+    let out = output_dir.join(format!(
         "{output_file_stem} - page {number}.{out_ext}",
         number = format_args!("{page_i:0fill$}", fill = leading_zeros)
     ));
-    if let Some(new_out) =
-        file_conflict_prompt_action(out.as_ref(), on_conflict, on_conflict_overwrite)?
-    {
-        out = new_out;
+    match file_conflict_prompt_action(out.as_ref(), on_conflict, on_conflict_overwrite)? {
+        ConflictAction::Overwrite => Ok(Some(out)),
+        ConflictAction::UsePath(new_out) => Ok(Some(new_out)),
+        ConflictAction::Skip => Ok(None),
     }
-    Ok(out)
 }

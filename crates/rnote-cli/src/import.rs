@@ -9,7 +9,7 @@ pub(crate) async fn run_import(
     input_file: &Path,
     xopp_dpi: f64,
 ) -> anyhow::Result<()> {
-    validators::file_has_ext(rnote_file, "rnote")?;
+    validators::path_has_ext(rnote_file, "rnote")?;
     // Xopp files don't require file extensions
     validators::path_is_file(input_file)?;
 

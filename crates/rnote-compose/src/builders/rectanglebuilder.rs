@@ -83,7 +83,7 @@ impl RectangleBuilder {
     pub fn state_as_rect(&self) -> Rectangle {
         let center = (self.start + self.current) * 0.5;
         let affine = DAffine2::from_translation(center);
-        let half_extents = (self.current - self.start) * 0.5;
+        let half_extents = ((self.current - self.start) * 0.5).abs();
         let cuboid = Cuboid::new(half_extents);
 
         Rectangle { cuboid, affine }

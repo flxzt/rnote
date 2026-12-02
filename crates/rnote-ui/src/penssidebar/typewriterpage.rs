@@ -5,7 +5,7 @@ use gtk4::{
     Widget, glib, glib::clone, pango, prelude::*, subclass::prelude::*,
 };
 use rnote_engine::strokes::textstroke::{TextAlignment, TextAttribute, TextStyle};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use tracing::debug;
 
 mod imp {
@@ -15,6 +15,7 @@ mod imp {
     #[template(resource = "/com/github/flxzt/rnote/ui/penssidebar/typewriterpage.ui")]
     pub(crate) struct RnTypewriterPage {
         pub(super) prev_picked_font_family: RefCell<Option<pango::FontFamily>>,
+        pub(super) refreshing: Cell<bool>,
 
         #[template_child]
         pub(crate) fontdialog_button: TemplateChild<Button>,
@@ -149,9 +150,14 @@ impl RnTypewriterPage {
             .set_value(TextStyle::FONT_SIZE_DEFAULT);
 
         imp.font_size_spinbutton.connect_value_changed(clone!(
+            #[weak(rename_to=typewriterpage)]
+            self,
             #[weak]
             appwindow,
             move |spinbutton| {
+                if typewriterpage.imp().refreshing.get() {
+                    return;
+                }
                 let font_size = spinbutton.value();
                 let Some(canvas) = appwindow.active_tab_canvas() else {
                     return;
@@ -214,9 +220,14 @@ impl RnTypewriterPage {
 
         // Markdown & LaTeX
         imp.markdown_togglebutton.connect_active_notify(clone!(
+            #[weak(rename_to=typewriterpage)]
+            self,
             #[weak]
             appwindow,
             move |togglebutton| {
+                if typewriterpage.imp().refreshing.get() {
+                    return;
+                }
                 let active = togglebutton.is_active();
                 let Some(canvas) = appwindow.active_tab_canvas() else {
                     return;
@@ -238,10 +249,12 @@ impl RnTypewriterPage {
         // Alignment
         imp.text_align_start_togglebutton
             .connect_active_notify(clone!(
+                #[weak(rename_to=typewriterpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |togglebutton| {
-                    if !togglebutton.is_active() {
+                    if typewriterpage.imp().refreshing.get() || !togglebutton.is_active() {
                         return;
                     }
                     let Some(canvas) = appwindow.active_tab_canvas() else {
@@ -263,10 +276,12 @@ impl RnTypewriterPage {
 
         imp.text_align_center_togglebutton
             .connect_active_notify(clone!(
+                #[weak(rename_to=typewriterpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |togglebutton| {
-                    if !togglebutton.is_active() {
+                    if typewriterpage.imp().refreshing.get() || !togglebutton.is_active() {
                         return;
                     }
                     let Some(canvas) = appwindow.active_tab_canvas() else {
@@ -288,10 +303,12 @@ impl RnTypewriterPage {
 
         imp.text_align_end_togglebutton
             .connect_active_notify(clone!(
+                #[weak(rename_to=typewriterpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |togglebutton| {
-                    if !togglebutton.is_active() {
+                    if typewriterpage.imp().refreshing.get() || !togglebutton.is_active() {
                         return;
                     }
                     let Some(canvas) = appwindow.active_tab_canvas() else {
@@ -313,10 +330,12 @@ impl RnTypewriterPage {
 
         imp.text_align_fill_togglebutton
             .connect_active_notify(clone!(
+                #[weak(rename_to=typewriterpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |togglebutton| {
-                    if !togglebutton.is_active() {
+                    if typewriterpage.imp().refreshing.get() || !togglebutton.is_active() {
                         return;
                     }
                     let Some(canvas) = appwindow.active_tab_canvas() else {
@@ -339,6 +358,7 @@ impl RnTypewriterPage {
 
     pub(crate) fn refresh_ui(&self, appwindow: &RnAppWindow) {
         let imp = self.imp();
+        imp.refreshing.set(true);
 
         let typewriter_config = appwindow
             .engine_config()
@@ -354,5 +374,6 @@ impl RnTypewriterPage {
             .set_active(typewriter_config.text_style.markdown_enabled);
 
         self.set_alignment(typewriter_config.text_style.alignment);
+        imp.refreshing.set(false);
     }
 }

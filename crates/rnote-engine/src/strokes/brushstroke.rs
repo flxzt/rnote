@@ -212,9 +212,15 @@ impl Drawable for BrushStroke {
 
         match &self.style {
             Style::Smooth(options) => self.path.draw_composed(cx, options),
-            Style::Rough(_) => {
-                // Rough style currently unsupported for pen paths
-                unimplemented!()
+            Style::Rough(options) => {
+                tracing::warn!("Rough style is unsupported for BrushStroke, falling back to Smooth");
+                let fallback = rnote_compose::style::smooth::SmoothOptions {
+                    stroke_width: options.stroke_width,
+                    stroke_color: options.stroke_color,
+                    fill_color: options.fill_color,
+                    ..Default::default()
+                };
+                self.path.draw_composed(cx, &fallback);
             }
             Style::Textured(options) => self.path.draw_composed(cx, options),
         };
@@ -228,7 +234,7 @@ impl Shapeable for BrushStroke {
     fn bounds(&self) -> Aabb {
         match &self.style {
             Style::Smooth(options) => self.path.composed_bounds(options),
-            Style::Rough(_options) => unimplemented!(),
+            Style::Rough(options) => self.path.bounds().loosened(options.stroke_width * 0.5),
             Style::Textured(options) => self.path.composed_bounds(options),
         }
     }
@@ -252,7 +258,7 @@ impl Transformable for BrushStroke {
     fn scale(&mut self, scale: Vector2) {
         self.path.scale(scale);
         // Using the geometric mean behaves the best when scaling non-uniformly.
-        let scale_scalar = (scale[0] * scale[1]).sqrt();
+        let scale_scalar = (scale[0].abs() * scale[1].abs()).sqrt();
         self.style
             .set_stroke_width(self.style.stroke_width() * scale_scalar);
     }
@@ -311,10 +317,10 @@ impl BrushStroke {
             Style::Smooth(options) => {
                 let path_len = self.path.segments.len();
 
-                let start_el = self
-                    .path
-                    .segments
-                    .get(path_len.saturating_sub(n_last_segments).saturating_sub(1))
+                let start_el = path_len
+                    .saturating_sub(n_last_segments)
+                    .checked_sub(1)
+                    .and_then(|i| self.path.segments.get(i))
                     .map(|s| s.end())
                     .unwrap_or(self.path.start);
 
@@ -345,10 +351,10 @@ impl BrushStroke {
                     options.advance_seed();
                 });
 
-                let start_el = self
-                    .path
-                    .segments
-                    .get(path_len.saturating_sub(n_last_segments).saturating_sub(1))
+                let start_el = path_len
+                    .saturating_sub(n_last_segments)
+                    .checked_sub(1)
+                    .and_then(|i| self.path.segments.get(i))
                     .map(|s| s.end())
                     .unwrap_or(self.path.start);
 

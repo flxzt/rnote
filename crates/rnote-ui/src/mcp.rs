@@ -37,7 +37,7 @@ pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<IpcJob>();
     glib::MainContext::default().spawn_local(async move {
         while let Some(job) = rx.next().await {
-            let resp = handle_request_on_main(&job.req, &app_weak);
+            let resp = handle_request_on_main(job.req, &app_weak).await;
             let _ = job.resp.send(resp);
         }
     });
@@ -171,7 +171,10 @@ fn resolve_tab(app: &RnApp, tab_index: Option<usize>) -> Result<RnCanvas, String
     }
 }
 
-fn handle_request_on_main(req: &McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) -> McpIpcResponse {
+async fn handle_request_on_main(
+    req: McpIpcRequest,
+    app_weak: &glib::WeakRef<RnApp>,
+) -> McpIpcResponse {
     let Some(app) = app_weak.upgrade() else {
         return McpIpcResponse::err("Rnote application is shutting down");
     };
@@ -201,7 +204,7 @@ fn handle_request_on_main(req: &McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) 
             McpIpcResponse::ok(infos)
         }
         McpIpcRequest::InspectTab { tab_index } => {
-            let canvas = match resolve_tab(&app, *tab_index) {
+            let canvas = match resolve_tab(&app, tab_index) {
                 Ok(c) => c,
                 Err(e) => return McpIpcResponse::err(e),
             };
@@ -212,7 +215,7 @@ fn handle_request_on_main(req: &McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) 
             tab_index,
             bitmap_scalefactor,
         } => {
-            let canvas = match resolve_tab(&app, *tab_index) {
+            let canvas = match resolve_tab(&app, tab_index) {
                 Ok(c) => c,
                 Err(e) => return McpIpcResponse::err(e),
             };
@@ -222,7 +225,7 @@ fn handle_request_on_main(req: &McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) 
                 prefs.bitmap_scalefactor = scale.clamp(0.25, 3.0);
             }
             let rx = canvas.engine_ref().export_doc_pages(Some(prefs));
-            match futures::executor::block_on(rx) {
+            match rx.await {
                 Ok(Ok(pages)) => {
                     let encoded: Vec<String> = pages
                         .into_iter()
@@ -241,11 +244,50 @@ fn handle_request_on_main(req: &McpIpcRequest, app_weak: &glib::WeakRef<RnApp>) 
             tab_index,
             mutation,
         } => {
-            let canvas = match resolve_tab(&app, *tab_index) {
+            let canvas = match resolve_tab(&app, tab_index) {
                 Ok(c) => c,
                 Err(e) => return McpIpcResponse::err(e),
             };
-            match apply_mutation(&mut canvas.engine_mut(), mutation.clone()) {
+            let outcome = match mutation {
+                rnote_engine::mcp::McpMutation::AddHtmlGraphic {
+                    html,
+                    css,
+                    js,
+                    x,
+                    y,
+                    width,
+                    height,
+                } => {
+                    let w = width.unwrap_or(400.0);
+                    let h = height.unwrap_or(300.0);
+                    if !x.is_finite() || !y.is_finite() || !w.is_finite() || !h.is_finite() {
+                        Err(anyhow::anyhow!(
+                            "HTML graphic coordinates/dimensions must be finite"
+                        ))
+                    } else {
+                        let rendered = blocking::unblock(move || {
+                            rnote_engine::mcp::render_html_graphic_at(
+                                &html,
+                                &css,
+                                &js,
+                                x,
+                                y,
+                                w,
+                                h,
+                            )
+                        })
+                        .await;
+                        match rendered {
+                            Ok(stroke) => {
+                                rnote_engine::mcp::insert_rendered_stroke(&mut canvas.engine_mut(), stroke)
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                }
+                other => apply_mutation(&mut canvas.engine_mut(), other),
+            };
+            match outcome {
                 Ok((res, widget_flags)) => {
                     canvas.emit_handle_widget_flags(widget_flags);
                     canvas.queue_draw();

@@ -365,13 +365,21 @@ impl Stroke {
             }
         };
 
+        if widths.is_empty() {
+            return Err(anyhow::anyhow!(
+                "Xopp stroke is missing required width values"
+            ));
+        }
+
         // remove the first element, which will be the stroke width.
         let mut stroke_width = widths.remove(0);
 
         // extract the maximum width ( the widths in xournal++'s format are not relative to the stroke width).
-        let max_width = widths.iter().cloned().reduce(f64::max);
+        let max_width = widths.iter().copied().reduce(f64::max);
 
-        if let Some(max_width) = max_width {
+        if let Some(max_width) = max_width
+            && max_width > 0.0
+        {
             // the stroke width in rnote needs to be the maximum of all widths
             stroke_width = max_width;
 
@@ -379,9 +387,13 @@ impl Stroke {
             widths
                 .iter_mut()
                 .for_each(|coord_width| *coord_width /= max_width);
+            if widths.len() < coords.len() {
+                let last_pressure = widths.last().copied().unwrap_or(1.0);
+                widths.resize(coords.len(), last_pressure);
+            }
         } else {
-            // If there are no coordinate widths, we fill the widths vector with pressure 1.0 for a constant width stroke.
-            widths = (0..coords.len()).map(|_| 1.0).collect();
+            // If there are no coordinate widths (or max_width <= 0), fill widths with pressure 1.0.
+            widths = vec![1.0; coords.len()];
         };
 
         smooth_options.stroke_width = stroke_width;
@@ -404,7 +416,7 @@ impl Stroke {
         offset: Vector2,
         target_dpi: f64,
     ) -> Result<Self, anyhow::Error> {
-        let bounds = Aabb::new(
+        let bounds = Aabb::new_positive(
             Vector2::new(
                 crate::utils::convert_value_dpi(
                     xopp_image.left,

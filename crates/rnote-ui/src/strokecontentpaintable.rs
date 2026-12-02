@@ -1,7 +1,7 @@
 // Imports
 use futures::StreamExt;
 use gtk4::graphene;
-use gtk4::{gdk, glib, glib::clone, gsk, prelude::*, subclass::prelude::*};
+use gtk4::{gdk, glib, gsk, prelude::*, subclass::prelude::*};
 use once_cell::sync::Lazy;
 use p2d::bounding_volume::{Aabb, BoundingVolume};
 use p2d::math::Vector2;
@@ -20,7 +20,6 @@ mod imp {
     pub(crate) struct StrokeContentPaintable {
         pub(super) paint_max_width: Cell<f64>,
         pub(super) paint_max_height: Cell<f64>,
-        pub(super) paint_cache: RefCell<Option<Image>>,
         pub(super) paint_cache_texture: RefCell<Option<gdk::MemoryTexture>>,
         pub(super) draw_background: Cell<bool>,
         pub(super) draw_pattern: Cell<bool>,
@@ -33,8 +32,9 @@ mod imp {
         // The handler that is spawned on the glib main context and integrates the received paint cache image
         pub(super) paint_task_handler: RefCell<Option<glib::JoinHandle<()>>>,
         pub(super) paint_task_tx:
-            OnceCell<futures::channel::mpsc::UnboundedSender<anyhow::Result<Image>>>,
+            OnceCell<futures::channel::mpsc::UnboundedSender<(u64, anyhow::Result<Image>)>>,
         pub(super) paint_tasks_in_progress: Cell<usize>,
+        pub(super) paint_generation: Cell<u64>,
     }
 
     #[glib::object_subclass]
@@ -140,37 +140,39 @@ mod imp {
             // TODO: fix it
             obj.set_paint_max_width(1000.);
             obj.set_paint_max_height(1000.);
-            let (tx, mut rx) = futures::channel::mpsc::unbounded::<anyhow::Result<Image>>();
+            let (tx, mut rx) =
+                futures::channel::mpsc::unbounded::<(u64, anyhow::Result<Image>)>();
             self.paint_task_tx.set(tx).unwrap();
 
-            let handler = glib::spawn_future_local(clone!(
-                #[weak(rename_to=paintable)]
-                obj,
-                async move {
-                    while let Some(res) = rx.next().await {
-                        match res {
-                            Ok(image) => {
+            let paintable_weak = obj.downgrade();
+            let handler = glib::spawn_future_local(async move {
+                while let Some((gen_id, res)) = rx.next().await {
+                    let Some(paintable) = paintable_weak.upgrade() else {
+                        break;
+                    };
+                    let remaining = paintable
+                        .imp()
+                        .paint_tasks_in_progress
+                        .get()
+                        .saturating_sub(1);
+                    paintable.imp().paint_tasks_in_progress.set(remaining);
+                    if remaining == 0 {
+                        paintable.imp().emit_repaint_in_progress(false);
+                    }
+                    match res {
+                        Ok(image) => {
+                            if gen_id == paintable.imp().paint_generation.get() {
                                 paintable.imp().replace_paint_cache(image);
-                                if paintable.imp().paint_tasks_in_progress.get() <= 1 {
-                                    paintable.imp().emit_repaint_in_progress(false);
-                                }
-                                paintable.imp().paint_tasks_in_progress.set(
-                                    paintable
-                                        .imp()
-                                        .paint_tasks_in_progress
-                                        .get()
-                                        .saturating_sub(1),
-                                );
                             }
-                            Err(e) => {
-                                error!(
-                                    "StrokeContentPaintable repainting cache image in task failed, Err: {e:?}"
-                                );
-                            }
+                        }
+                        Err(e) => {
+                            error!(
+                                "StrokeContentPaintable repainting cache image in task failed, Err: {e:?}"
+                            );
                         }
                     }
                 }
-            ));
+            });
 
             self.paint_task_handler.replace(Some(handler));
         }
@@ -245,7 +247,6 @@ mod imp {
         pub(super) fn replace_paint_cache(&self, image: Image) {
             match image.to_memtexture() {
                 Ok(texture) => {
-                    self.paint_cache.replace(Some(image));
                     self.paint_cache_texture.replace(Some(texture));
                     self.obj().invalidate_contents();
                     self.obj().invalidate_size();
@@ -435,7 +436,6 @@ impl StrokeContentPaintable {
         ) {
             Ok(image) => match image.to_memtexture() {
                 Ok(texture) => {
-                    self.imp().paint_cache.replace(Some(image));
                     self.imp().paint_cache_texture.replace(Some(texture));
                     self.invalidate_contents();
                     self.invalidate_size();
@@ -470,6 +470,8 @@ impl StrokeContentPaintable {
         let optimize_printing = self.imp().optimize_printing.get();
         let margin = self.imp().margin.get();
         let tx = self.imp().paint_task_tx.get().unwrap().clone();
+        let gen_id = self.imp().paint_generation.get().wrapping_add(1);
+        self.imp().paint_generation.set(gen_id);
 
         self.imp().emit_repaint_in_progress(true);
         self.imp()
@@ -477,14 +479,17 @@ impl StrokeContentPaintable {
             .set(self.imp().paint_tasks_in_progress.get() + 1);
 
         rayon::spawn(move || {
-            if let Err(e) = tx.unbounded_send(imp::paint_content(
-                &stroke_content,
-                width,
-                height,
-                draw_background,
-                draw_pattern,
-                optimize_printing,
-                margin,
+            if let Err(e) = tx.unbounded_send((
+                gen_id,
+                imp::paint_content(
+                    &stroke_content,
+                    width,
+                    height,
+                    draw_background,
+                    draw_pattern,
+                    optimize_printing,
+                    margin,
+                ),
             )) {
                 error!(
                     "StrokeContentPaintable failed to send painted cache image through channel, Err: {e:?}"
@@ -513,16 +518,21 @@ impl StrokeContentPaintable {
         let margin = self.imp().margin.get();
         let mut reinstall_task = false;
         let tx = self.imp().paint_task_tx.get().unwrap().clone();
+        let gen_id = self.imp().paint_generation.get().wrapping_add(1);
+        self.imp().paint_generation.set(gen_id);
 
         let paint_task = move || {
-            if let Err(e) = tx.unbounded_send(imp::paint_content(
-                &stroke_content,
-                width,
-                height,
-                draw_background,
-                draw_pattern,
-                optimize_printing,
-                margin,
+            if let Err(e) = tx.unbounded_send((
+                gen_id,
+                imp::paint_content(
+                    &stroke_content,
+                    width,
+                    height,
+                    draw_background,
+                    draw_pattern,
+                    optimize_printing,
+                    margin,
+                ),
             )) {
                 error!(
                     "StrokeContentPaintable failed to send painted cache image through channel, Err: {e:?}"

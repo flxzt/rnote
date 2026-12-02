@@ -1,7 +1,7 @@
 // Imports
 use super::{Line, Shapeable};
 use crate::Transformable;
-use crate::ext::{AabbExt, DPose2Ext, Vector2Ext};
+use crate::ext::{DPose2Ext, Vector2Ext};
 use p2d::bounding_volume::Aabb;
 use p2d::glamx::prelude::DPose2;
 use p2d::math::Vector2;
@@ -63,7 +63,14 @@ impl Shapeable for Polygon {
             hitboxes.extend(line.split(n_splits).into_iter().map(|line| line.bounds()));
             prev = *p;
         }
-        hitboxes.push(Aabb::new_positive(prev, self.start));
+        let closing_n_splits = super::hitbox_elems_for_shape_len((self.start - prev).length());
+        let closing_line = Line::new(prev, self.start);
+        hitboxes.extend(
+            closing_line
+                .split(closing_n_splits)
+                .into_iter()
+                .map(|line| line.bounds()),
+        );
 
         hitboxes
     }
@@ -93,5 +100,21 @@ impl Polygon {
 impl Extend<Vector2> for Polygon {
     fn extend<T: IntoIterator<Item = Vector2>>(&mut self, iter: T) {
         self.path.extend(iter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polygon_hitboxes_splits_closing_edge() {
+        let mut poly = Polygon::new(Vector2::new(0.0, 0.0));
+        poly.extend([Vector2::new(100.0, 0.0), Vector2::new(100.0, 100.0)]);
+        let hitboxes = poly.hitboxes();
+        // The long edges (each >= 100px) and closing diagonal (~141px) are subdivided.
+        assert!(hitboxes.len() > 3);
+        let closing_mid = Vector2::new(50.0, 50.0);
+        assert!(hitboxes.iter().any(|hb| hb.contains_local_point(closing_mid.into())));
     }
 }

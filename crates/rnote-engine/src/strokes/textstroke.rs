@@ -16,7 +16,7 @@ use std::ops::Range;
 use tracing::error;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "font_style")]
 pub enum FontStyle {
     #[serde(rename = "regular")]
@@ -49,7 +49,7 @@ impl From<FontStyle> for piet::FontStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "text_style")]
 pub enum TextAlignment {
     #[serde(rename = "start")]
@@ -432,6 +432,16 @@ impl TextStyle {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct MarkdownSizeCache(std::sync::RwLock<Option<(u64, Vector2)>>);
+
+impl Clone for MarkdownSizeCache {
+    fn clone(&self) -> Self {
+        let guard = self.0.read().unwrap_or_else(|e| e.into_inner());
+        Self(std::sync::RwLock::new(*guard))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename = "textstroke")]
 pub struct TextStroke {
@@ -451,6 +461,9 @@ pub struct TextStroke {
     /// True while the typewriter is actively editing this stroke (shows raw Markdown/LaTeX source).
     #[serde(skip)]
     pub editing: bool,
+    /// Cached `measure_markdown` size keyed by a hash of `(text, text_style)`.
+    #[serde(skip)]
+    pub(crate) markdown_size_cache: MarkdownSizeCache,
 }
 
 impl Default for TextStroke {
@@ -460,6 +473,7 @@ impl Default for TextStroke {
             affine: DAffine2::IDENTITY,
             text_style: TextStyle::default(),
             editing: false,
+            markdown_size_cache: MarkdownSizeCache::default(),
         }
     }
 }
@@ -481,12 +495,24 @@ impl Transformable for TextStroke {
 impl Shapeable for TextStroke {
     fn bounds(&self) -> Aabb {
         let untransformed_size = if self.should_render_markdown() {
-            super::markdown::measure_markdown(
-                &mut piet_cairo::CairoText::new(),
-                &self.text,
-                &self.text_style,
-            )
-            .maxs(&Vector2::splat(1.))
+            let key = self.markdown_cache_key();
+            if let Ok(guard) = self.markdown_size_cache.0.read()
+                && let Some((cached_key, cached_size)) = *guard
+                && cached_key == key
+            {
+                cached_size
+            } else {
+                let measured = super::markdown::measure_markdown(
+                    &mut piet_cairo::CairoText::new(),
+                    &self.text,
+                    &self.text_style,
+                )
+                .maxs(&Vector2::splat(1.));
+                if let Ok(mut guard) = self.markdown_size_cache.0.write() {
+                    *guard = Some((key, measured));
+                }
+                measured
+            }
         } else {
             self.text_style
                 .untransformed_size(&mut piet_cairo::CairoText::new(), self.text.clone())
@@ -568,7 +594,30 @@ impl TextStroke {
             affine: DAffine2::from_translation(upper_left_pos),
             text_style,
             editing: false,
+            markdown_size_cache: MarkdownSizeCache::default(),
         }
+    }
+
+    fn markdown_cache_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.text.hash(&mut hasher);
+        self.text_style.font_size.to_bits().hash(&mut hasher);
+        self.text_style
+            .max_width()
+            .map(f64::to_bits)
+            .hash(&mut hasher);
+        self.text_style.font_family.hash(&mut hasher);
+        self.text_style.font_weight.hash(&mut hasher);
+        (self.text_style.font_style as u8).hash(&mut hasher);
+        match self.text_style.alignment {
+            TextAlignment::Start => 0u8,
+            TextAlignment::Center => 1u8,
+            TextAlignment::End => 2u8,
+            TextAlignment::Fill => 3u8,
+        }
+        .hash(&mut hasher);
+        hasher.finish()
     }
 
     pub fn should_render_markdown(&self) -> bool {
@@ -615,6 +664,7 @@ impl TextStroke {
             let cur_pos = cursor.cur_cursor();
 
             if let Some(prev_pos) = cursor.prev_boundary(&self.text, 0).unwrap() {
+                self.remove_attrs_for_range(prev_pos..cur_pos);
                 self.text.replace_range(prev_pos..cur_pos, "");
 
                 // translate the text attributes
@@ -634,6 +684,7 @@ impl TextStroke {
             let cur_pos = cursor.cur_cursor();
 
             if let Some(next_pos) = cursor.clone().next_boundary(&self.text, 0).unwrap() {
+                self.remove_attrs_for_range(cur_pos..next_pos);
                 self.text.replace_range(cur_pos..next_pos, "");
 
                 // translate the text attributes
@@ -653,6 +704,7 @@ impl TextStroke {
         let prev_pos = self.get_prev_word_start_index(cur_pos);
 
         if cur_pos != prev_pos {
+            self.remove_attrs_for_range(prev_pos..cur_pos);
             self.text.replace_range(prev_pos..cur_pos, "");
 
             // translate the text attributes
@@ -671,6 +723,7 @@ impl TextStroke {
         let next_pos = self.get_next_word_end_index(cur_pos);
 
         if cur_pos != next_pos {
+            self.remove_attrs_for_range(cur_pos..next_pos);
             self.text.replace_range(cur_pos..next_pos, "");
 
             // translate the text attributes
@@ -701,6 +754,12 @@ impl TextStroke {
 
         self.text.replace_range(cursor_range.clone(), replace_text);
 
+        let delta = replace_text.len() as i32 - (cursor_range.end - cursor_range.start) as i32;
+        if cursor_range.start < cursor_range.end {
+            self.remove_attrs_for_range(cursor_range.clone());
+        }
+        self.translate_attrs_after_cursor(cursor_range.start, delta);
+
         *cursor = GraphemeCursor::new(
             cursor_range.start + replace_text.len(),
             self.text.len(),
@@ -710,11 +769,6 @@ impl TextStroke {
             cursor_range.start + replace_text.len(),
             self.text.len(),
             true,
-        );
-
-        self.translate_attrs_after_cursor(
-            cursor.cur_cursor(),
-            -(cursor_range.end as i32 - cursor_range.start as i32) + replace_text.len() as i32,
         );
     }
 
@@ -734,14 +788,9 @@ impl TextStroke {
                         .end
                         .saturating_add(offset.unsigned_abs() as usize);
                 } else {
-                    attr.range.start = attr
-                        .range
-                        .start
-                        .saturating_sub(offset.unsigned_abs() as usize);
-                    attr.range.end = attr
-                        .range
-                        .end
-                        .saturating_sub(offset.unsigned_abs() as usize);
+                    let delta = offset.unsigned_abs() as usize;
+                    attr.range.start = attr.range.start.saturating_sub(delta).max(from_pos);
+                    attr.range.end = attr.range.end.saturating_sub(delta).max(from_pos);
                 }
             } else if attr.range.end > from_pos {
                 if offset >= 0 {
@@ -750,10 +799,8 @@ impl TextStroke {
                         .end
                         .saturating_add(offset.unsigned_abs() as usize);
                 } else {
-                    attr.range.end = attr
-                        .range
-                        .end
-                        .saturating_sub(offset.unsigned_abs() as usize);
+                    let delta = offset.unsigned_abs() as usize;
+                    attr.range.end = attr.range.end.saturating_sub(delta).max(from_pos);
                 }
             }
         }
@@ -949,8 +996,9 @@ impl TextStroke {
                 self.text.clone(),
                 cursor,
             )
+            && let Some(line_metric) = lines.get(hittest_position.line)
         {
-            cursor.set_cursor(lines[hittest_position.line].start_offset);
+            cursor.set_cursor(line_metric.start_offset);
         }
     }
 
@@ -963,19 +1011,19 @@ impl TextStroke {
                 self.text.clone(),
                 cursor,
             )
+            && let Some(line_metric) = lines.get(hittest_position.line)
         {
-            let line_metric = &lines[hittest_position.line];
             let mut offset = line_metric.end_offset;
 
-            // Move cursor in front of new line characters if they exist.
+            // `end_offset` is a byte offset into `self.text`; check raw bytes so UTF-8 text is safe.
             if offset > line_metric.start_offset
-                && (self.text.chars().nth(offset - 1) == Some('\n'))
+                && self.text.as_bytes().get(offset - 1) == Some(&b'\n')
             {
                 offset -= 1;
             }
 
             if offset > line_metric.start_offset
-                && (self.text.chars().nth(offset - 1) == Some('\r'))
+                && self.text.as_bytes().get(offset - 1) == Some(&b'\r')
             {
                 offset -= 1;
             }
@@ -1079,4 +1127,45 @@ fn remove_intersecting_attrs_in_range(
         // Filter out any that became empty or are contained in the given range
         .filter(|attr| !attr.range.is_empty())
         .collect::<Vec<RangedTextAttribute>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_text_translates_attrs_and_removes_replaced_range() {
+        let mut style = TextStyle::default();
+        style.ranged_text_attributes = vec![
+            RangedTextAttribute {
+                range: 2..5,
+                attribute: TextAttribute::FontWeight(700),
+            },
+            RangedTextAttribute {
+                range: 7..10,
+                attribute: TextAttribute::Underline(true),
+            },
+        ];
+        let mut stroke = TextStroke::new("0123456789".to_string(), Vector2::ZERO, style);
+        let mut cursor = GraphemeCursor::new(2, stroke.text.len(), true);
+        let mut selection = GraphemeCursor::new(5, stroke.text.len(), true);
+
+        stroke.replace_text_between_selection_cursors(&mut cursor, &mut selection, "A");
+        assert_eq!(stroke.text, "01A56789");
+        assert_eq!(stroke.text_style.ranged_text_attributes.len(), 1);
+        assert_eq!(stroke.text_style.ranged_text_attributes[0].range, 5..8);
+    }
+
+    #[test]
+    fn move_cursor_line_end_handles_multibyte_utf8() {
+        let stroke = TextStroke::new(
+            "äöüß\nsecond".to_string(),
+            Vector2::ZERO,
+            TextStyle::default(),
+        );
+        let mut cursor = GraphemeCursor::new(0, stroke.text.len(), true);
+        stroke.move_cursor_line_end(&mut cursor);
+        // Byte offset of "äöüß" is 8 (before "\n")
+        assert_eq!(cursor.cur_cursor(), "äöüß".len());
+    }
 }

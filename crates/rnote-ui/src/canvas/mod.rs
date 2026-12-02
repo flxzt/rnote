@@ -271,36 +271,13 @@ mod imp {
 
             *self.engine_task_handler_handle.borrow_mut() = Some(engine_task_handler_handle);
 
-            let animation_callback_id = obj.add_tick_callback(clone!(
-                #[weak(rename_to=canvas)]
-                obj,
-                #[upgrade_or]
-                glib::ControlFlow::Break,
-                move |_widget, _frame_clock| {
-                    if canvas.engine_mut().animation.process_frame() {
-                        let optimize_epd = canvas.engine_ref().optimize_epd();
-                        canvas.engine_mut().handle_animation_frame();
-                        let needs_redraw = canvas.engine_mut().animation.take_redraw_request();
-
-                        // if optimize_epd is enabled, we only redraw the canvas
-                        // when no follow-up frame has been requested (i.e. the animation is done)
-                        if needs_redraw
-                            && (!optimize_epd || !canvas.engine_ref().animation.frame_in_flight())
-                        {
-                            canvas.queue_draw();
-                        }
-                    }
-
-                    glib::ControlFlow::Continue
-                }
-            ));
-
-            *self.animation_callback_id.borrow_mut() = Some(animation_callback_id);
-
             self.setup_input();
         }
 
         fn dispose(&self) {
+            if let Some(id) = self.animation_callback_id.borrow_mut().take() {
+                id.remove();
+            }
             self.obj().disconnect_connections();
             self.obj().abort_engine_task_handler();
 
@@ -626,14 +603,14 @@ mod imp {
             }
 
             if let Some(ref hadj) = hadj {
+                let scroller_weak_upper = scroller.as_ref().map(|s| s.downgrade());
                 let upper_signal_id = hadj.connect_notify_local(
                     Some("upper"),
                     clone!(
                         #[weak(rename_to=canvas)]
                         obj,
-                        #[strong]
-                        scroller,
                         move |_adj: &Adjustment, _| {
+                            let scroller = scroller_weak_upper.as_ref().and_then(|s| s.upgrade());
                             // restore kinetic scrolling after the canvas has been resized,
                             // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
                             canvas.workaround_restore_kinetic_scrolling(scroller.as_ref());
@@ -641,11 +618,10 @@ mod imp {
                     ),
                 );
 
+                let scroller_weak = scroller.as_ref().map(|s| s.downgrade());
                 let signal_id = hadj.connect_value_changed(clone!(
                     #[weak(rename_to=canvas)]
                     obj,
-                    #[strong]
-                    scroller,
                     move |hadj_signal| {
                         // Apply scroll input from adjustment to camera
                         let (surface_mins, _) = canvas.engine_ref().camera_surface_mins_maxs();
@@ -662,6 +638,7 @@ mod imp {
                         let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
 
                         if widget_flags.resize {
+                            let scroller = scroller_weak.as_ref().and_then(|s| s.upgrade());
                             // disable kinetic scrolling when the canvas is about to resize (i.e. when it was expanded),
                             // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
                             canvas.workaround_disable_kinetic_scrolling(scroller.as_ref());
@@ -706,14 +683,14 @@ mod imp {
             }
 
             if let Some(ref vadj) = vadj {
+                let scroller_weak_upper = scroller.as_ref().map(|s| s.downgrade());
                 let upper_signal_id = vadj.connect_notify_local(
                     Some("upper"),
                     clone!(
                         #[weak(rename_to=canvas)]
                         obj,
-                        #[strong]
-                        scroller,
                         move |_adj: &Adjustment, _| {
+                            let scroller = scroller_weak_upper.as_ref().and_then(|s| s.upgrade());
                             // restore kinetic scrolling after the canvas has been resized,
                             // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
                             canvas.workaround_restore_kinetic_scrolling(scroller.as_ref());
@@ -721,11 +698,10 @@ mod imp {
                     ),
                 );
 
+                let scroller_weak = scroller.as_ref().map(|s| s.downgrade());
                 let signal_id = vadj.connect_value_changed(clone!(
                     #[weak(rename_to=canvas)]
                     obj,
-                    #[strong]
-                    scroller,
                     move |vadj_signal| {
                         // Apply scroll input from adjustment to camera
                         let (surface_mins, _) = canvas.engine_ref().camera_surface_mins_maxs();
@@ -742,6 +718,7 @@ mod imp {
                         let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
 
                         if widget_flags.resize {
+                            let scroller = scroller_weak.as_ref().and_then(|s| s.upgrade());
                             // disable kinetic scrolling when the canvas is about to resize (i.e. when it was expanded),
                             // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
                             canvas.workaround_disable_kinetic_scrolling(scroller.as_ref());
@@ -819,8 +796,10 @@ impl RnCanvas {
     /// cause the file watcher task to either be stopped if `output_file` is
     /// set to `None` or be replaced if set to `Some(...)`.
     pub(crate) fn set_output_file(&self, output_file: Option<gio::File>) {
-        // Forget the remembered PDF export folder when saving to a different document file.
-        if self.output_file().map(|f| f.uri()) != output_file.as_ref().map(|f| f.uri()) {
+        // Forget the remembered PDF export folder when opening/creating a new document or saving elsewhere.
+        if output_file.is_none()
+            || self.output_file().map(|f| f.uri()) != output_file.as_ref().map(|f| f.uri())
+        {
             self.imp().last_export_pdf_dir.replace(None);
         }
         self.set_property("output-file", output_file.to_value());
@@ -896,8 +875,44 @@ impl RnCanvas {
         }
     }
 
+    pub(crate) fn ensure_animation_tick(&self) {
+        if self.imp().animation_callback_id.borrow().is_some()
+            || !self.engine_ref().animation.frame_in_flight()
+        {
+            return;
+        }
+        let id = self.add_tick_callback(clone!(
+            #[weak(rename_to=canvas)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |_widget, _frame_clock| {
+                if canvas.engine_mut().animation.process_frame() {
+                    let optimize_epd = canvas.engine_ref().optimize_epd();
+                    canvas.engine_mut().handle_animation_frame();
+                    let needs_redraw = canvas.engine_mut().animation.take_redraw_request();
+
+                    if needs_redraw
+                        && (!optimize_epd || !canvas.engine_ref().animation.frame_in_flight())
+                    {
+                        canvas.queue_draw();
+                    }
+                }
+
+                if canvas.engine_ref().animation.frame_in_flight() {
+                    glib::ControlFlow::Continue
+                } else {
+                    *canvas.imp().animation_callback_id.borrow_mut() = None;
+                    glib::ControlFlow::Break
+                }
+            }
+        ));
+        *self.imp().animation_callback_id.borrow_mut() = Some(id);
+    }
+
     #[allow(unused)]
     pub(super) fn emit_handle_widget_flags(&self, widget_flags: WidgetFlags) {
+        self.ensure_animation_tick();
         self.emit_by_name::<()>(
             "handle-widget-flags",
             &[&WidgetFlagsBoxed::from(widget_flags)],
@@ -1149,6 +1164,8 @@ impl RnCanvas {
                         glib::spawn_future_local(clone!(
                             #[weak]
                             appwindow,
+                            #[weak]
+                            canvas,
                             async move {
                                 appwindow.overlays().progressbar_start_pulsing();
 
@@ -1637,6 +1654,28 @@ impl RnCanvas {
         }
         if let Some(old) = connections.tab_page_invalidate_thumbnail.take() {
             self.disconnect(old);
+        }
+
+        // adjustment connections
+        if let Some(old) = connections.hadjustment.take()
+            && let Some(hadj) = self.imp().hadjustment.borrow().as_ref()
+        {
+            hadj.disconnect(old);
+        }
+        if let Some(old) = connections.hadjustment_upper.take()
+            && let Some(hadj) = self.imp().hadjustment.borrow().as_ref()
+        {
+            hadj.disconnect(old);
+        }
+        if let Some(old) = connections.vadjustment.take()
+            && let Some(vadj) = self.imp().vadjustment.borrow().as_ref()
+        {
+            vadj.disconnect(old);
+        }
+        if let Some(old) = connections.vadjustment_upper.take()
+            && let Some(vadj) = self.imp().vadjustment.borrow().as_ref()
+        {
+            vadj.disconnect(old);
         }
     }
 

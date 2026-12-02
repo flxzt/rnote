@@ -262,6 +262,7 @@ impl RnAppWindow {
         let imp = self.imp();
 
         imp.overlays.get().init(self);
+        imp.ai_chat_panel.get().init(self);
         imp.sidebar.get().init(self);
         imp.main_header.get().init(self);
 
@@ -863,12 +864,14 @@ impl RnAppWindow {
                                 .marker_options
                                 .fill_color
                                 .unwrap_or(Color::TRANSPARENT);
+                            self.overlays().imp().colorpicker_refreshing.set(true);
                             self.overlays()
                                 .colorpicker()
                                 .set_stroke_color(gdk::RGBA::from_compose_color(stroke_color));
                             self.overlays()
                                 .colorpicker()
                                 .set_fill_color(gdk::RGBA::from_compose_color(fill_color));
+                            self.overlays().imp().colorpicker_refreshing.set(false);
                         }
                         BrushStyle::Solid => {
                             let stroke_color = self
@@ -887,12 +890,14 @@ impl RnAppWindow {
                                 .solid_options
                                 .fill_color
                                 .unwrap_or(Color::TRANSPARENT);
+                            self.overlays().imp().colorpicker_refreshing.set(true);
                             self.overlays()
                                 .colorpicker()
                                 .set_stroke_color(gdk::RGBA::from_compose_color(stroke_color));
                             self.overlays()
                                 .colorpicker()
                                 .set_fill_color(gdk::RGBA::from_compose_color(fill_color));
+                            self.overlays().imp().colorpicker_refreshing.set(false);
                         }
                         BrushStyle::Textured => {
                             let stroke_color = self
@@ -903,9 +908,11 @@ impl RnAppWindow {
                                 .textured_options
                                 .stroke_color
                                 .unwrap_or(Color::TRANSPARENT);
+                            self.overlays().imp().colorpicker_refreshing.set(true);
                             self.overlays()
                                 .colorpicker()
                                 .set_stroke_color(gdk::RGBA::from_compose_color(stroke_color));
+                            self.overlays().imp().colorpicker_refreshing.set(false);
                         }
                     }
                 }
@@ -935,12 +942,14 @@ impl RnAppWindow {
                                 .smooth_options
                                 .fill_color
                                 .unwrap_or(Color::TRANSPARENT);
+                            self.overlays().imp().colorpicker_refreshing.set(true);
                             self.overlays()
                                 .colorpicker()
                                 .set_stroke_color(gdk::RGBA::from_compose_color(stroke_color));
                             self.overlays()
                                 .colorpicker()
                                 .set_fill_color(gdk::RGBA::from_compose_color(fill_color));
+                            self.overlays().imp().colorpicker_refreshing.set(false);
                         }
                         ShaperStyle::Rough => {
                             let stroke_color = self
@@ -959,12 +968,14 @@ impl RnAppWindow {
                                 .rough_options
                                 .fill_color
                                 .unwrap_or(Color::TRANSPARENT);
+                            self.overlays().imp().colorpicker_refreshing.set(true);
                             self.overlays()
                                 .colorpicker()
                                 .set_stroke_color(gdk::RGBA::from_compose_color(stroke_color));
                             self.overlays()
                                 .colorpicker()
                                 .set_fill_color(gdk::RGBA::from_compose_color(fill_color));
+                            self.overlays().imp().colorpicker_refreshing.set(false);
                         }
                     }
                 }
@@ -985,9 +996,11 @@ impl RnAppWindow {
                         .typewriter_config
                         .text_style
                         .color;
+                    self.overlays().imp().colorpicker_refreshing.set(true);
                     self.overlays()
                         .colorpicker()
                         .set_stroke_color(gdk::RGBA::from_compose_color(text_color));
+                    self.overlays().imp().colorpicker_refreshing.set(false);
                 }
                 PenStyle::Eraser => {
                     self.overlays().penpicker().eraser_toggle().set_active(true);

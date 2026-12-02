@@ -9,7 +9,7 @@ use once_cell::sync::Lazy;
 use rnote_engine::pens::PenStyle;
 use rnote_engine::pens::shortcuts::ShortcutAction;
 use rnote_engine::pens::shortcuts::ShortcutMode;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 mod imp {
     use super::*;
@@ -19,6 +19,7 @@ mod imp {
     pub(crate) struct RnPenShortcutRow {
         pub(crate) action: RefCell<ShortcutAction>,
         pub(crate) changepenstyle_model: ChangePenStyleListModel,
+        pub(crate) updating_ui: Cell<bool>,
 
         #[template_child]
         pub(crate) mode_dropdown: TemplateChild<DropDown>,
@@ -32,6 +33,7 @@ mod imp {
                     mode: ShortcutMode::Temporary,
                 }),
                 changepenstyle_model: ChangePenStyleListModel::default(),
+                updating_ui: Cell::new(false),
 
                 mode_dropdown: TemplateChild::default(),
             }
@@ -67,6 +69,9 @@ mod imp {
             obj.set_factory(Some(&*icon_factory));
 
             obj.connect_selected_item_notify(move |row| {
+                if row.imp().updating_ui.get() {
+                    return;
+                }
                 let new_pen_style = row.pen_style();
 
                 match &mut *row.imp().action.borrow_mut() {
@@ -81,6 +86,9 @@ mod imp {
                 #[weak(rename_to=penshortcutrow)]
                 obj,
                 move |_| {
+                    if penshortcutrow.imp().updating_ui.get() {
+                        return;
+                    }
                     match &mut *penshortcutrow.imp().action.borrow_mut() {
                         ShortcutAction::ChangePenStyle { mode, .. } => {
                             *mode = penshortcutrow.shortcut_mode();
@@ -169,11 +177,13 @@ impl RnPenShortcutRow {
     }
 
     fn update_ui(&self) {
+        self.imp().updating_ui.set(true);
         match self.action() {
             ShortcutAction::ChangePenStyle { style, mode } => {
                 self.set_pen_style(style);
                 self.set_shortcut_mode(mode);
             }
         }
+        self.imp().updating_ui.set(false);
     }
 }

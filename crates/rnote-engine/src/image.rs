@@ -109,7 +109,20 @@ impl From<image::DynamicImage> for Image {
         let pixel_width = dynamic_image.width();
         let pixel_height = dynamic_image.height();
         let memory_format = ImageMemoryFormat::R8g8b8a8Premultiplied;
-        let data = glib::Bytes::from_owned(dynamic_image.into_rgba8().to_vec());
+        let mut raw = dynamic_image.into_rgba8().into_raw();
+        for px in raw.chunks_exact_mut(4) {
+            let a = px[3] as u16;
+            if a == 0 {
+                px[0] = 0;
+                px[1] = 0;
+                px[2] = 0;
+            } else if a < 255 {
+                px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
+                px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
+                px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
+            }
+        }
+        let data = glib::Bytes::from_owned(raw);
         let bounds = Aabb::new(
             Vector2::ZERO,
             Vector2::new(pixel_width as f64, pixel_height as f64),
@@ -172,9 +185,15 @@ impl Image {
     pub fn assert_valid(&self) -> anyhow::Result<()> {
         self.rectangle.bounds().assert_valid()?;
 
+        let expected_len = (self.pixel_width as usize)
+            .checked_mul(self.pixel_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4));
+
         if self.pixel_width == 0
             || self.pixel_height == 0
-            || self.data.len() as u32 != 4 * self.pixel_width * self.pixel_height
+            || self.pixel_width > i32::MAX as u32
+            || self.pixel_height > i32::MAX as u32
+            || expected_len != Some(self.data.len())
         {
             Err(anyhow::anyhow!(
                 "Asserting image validity failed, invalid size or data."
@@ -213,17 +232,25 @@ impl Image {
         self.assert_valid()?;
 
         match self.memory_format {
-            ImageMemoryFormat::R8g8b8a8Premultiplied => image::RgbaImage::from_vec(
-                self.pixel_width,
-                self.pixel_height,
-                self.data.to_vec(),
-            )
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Creating RgbaImage from data failed for image with memory-format {:?}.",
-                    self.memory_format
+            ImageMemoryFormat::R8g8b8a8Premultiplied => {
+                let mut raw = self.data.to_vec();
+                for px in raw.chunks_exact_mut(4) {
+                    let a = px[3] as u16;
+                    if a > 0 && a < 255 {
+                        px[0] = (((px[0] as u16 * 255) + (a / 2)) / a).min(255) as u8;
+                        px[1] = (((px[1] as u16 * 255) + (a / 2)) / a).min(255) as u8;
+                        px[2] = (((px[2] as u16 * 255) + (a / 2)) / a).min(255) as u8;
+                    }
+                }
+                image::RgbaImage::from_vec(self.pixel_width, self.pixel_height, raw).ok_or_else(
+                    || {
+                        anyhow::anyhow!(
+                            "Creating RgbaImage from data failed for image with memory-format {:?}.",
+                            self.memory_format
+                        )
+                    },
                 )
-            }),
+            }
         }
     }
 
@@ -245,11 +272,12 @@ impl Image {
         );
         match format {
             image::ImageFormat::Jpeg => {
+                let rgb_image = image::DynamicImage::ImageRgb8(dynamic_image.into_rgb8());
                 image::codecs::jpeg::JpegEncoder::new_with_quality(
                     &mut bytes_buf,
                     quality.map(|q| q.clamp(0, 100)).unwrap_or(QUALITY_FALLBACK),
                 )
-                .encode_image(&dynamic_image)
+                .encode_image(&rgb_image)
                 .context("Encode dynamic image to jpeg failed.")?;
             }
             format => {
@@ -271,7 +299,7 @@ impl Image {
             self.pixel_height as i32,
             self.memory_format.into(),
             &self.data,
-            (self.pixel_width * 4) as usize,
+            (self.pixel_width as usize) * 4,
         ))
     }
 
@@ -317,8 +345,8 @@ impl Image {
         bounds.loosen(1.0);
         bounds.assert_valid()?;
 
-        let width_scaled = ((bounds.extents()[0]) * image_scale).round() as u32;
-        let height_scaled = ((bounds.extents()[1]) * image_scale).round() as u32;
+        let width_scaled = ((bounds.extents()[0]) * image_scale).round().max(1.0) as u32;
+        let height_scaled = ((bounds.extents()[1]) * image_scale).round().max(1.0) as u32;
 
         let mut image_surface = cairo::ImageSurface::create(
             cairo::Format::ARgb32,
@@ -388,4 +416,38 @@ pub(super) fn convert_image_bgra_to_rgba(_width: u32, _height: u32, mut bytes: V
         src[3] = alpha;
     }
     bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_assert_valid_rejects_overflow_dims() {
+        let img = Image {
+            data: glib::Bytes::from_static(&[0, 0, 0, 0]),
+            rectangle: Rectangle::from_p2d_aabb(Aabb::new(
+                Vector2::ZERO,
+                Vector2::new(10.0, 10.0),
+            )),
+            pixel_width: u32::MAX,
+            pixel_height: 2,
+            memory_format: ImageMemoryFormat::R8g8b8a8Premultiplied,
+        };
+        assert!(img.assert_valid().is_err());
+    }
+
+    #[test]
+    fn transparent_png_alpha_roundtrip_preserves_rgb() {
+        let mut src = image::RgbaImage::new(1, 1);
+        src.put_pixel(0, 0, image::Rgba([200, 100, 50, 128]));
+        let rnote_img = Image::from(image::DynamicImage::ImageRgba8(src));
+        // Stored bytes must be premultiplied (~100, ~50, ~25, 128)
+        assert!(rnote_img.data[0] < 120);
+        let roundtrip = rnote_img.into_imgbuf().unwrap();
+        let px = roundtrip.get_pixel(0, 0);
+        assert!((px[0] as i16 - 200).abs() <= 2);
+        assert!((px[1] as i16 - 100).abs() <= 2);
+        assert_eq!(px[3], 128);
+    }
 }

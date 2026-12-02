@@ -13,6 +13,7 @@ mod imp {
     #[derive(Debug)]
     pub(crate) struct RnColorPad {
         pub(crate) color: Cell<gdk::RGBA>,
+        pub(crate) css: CssProvider,
     }
 
     #[glib::object_subclass]
@@ -28,6 +29,7 @@ mod imp {
                 color: Cell::new(gdk::RGBA::from_compose_color(
                     super::RnColorPad::COLOR_DEFAULT,
                 )),
+                css: CssProvider::new(),
             }
         }
     }
@@ -44,6 +46,9 @@ mod imp {
             obj.set_width_request(34);
             obj.set_height_request(34);
             obj.set_css_classes(&["colorpad"]);
+            #[allow(deprecated)]
+            obj.style_context()
+                .add_provider(&self.css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
 
             self.update_appearance(super::RnColorPad::COLOR_DEFAULT);
         }
@@ -82,8 +87,6 @@ mod imp {
 
     impl RnColorPad {
         fn update_appearance(&self, color: Color) {
-            let css = CssProvider::new();
-
             let colorpad_color = color.to_css_color_attr();
             let colorpad_fg_color = if color.a == 0.0 {
                 String::from("@window_fg_color")
@@ -96,15 +99,7 @@ mod imp {
             let custom_css = format!(
                 "@define-color colorpad_color {colorpad_color}; @define-color colorpad_fg_color {colorpad_fg_color};",
             );
-            css.load_from_string(&custom_css);
-
-            // adding custom css is deprecated.
-            // TODO: We should refactor to drawing through snapshot().
-            // Doing this will also get rid of the css checkerboard glitches that appear on some devices and scaling levels.
-            #[allow(deprecated)]
-            self.obj()
-                .style_context()
-                .add_provider(&css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            self.css.load_from_string(&custom_css);
 
             self.obj().queue_draw();
         }

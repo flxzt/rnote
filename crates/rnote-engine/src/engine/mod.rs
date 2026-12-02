@@ -135,6 +135,15 @@ pub enum EngineTask {
         images: GeneratedContentImages,
         /// The image scale-factor the render task was using while generating the images.
         image_scale: f64,
+        /// Render generation to discard stale task completions.
+        generation: u64,
+    },
+    /// Indicates that generating images for a stroke failed, resetting its render state.
+    RenderStrokeFailed {
+        /// The stroke key.
+        key: StrokeKey,
+        /// Render generation when the failed task was spawned.
+        generation: u64,
     },
     /// Appends the images to the rendering of the given stroke.
     ///
@@ -330,7 +339,9 @@ impl Engine {
 
         for key in trashed_keys {
             Arc::make_mut(&mut store_history_entry.stroke_components).remove(key);
+            Arc::make_mut(&mut store_history_entry.chrono_components).remove(key);
         }
+        StrokeStore::clear_textstroke_editing_in_map(&mut store_history_entry.stroke_components);
 
         EngineSnapshot {
             document: self.document.extract_snapshot_data(),
@@ -424,8 +435,12 @@ impl Engine {
                 key,
                 images,
                 image_scale,
+                generation,
             } => {
                 if let Some(state) = self.store.render_comp_state(key) {
+                    if self.store.render_comp_generation(key) != Some(generation) {
+                        return (widget_flags, quit);
+                    }
                     match state {
                         RenderCompState::Complete | RenderCompState::ForViewport(_) => {
                             // The rendering was already regenerated in the meantime,
@@ -441,6 +456,8 @@ impl Engine {
                                 // Only when the image scale is roughly the same as when the render task was started,
                                 // the new images are considered valid and can replace the old.
                                 self.store.replace_rendering_with_images(key, images);
+                            } else {
+                                self.store.set_rendering_dirty(key);
                             }
                             widget_flags.redraw = true;
                         }
@@ -450,6 +467,10 @@ impl Engine {
                         }
                     }
                 }
+            }
+            EngineTask::RenderStrokeFailed { key, generation } => {
+                self.store.handle_render_failed(key, generation);
+                widget_flags.redraw = true;
             }
             EngineTask::AppendImagesToStroke { key, images } => {
                 self.store.append_rendering_images(key, images);
@@ -675,6 +696,7 @@ impl Engine {
             );
             widget_flags |= self.record(Instant::now()) | self.update_rendering_current_viewport();
             widget_flags.resize = true;
+            widget_flags.store_modified = true;
         }
         widget_flags
     }
@@ -777,9 +799,12 @@ impl Engine {
                 .stroke_keys_as_rendered_intersecting_bounds(bounds),
         };
         self.store.set_selected_keys(&select, true);
-        self.doc_resize_autoexpand()
+        let mut widget_flags = self.current_pen_update_state()
+            | self.doc_resize_autoexpand()
             | self.record(Instant::now())
-            | self.update_rendering_current_viewport()
+            | self.update_rendering_current_viewport();
+        widget_flags.store_modified = true;
+        widget_flags
     }
 
     pub fn duplicate_selection(&mut self) -> WidgetFlags {
@@ -818,23 +843,21 @@ impl Engine {
     }
 
     /// Crops the selected image stroke by the given edges.
-    pub fn crop_selected_image(&mut self, crop_edges: CropEdges) -> WidgetFlags {
+    ///
+    /// Returns `None` if no single valid image stroke is selected or the crop is invalid.
+    pub fn crop_selected_image(&mut self, crop_edges: CropEdges) -> Option<WidgetFlags> {
         if !crop_edges.is_valid() {
-            return WidgetFlags::default();
+            return None;
         }
 
         let keys = self.store.selection_keys_unordered();
         if keys.len() != 1 {
-            return WidgetFlags::default();
+            return None;
         }
         let key = keys[0];
 
-        let Some(stroke) = self.store.get_stroke_mut(key) else {
-            return WidgetFlags::default();
-        };
-        let Some(cropped_stroke) = stroke.cropped(crop_edges) else {
-            return WidgetFlags::default();
-        };
+        let cropped_stroke = self.store.get_stroke_ref(key)?.cropped(crop_edges)?;
+        let stroke = self.store.get_stroke_mut(key)?;
         *stroke = cropped_stroke;
 
         self.store.update_geometry_for_strokes(&[key]);
@@ -847,11 +870,10 @@ impl Engine {
 
         let mut widget_flags = self.doc_resize_autoexpand()
             | self.current_pen_update_state()
-            | self.record(Instant::now())
-            | self.update_rendering_current_viewport();
+            | self.record(Instant::now());
         widget_flags.store_modified = true;
         widget_flags.redraw = true;
-        widget_flags
+        Some(widget_flags)
     }
 
     pub fn change_selection_stroke_colors(&mut self, stroke_color: Color) -> WidgetFlags {
@@ -960,5 +982,42 @@ impl Engine {
     pub fn current_pen_style_w_override(&self) -> PenStyle {
         self.penholder
             .current_pen_style_w_override(&engine_view!(self))
+    }
+
+    /// Case-insensitive text search across all non-trashed `TextStroke`s, sorted top-to-bottom, left-to-right.
+    pub fn search_text(&self, query: &str) -> Vec<(StrokeKey, Aabb)> {
+        use rnote_compose::shapes::Shapeable;
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut matches: Vec<(StrokeKey, Aabb)> = self
+            .store
+            .stroke_keys_as_rendered()
+            .into_iter()
+            .filter_map(|key| {
+                let Stroke::TextStroke(ts) = self.store.get_stroke_ref(key)? else {
+                    return None;
+                };
+                if ts.text.to_lowercase().contains(&q) {
+                    Some((key, ts.bounds()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        matches.sort_by(|(_, a), (_, b)| {
+            a.mins
+                .y
+                .partial_cmp(&b.mins.y)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    a.mins
+                        .x
+                        .partial_cmp(&b.mins.x)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
+        matches
     }
 }

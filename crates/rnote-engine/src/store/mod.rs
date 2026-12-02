@@ -133,7 +133,6 @@ impl StrokeStore {
         self.chrono_components = Arc::clone(&snapshot.chrono_components);
         self.chrono_counter = snapshot.chrono_counter;
 
-        self.update_geometry_for_strokes(&self.keys_unordered());
         self.rebuild_selection_components_slotmap();
         self.rebuild_trash_components_slotmap();
         self.rebuild_render_components_slotmap();
@@ -171,9 +170,39 @@ impl StrokeStore {
         }
     }
 
+    pub(crate) fn clear_textstroke_editing(stroke: &mut Arc<Stroke>) {
+        if let Stroke::TextStroke(ts) = stroke.as_ref()
+            && ts.editing
+            && let Stroke::TextStroke(ts_mut) = Arc::make_mut(stroke)
+        {
+            ts_mut.editing = false;
+        }
+    }
+
+    pub(crate) fn clear_textstroke_editing_in_map(
+        strokes: &mut Arc<slotmap::SlotMap<StrokeKey, Arc<Stroke>>>,
+    ) {
+        let editing_keys: Vec<StrokeKey> = strokes
+            .iter()
+            .filter_map(|(key, s)| match s.as_ref() {
+                Stroke::TextStroke(ts) if ts.editing => Some(key),
+                _ => None,
+            })
+            .collect();
+        if !editing_keys.is_empty() {
+            let map = Arc::make_mut(strokes);
+            for key in editing_keys {
+                if let Some(stroke) = map.get_mut(key) {
+                    Self::clear_textstroke_editing(stroke);
+                }
+            }
+        }
+    }
+
     /// Import the given history entry and replaces the current state with it.
     fn import_history_entry(&mut self, history_entry: HistoryEntry) {
         self.stroke_components = Arc::clone(&history_entry.stroke_components);
+        Self::clear_textstroke_editing_in_map(&mut self.stroke_components);
         self.trash_components = Arc::clone(&history_entry.trash_components);
         self.chrono_components = Arc::clone(&history_entry.chrono_components);
         self.chrono_counter = history_entry.chrono_counter;
@@ -195,8 +224,8 @@ impl StrokeStore {
 
         if self
             .history
-            .back()
-            .map(|last| !self.eq_w_history_entry(last))
+            .get(self.live_index)
+            .map(|live| !self.eq_w_history_entry(live))
             .unwrap_or(true)
         {
             // as soon as the current state is recorded, remove the future
@@ -227,8 +256,8 @@ impl StrokeStore {
 
         if self
             .history
-            .back()
-            .map(|last| !self.eq_w_history_entry(last))
+            .get(self.live_index)
+            .map(|live| !self.eq_w_history_entry(live))
             .unwrap_or(true)
         {
             // as soon as the current state is recorded, remove the future
@@ -367,5 +396,84 @@ impl StrokeStore {
         self.key_tree.clear();
 
         widget_flags
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::strokes::{TextStroke, textstroke::TextStyle};
+    use p2d::math::Vector2;
+    use rnote_compose::shapes::Line;
+    use rnote_compose::{Shape, Style};
+
+    #[test]
+    fn record_after_undo_compares_against_live_index() {
+        let mut store = StrokeStore::default();
+        let now = Instant::now();
+        let _ = store.record(now);
+
+        let line1 = Stroke::ShapeStroke(crate::strokes::ShapeStroke::new(
+            Shape::Line(Line {
+                start: Vector2::ZERO,
+                end: Vector2::new(50.0, 0.0),
+            }),
+            Style::default(),
+        ));
+        store.insert_stroke(line1, None);
+        let _ = store.record(now);
+
+        let line2 = Stroke::ShapeStroke(crate::strokes::ShapeStroke::new(
+            Shape::Line(Line {
+                start: Vector2::ZERO,
+                end: Vector2::new(0.0, 50.0),
+            }),
+            Style::default(),
+        ));
+        store.insert_stroke(line2, None);
+        let _ = store.record(now);
+        let top_idx = store.live_index;
+
+        let _ = store.undo(now);
+        assert_eq!(store.live_index, top_idx - 1);
+
+        // Recording a new stroke while undone must compare against `history[live_index]`, not `history.back()`.
+        let line3 = Stroke::ShapeStroke(crate::strokes::ShapeStroke::new(
+            Shape::Line(Line {
+                start: Vector2::ZERO,
+                end: Vector2::new(25.0, 25.0),
+            }),
+            Style::default(),
+        ));
+        store.insert_stroke(line3, None);
+        let _ = store.record(now);
+        assert_eq!(store.live_index, top_idx);
+    }
+
+    #[test]
+    fn import_history_entry_clears_textstroke_editing() {
+        let mut store = StrokeStore::default();
+        let now = Instant::now();
+        let mut ts = TextStroke::new("hello".to_string(), Vector2::ZERO, TextStyle::default());
+        ts.editing = true;
+        let key = store.insert_stroke(Stroke::TextStroke(ts), None);
+        let _ = store.record(now);
+
+        store.insert_stroke(
+            Stroke::TextStroke(TextStroke::new(
+                "second".to_string(),
+                Vector2::new(0.0, 20.0),
+                TextStyle::default(),
+            )),
+            None,
+        );
+        let _ = store.record(now);
+
+        let _ = store.undo(now);
+        let restored = store.get_stroke_ref(key).unwrap();
+        match restored {
+            Stroke::TextStroke(ts) => assert!(!ts.editing),
+            other => panic!("expected TextStroke, got {other:?}"),
+        }
     }
 }

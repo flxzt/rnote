@@ -93,6 +93,27 @@ pub(crate) async fn dialog_save_doc_as(appwindow: &RnAppWindow, canvas: &RnCanva
 }
 
 pub(crate) async fn dialog_export_doc_pdf_quick(appwindow: &RnAppWindow, canvas: &RnCanvas) {
+    thread_local! {
+        static IN_PROGRESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    struct ResetGuard;
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            IN_PROGRESS.with(|flag| flag.set(false));
+        }
+    }
+    if IN_PROGRESS.with(|flag| {
+        if flag.get() {
+            true
+        } else {
+            flag.set(true);
+            false
+        }
+    }) {
+        return;
+    }
+    let _guard = ResetGuard;
+
     let mut doc_export_prefs = appwindow
         .engine_config()
         .read()
@@ -809,10 +830,10 @@ pub(crate) async fn dialog_export_doc_pages_w_prefs(appwindow: &RnAppWindow, can
             return;
         };
 
-        glib::spawn_future_local(clone!(#[weak] export_files_stemname_entryrow, #[weak] canvas, #[weak] appwindow,  async move {
-            appwindow.overlays().progressbar_start_pulsing();
+        let file_stem_name = export_files_stemname_entryrow.text().to_string();
 
-            let file_stem_name = export_files_stemname_entryrow.text().to_string();
+        glib::spawn_future_local(clone!(#[weak] canvas, #[weak] appwindow,  async move {
+            appwindow.overlays().progressbar_start_pulsing();
 
             if let Err(e) = canvas.export_doc_pages(&appwindow, &dir, file_stem_name, None).await {
                 error!("Exporting document pages failed, Err: {e:?}");

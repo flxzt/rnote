@@ -20,6 +20,7 @@ mod imp {
     pub(crate) struct RnOverlays {
         pub(crate) progresspulses_active: Cell<usize>,
         pub(crate) progresspulse_id: RefCell<Option<glib::SourceId>>,
+        pub(crate) colorpicker_refreshing: Cell<bool>,
 
         #[template_child]
         pub(crate) toolbar_overlay: TemplateChild<Overlay>,
@@ -158,9 +159,14 @@ impl RnOverlays {
         imp.colorpicker.connect_notify_local(
             Some("stroke-color"),
             clone!(
+                #[weak(rename_to=overlays)]
+                self,
                 #[weak]
                 appwindow,
                 move |colorpicker, _paramspec| {
+                    if overlays.imp().colorpicker_refreshing.get() {
+                        return;
+                    }
                     let Some(canvas) = appwindow.active_tab_canvas() else {
                         return;
                     };
@@ -195,9 +201,14 @@ impl RnOverlays {
         imp.colorpicker.connect_notify_local(
             Some("fill-color"),
             clone!(
+                #[weak(rename_to=overlays)]
+                self,
                 #[weak]
                 appwindow,
                 move |colorpicker, _paramspec| {
+                    if overlays.imp().colorpicker_refreshing.get() {
+                        return;
+                    }
                     let Some(canvas) = appwindow.active_tab_canvas() else {
                         return;
                     };

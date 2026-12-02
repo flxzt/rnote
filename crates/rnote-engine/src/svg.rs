@@ -187,8 +187,8 @@ impl Svg {
     /// Using rsvg for rendering.
     pub fn gen_image(&self, image_scale: f64) -> Result<Image, anyhow::Error> {
         let svg_data = self.to_document();
-        let width_scaled = (self.bounds.extents()[0] * image_scale).round() as u32;
-        let height_scaled = (self.bounds.extents()[1] * image_scale).round() as u32;
+        let width_scaled = (self.bounds.extents()[0] * image_scale).round().max(1.0) as u32;
+        let height_scaled = (self.bounds.extents()[1] * image_scale).round().max(1.0) as u32;
 
         let mut surface = cairo::ImageSurface::create(
                 cairo::Format::ARgb32,

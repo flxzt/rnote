@@ -58,7 +58,10 @@ impl Style {
     /// Set the stroke width. Available on all styles.
     pub fn set_stroke_width(&mut self, stroke_width: f64) {
         match self {
-            Style::Smooth(options) => options.stroke_width = stroke_width,
+            Style::Smooth(options) => {
+                options.stroke_width = stroke_width;
+                options.update_piet_stroke_style();
+            }
             Style::Rough(options) => options.stroke_width = stroke_width,
             Style::Textured(options) => options.stroke_width = stroke_width,
         }
@@ -137,12 +140,29 @@ impl Composer<Style> for Line {
     }
 }
 
+fn fallback_smooth_from_textured(options: &TexturedOptions) -> SmoothOptions {
+    SmoothOptions {
+        stroke_width: options.stroke_width,
+        stroke_color: options.stroke_color,
+        ..SmoothOptions::default()
+    }
+}
+
+fn fallback_smooth_from_rough(options: &RoughOptions) -> SmoothOptions {
+    SmoothOptions {
+        stroke_width: options.stroke_width,
+        stroke_color: options.stroke_color,
+        fill_color: options.fill_color,
+        ..SmoothOptions::default()
+    }
+}
+
 impl Composer<Style> for Arrow {
     fn composed_bounds(&self, options: &Style) -> p2d::bounding_volume::Aabb {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -150,7 +170,10 @@ impl Composer<Style> for Arrow {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!("Unsupported Textured style for Arrow, falling back to Smooth");
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -160,7 +183,7 @@ impl Composer<Style> for Rectangle {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -168,7 +191,10 @@ impl Composer<Style> for Rectangle {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!("Unsupported Textured style for Rectangle, falling back to Smooth");
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -178,7 +204,7 @@ impl Composer<Style> for Ellipse {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -186,7 +212,10 @@ impl Composer<Style> for Ellipse {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!("Unsupported Textured style for Ellipse, falling back to Smooth");
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -196,7 +225,7 @@ impl Composer<Style> for QuadraticBezier {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -204,7 +233,12 @@ impl Composer<Style> for QuadraticBezier {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!(
+                    "Unsupported Textured style for QuadraticBezier, falling back to Smooth"
+                );
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -214,7 +248,7 @@ impl Composer<Style> for CubicBezier {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -222,7 +256,12 @@ impl Composer<Style> for CubicBezier {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!(
+                    "Unsupported Textured style for CubicBezier, falling back to Smooth"
+                );
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -232,7 +271,7 @@ impl Composer<Style> for Polyline {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -240,7 +279,10 @@ impl Composer<Style> for Polyline {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!("Unsupported Textured style for Polyline, falling back to Smooth");
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -250,7 +292,7 @@ impl Composer<Style> for Polygon {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
             Style::Rough(options) => self.composed_bounds(options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => self.composed_bounds(&fallback_smooth_from_textured(options)),
         }
     }
 
@@ -258,7 +300,10 @@ impl Composer<Style> for Polygon {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
             Style::Rough(options) => self.draw_composed(cx, options),
-            Style::Textured(_options) => unimplemented!(),
+            Style::Textured(options) => {
+                tracing::warn!("Unsupported Textured style for Polygon, falling back to Smooth");
+                self.draw_composed(cx, &fallback_smooth_from_textured(options));
+            }
         }
     }
 }
@@ -267,7 +312,7 @@ impl Composer<Style> for PenPath {
     fn composed_bounds(&self, options: &Style) -> p2d::bounding_volume::Aabb {
         match options {
             Style::Smooth(options) => self.composed_bounds(options),
-            Style::Rough(_) => unimplemented!(),
+            Style::Rough(options) => self.composed_bounds(&fallback_smooth_from_rough(options)),
             Style::Textured(options) => self.composed_bounds(options),
         }
     }
@@ -275,7 +320,10 @@ impl Composer<Style> for PenPath {
     fn draw_composed(&self, cx: &mut impl piet::RenderContext, options: &Style) {
         match options {
             Style::Smooth(options) => self.draw_composed(cx, options),
-            Style::Rough(_) => unimplemented!(),
+            Style::Rough(options) => {
+                tracing::warn!("Unsupported Rough style for PenPath, falling back to Smooth");
+                self.draw_composed(cx, &fallback_smooth_from_rough(options));
+            }
             Style::Textured(options) => self.draw_composed(cx, options),
         }
     }

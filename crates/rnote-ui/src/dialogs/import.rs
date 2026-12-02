@@ -435,11 +435,15 @@ pub(crate) async fn dialog_import_pdf_w_prefs(
 
     // pdf info
     pdf_info_label.set_label(
-            &format!("<b>{}  </b>{file_name}\n<b>{}  </b>{title}\n<b>{}  </b>{author}\n<b>{}  </b>{mod_date}\n<b>{}  </b>{n_pages}\n",
+            &format!("<b>{}  </b>{}\n<b>{}  </b>{}\n<b>{}  </b>{}\n<b>{}  </b>{}\n<b>{}  </b>{n_pages}\n",
                 gettext("File name:"),
+                glib::markup_escape_text(&file_name),
                 gettext("Title:"),
+                glib::markup_escape_text(&title),
                 gettext("Author:"),
+                glib::markup_escape_text(&author),
                 gettext("Modification date:"),
+                glib::markup_escape_text(&mod_date),
                 gettext("Pages:"))
         );
 
@@ -530,13 +534,14 @@ pub(crate) async fn dialog_import_pdf_w_prefs(
                                 password,
                             )
                             .await
-                            && let Err(e) = tx_import.unbounded_send(Err(e))
                         {
-                            error!(
-                                "Failed to load PDF, but failed to send signal through channel. Err: {e:?}"
-                            );
+                            if let Err(send_err) = tx_import.unbounded_send(Err(e)) {
+                                error!(
+                                    "Failed to load PDF, and failed to send error through channel. Err: {send_err:?}"
+                                );
+                            }
                             return;
-                        };
+                        }
 
                         if let Err(e) = tx_import.unbounded_send(Ok(true)) {
                             error!(

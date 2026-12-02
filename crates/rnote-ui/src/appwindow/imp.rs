@@ -1,5 +1,5 @@
 // Imports
-use crate::{RnMainHeader, RnOverlays, RnSidebar, config, dialogs};
+use crate::{RnAiChatPanel, RnMainHeader, RnOverlays, RnSidebar, config, dialogs};
 use adw::{prelude::*, subclass::prelude::*};
 use gettextrs::gettext;
 use gtk4::{
@@ -54,6 +54,10 @@ pub(crate) struct RnAppWindow {
     pub(crate) tabbar: TemplateChild<adw::TabBar>,
     #[template_child]
     pub(crate) overlays: TemplateChild<RnOverlays>,
+    #[template_child]
+    pub(crate) ai_chat_revealer: TemplateChild<gtk4::Revealer>,
+    #[template_child]
+    pub(crate) ai_chat_panel: TemplateChild<RnAiChatPanel>,
 }
 
 impl Default for RnAppWindow {
@@ -90,6 +94,8 @@ impl Default for RnAppWindow {
             sidebar: TemplateChild::<RnSidebar>::default(),
             tabbar: TemplateChild::<adw::TabBar>::default(),
             overlays: TemplateChild::<RnOverlays>::default(),
+            ai_chat_revealer: TemplateChild::<gtk4::Revealer>::default(),
+            ai_chat_panel: TemplateChild::<RnAiChatPanel>::default(),
         }
     }
 }
@@ -382,8 +388,14 @@ impl WindowImpl for RnAppWindow {
         }
 
         if obj.tabs_any_saves_in_progress() {
-            obj.connect_notify_local(Some("save-in-progress"), move |appwindow, _| {
+            let handler_id: std::rc::Rc<RefCell<Option<glib::SignalHandlerId>>> =
+                std::rc::Rc::new(RefCell::new(None));
+            let handler_id_clone = std::rc::Rc::clone(&handler_id);
+            let id = obj.connect_notify_local(Some("save-in-progress"), move |appwindow, _| {
                 if !appwindow.save_in_progress() {
+                    if let Some(id) = handler_id_clone.borrow_mut().take() {
+                        appwindow.disconnect(id);
+                    }
                     if appwindow.tabs_any_unsaved_changes() {
                         appwindow.imp().close_in_progress.set(false);
                         appwindow.main_header().headerbar().set_sensitive(true);
@@ -404,6 +416,7 @@ impl WindowImpl for RnAppWindow {
                     }
                 }
             });
+            *handler_id.borrow_mut() = Some(id);
             self.close_in_progress.set(true);
             self.main_header.headerbar().set_sensitive(false);
             self.sidebar.headerbar().set_sensitive(false);
@@ -557,6 +570,13 @@ impl RnAppWindow {
             .build();
         right_sidebar_reveal_toggle
             .bind_property("active", &split_view, "show-sidebar")
+            .sync_create()
+            .bidirectional()
+            .build();
+
+        let ai_chat_reveal_toggle = obj.main_header().ai_chat_reveal_toggle();
+        ai_chat_reveal_toggle
+            .bind_property("active", &self.ai_chat_revealer.get(), "reveal-child")
             .sync_create()
             .bidirectional()
             .build();

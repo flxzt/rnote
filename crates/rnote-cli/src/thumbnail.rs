@@ -17,6 +17,9 @@ pub(crate) async fn run_thumbnail(
     output: PathBuf,
     timeout: Option<Duration>,
 ) -> anyhow::Result<()> {
+    if size == 0 {
+        return Err(anyhow!("Thumbnail size must be greater than 0."));
+    }
     let mut engine = Engine::default();
     let mut rnote_file_bytes = vec![];
 

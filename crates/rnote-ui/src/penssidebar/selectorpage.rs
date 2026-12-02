@@ -11,6 +11,7 @@ mod imp {
     #[derive(Default, Debug, CompositeTemplate)]
     #[template(resource = "/com/github/flxzt/rnote/ui/penssidebar/selectorpage.ui")]
     pub(crate) struct RnSelectorPage {
+        pub(crate) refreshing: std::cell::Cell<bool>,
         #[template_child]
         pub(crate) selectorstyle_polygon_toggle: TemplateChild<ToggleButton>,
         #[template_child]
@@ -103,10 +104,12 @@ impl RnSelectorPage {
         let imp = self.imp();
 
         imp.selectorstyle_polygon_toggle.connect_toggled(clone!(
+            #[weak(rename_to=selectorpage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if selectorpage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -119,10 +122,12 @@ impl RnSelectorPage {
         ));
 
         imp.selectorstyle_rect_toggle.connect_toggled(clone!(
+            #[weak(rename_to=selectorpage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if selectorpage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -135,10 +140,12 @@ impl RnSelectorPage {
         ));
 
         imp.selectorstyle_single_toggle.connect_toggled(clone!(
+            #[weak(rename_to=selectorpage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if selectorpage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -152,10 +159,12 @@ impl RnSelectorPage {
 
         imp.selectorstyle_intersectingpath_toggle
             .connect_toggled(clone!(
+                #[weak(rename_to=selectorpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |toggle| {
-                    if !toggle.is_active() {
+                    if selectorpage.imp().refreshing.get() || !toggle.is_active() {
                         return;
                     }
                     appwindow
@@ -169,9 +178,14 @@ impl RnSelectorPage {
 
         imp.resize_lock_aspectratio_togglebutton
             .connect_toggled(clone!(
+                #[weak(rename_to=selectorpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |toggle| {
+                    if selectorpage.imp().refreshing.get() {
+                        return;
+                    }
                     appwindow
                         .engine_config()
                         .write()
@@ -184,6 +198,7 @@ impl RnSelectorPage {
 
     pub(crate) fn refresh_ui(&self, appwindow: &RnAppWindow) {
         let imp = self.imp();
+        imp.refreshing.set(true);
 
         let selector_config = appwindow
             .engine_config()
@@ -196,5 +211,6 @@ impl RnSelectorPage {
 
         imp.resize_lock_aspectratio_togglebutton
             .set_active(selector_config.resize_lock_aspectratio);
+        imp.refreshing.set(false);
     }
 }

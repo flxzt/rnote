@@ -73,7 +73,10 @@ impl RnCanvas {
             .xopp_import_prefs;
         let engine_snapshot =
             EngineSnapshot::load_from_xopp_bytes(bytes, xopp_import_prefs).await?;
-        let widget_flags = self.engine_mut().load_snapshot(engine_snapshot);
+        let mut widget_flags = self.engine_mut().load_snapshot(engine_snapshot);
+        widget_flags |= self
+            .engine_mut()
+            .set_scale_factor(self.scale_factor() as f64);
         self.emit_handle_widget_flags(widget_flags);
 
         self.set_output_file(None);
@@ -339,6 +342,18 @@ impl RnCanvas {
             // Required, otherwise `output_file_expect_write` will be stuck on true after saving for the
             // first time or saving as another filename, until the subsequent save at least.
             self.set_output_file_expect_write(false);
+        } else {
+            // Atomic save uses rename, so Access(Close(Write)) may never fire on `filepath`.
+            // Clear `output_file_expect_write` after a short grace window so future external changes are detected.
+            let canvas_weak = self.downgrade();
+            gtk4::glib::timeout_add_local_once(
+                std::time::Duration::from_millis(500),
+                move || {
+                    if let Some(canvas) = canvas_weak.upgrade() {
+                        canvas.set_output_file_expect_write(false);
+                    }
+                },
+            );
         }
         self.set_unsaved_changes(false);
         self.set_save_in_progress(false);

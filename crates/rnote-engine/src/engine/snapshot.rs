@@ -123,15 +123,17 @@ impl EngineSnapshot {
                         xoppformat::XoppFile::DPI,
                         xopp_import_prefs.dpi,
                     ));
-                engine
-                    .document
-                    .config
-                    .format
-                    .set_height(crate::utils::convert_value_dpi(
-                        doc_height / (no_pages as f64),
-                        xoppformat::XoppFile::DPI,
-                        xopp_import_prefs.dpi,
-                    ));
+                if no_pages > 0 {
+                    engine
+                        .document
+                        .config
+                        .format
+                        .set_height(crate::utils::convert_value_dpi(
+                            doc_height / (no_pages as f64),
+                            xoppformat::XoppFile::DPI,
+                            xopp_import_prefs.dpi,
+                        ));
+                }
 
                 if let Some(first_page) = xopp_file.xopp_root.pages.first()
                     && let xoppformat::XoppBackgroundType::Solid {

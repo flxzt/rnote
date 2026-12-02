@@ -214,7 +214,7 @@ impl From<Color> for u32 {
 impl From<roughr::Srgba> for Color {
     fn from(c: roughr::Srgba) -> Self {
         Self {
-            r: c.blue as f64,
+            r: c.red as f64,
             g: c.green as f64,
             b: c.blue as f64,
             a: c.alpha as f64,
@@ -344,3 +344,18 @@ pub const GNOME_DARKS: [piet::Color; 5] = [
     piet::Color::rgb8(0x24, 0x1f, 0x31),
     piet::Color::rgb8(0x00, 0x00, 0x00),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_roughr_srgba_preserves_red() {
+        let rough = roughr::Srgba::new(0.85, 0.2, 0.4, 0.9);
+        let c = Color::from(rough);
+        assert!((c.r - 0.85).abs() < 1e-6);
+        assert!((c.g - 0.2).abs() < 1e-6);
+        assert!((c.b - 0.4).abs() < 1e-6);
+        assert!((c.a - 0.9).abs() < 1e-6);
+    }
+}

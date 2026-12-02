@@ -69,6 +69,9 @@ impl PenBehaviour for Eraser {
                 }
             }
             (EraserState::Up | EraserState::Down { .. }, PenEvent::Proximity { element, .. }) => {
+                if matches!(self.state, EraserState::Down { .. }) {
+                    widget_flags |= engine_view.store.record(Instant::now());
+                }
                 self.state = EraserState::Proximity(element);
                 EventResult {
                     handled: false,

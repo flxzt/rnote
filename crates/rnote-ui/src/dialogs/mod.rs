@@ -75,8 +75,8 @@ pub(crate) async fn dialog_clear_doc(appwindow: &RnAppWindow, canvas: &RnCanvas)
             appwindow.handle_widget_flags(widget_flags, canvas);
 
             if !prev_empty {
-                canvas.set_unsaved_changes(true);
                 canvas.set_empty(true);
+                canvas.set_unsaved_changes(true);
             }
         }
         _ => {
@@ -401,13 +401,22 @@ pub(crate) async fn dialog_close_window(appwindow: &RnAppWindow) {
                     .unwrap()
                     .canvas();
 
-                if let Err(e) = canvas.save_document_to_file(&save_file).await {
-                    close = false;
-                    error!("Saving document failed before closing window, Err: `{e:?}`");
-                    canvas.set_output_file(None);
-                    appwindow
-                        .overlays()
-                        .dispatch_toast_error(&gettext("Saving document failed"));
+                match canvas.save_document_to_file(&save_file).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        close = false;
+                        appwindow
+                            .overlays()
+                            .dispatch_toast_error(&gettext("A save is already in progress"));
+                    }
+                    Err(e) => {
+                        close = false;
+                        error!("Saving document failed before closing window, Err: `{e:?}`");
+                        canvas.set_output_file(None);
+                        appwindow
+                            .overlays()
+                            .dispatch_toast_error(&gettext("Saving document failed"));
+                    }
                 }
             }
 
@@ -474,21 +483,28 @@ pub(crate) async fn dialog_recover_drafts(appwindow: &RnAppWindow, found_drafts:
                     canvas.set_unsaved_changes(true);
                     canvas.set_output_file(None);
 
+                    let mut should_remove_old = true;
                     #[allow(clippy::collapsible_if)]
                     if appwindow.autosave() {
                         if let Err(err) = canvas.save_draft().await {
+                            should_remove_old = false;
                             error!(
-                                "Saving recovered draft '{}' as new draft '{}' failed.",
+                                "Saving recovered draft '{}' as new draft '{}' failed, Err: {err:?}",
                                 draft.display(),
                                 canvas.draft_file_name()
                             );
                         }
                     }
-                    debug!("Removing recovered draft '{}'..", draft.display());
-                    if let Err(err) = fs::remove_file(draft) {
-                        error!("Removing recovered draft '{}' failed.", draft.display());
-                    } else {
-                        debug!("Removed recovered draft '{}'", draft.display());
+                    if should_remove_old {
+                        debug!("Removing recovered draft '{}'..", draft.display());
+                        if let Err(err) = fs::remove_file(draft) {
+                            error!(
+                                "Removing recovered draft '{}' failed, Err: {err:?}",
+                                draft.display()
+                            );
+                        } else {
+                            debug!("Removed recovered draft '{}'", draft.display());
+                        }
                     }
                 }
                 debug!("Draft '{}' recovered", draft.display());

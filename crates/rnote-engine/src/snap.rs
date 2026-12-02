@@ -225,7 +225,9 @@ pub fn snap_shape_to_store(
                 line.start = target.pos;
                 indicator = Some(target.pos);
             }
-            if let Some(target) = find_snap_point(store, exclude_key, line.end, radius) {
+            if let Some(target) = find_snap_point(store, exclude_key, line.end, radius)
+                && (target.pos - line.start).length() > 1e-3
+            {
                 line.end = target.pos;
                 indicator = Some(target.pos);
             }
@@ -235,7 +237,9 @@ pub fn snap_shape_to_store(
                 arrow.start = target.pos;
                 indicator = Some(target.pos);
             }
-            if let Some(target) = find_snap_point(store, exclude_key, arrow.tip, radius) {
+            if let Some(target) = find_snap_point(store, exclude_key, arrow.tip, radius)
+                && (target.pos - arrow.start).length() > 1e-3
+            {
                 arrow.tip = target.pos;
                 indicator = Some(target.pos);
             }
@@ -274,5 +278,28 @@ mod tests {
             panic!("expected line");
         };
         assert!((line.start - Vector2::new(300.0, 100.0)).length() < 1e-6);
+    }
+
+    #[test]
+    fn snap_shape_does_not_collapse_line_to_zero_length() {
+        let mut store = StrokeStore::default();
+        let existing = ShapeStroke::new(
+            Shape::Line(Line {
+                start: Vector2::new(100.0, 100.0),
+                end: Vector2::new(200.0, 100.0),
+            }),
+            Style::default(),
+        );
+        store.insert_stroke(Stroke::ShapeStroke(existing), None);
+
+        let short_line = Shape::Line(Line {
+            start: Vector2::new(102.0, 102.0),
+            end: Vector2::new(112.0, 102.0),
+        });
+        let (snapped, _) = snap_shape_to_store(&store, None, short_line, 20.0);
+        let Shape::Line(line) = snapped else {
+            panic!("expected line");
+        };
+        assert!((line.end - line.start).length() > 1e-3);
     }
 }

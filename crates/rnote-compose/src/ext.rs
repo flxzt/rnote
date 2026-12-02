@@ -53,15 +53,10 @@ impl Vector2Ext for Vector2 {
     }
 
     fn mins_maxs(&self, other: &Self) -> (Self, Self) {
-        if self.x < other.x && self.y < other.y {
-            (*self, *other)
-        } else if self.x > other.x && self.y < other.y {
-            (Vector2::new(other.x, self.y), Vector2::new(self.x, other.y))
-        } else if self.x < other.x && self.y > other.y {
-            (Vector2::new(self.x, other.y), Vector2::new(other.x, self.y))
-        } else {
-            (*other, *self)
-        }
+        (
+            Vector2::new(self.x.min(other.x), self.y.min(other.y)),
+            Vector2::new(self.x.max(other.x), self.y.max(other.y)),
+        )
     }
 
     fn mean(&self) -> f64 {
@@ -190,7 +185,9 @@ impl AabbExt for Aabb {
     }
 
     fn assert_valid(&self) -> anyhow::Result<()> {
-        if self.extents().x < 0.0
+        if !self.mins.is_finite()
+            || !self.maxs.is_finite()
+            || self.extents().x < 0.0
             || self.extents().y < 0.0
             || self.maxs.x < self.mins.x
             || self.maxs.y < self.mins.y
@@ -229,16 +226,16 @@ impl AabbExt for Aabb {
         let mut aabb_maxs_y = self.maxs.y;
 
         if let Some(min) = min {
-            aabb_mins_x = self.mins.x.min(min.mins.x);
-            aabb_mins_y = self.mins.y.min(min.mins.y);
-            aabb_maxs_x = self.maxs.x.max(min.maxs.x);
-            aabb_maxs_y = self.maxs.y.max(min.maxs.y);
+            aabb_mins_x = aabb_mins_x.min(min.mins.x);
+            aabb_mins_y = aabb_mins_y.min(min.mins.y);
+            aabb_maxs_x = aabb_maxs_x.max(min.maxs.x);
+            aabb_maxs_y = aabb_maxs_y.max(min.maxs.y);
         }
         if let Some(max) = max {
-            aabb_mins_x = self.mins.x.max(max.mins.x);
-            aabb_mins_y = self.mins.y.max(max.mins.y);
-            aabb_maxs_x = self.maxs.x.min(max.maxs.x);
-            aabb_maxs_y = self.maxs.y.min(max.maxs.y);
+            aabb_mins_x = aabb_mins_x.max(max.mins.x);
+            aabb_mins_y = aabb_mins_y.max(max.mins.y);
+            aabb_maxs_x = aabb_maxs_x.min(max.maxs.x);
+            aabb_maxs_y = aabb_maxs_y.min(max.maxs.y);
         }
 
         Aabb::new(
@@ -303,6 +300,15 @@ impl AabbExt for Aabb {
     }
 
     fn split(self, split_size: Vector2) -> Vec<Self> {
+        if !split_size.is_finite()
+            || split_size.x <= 0.0
+            || split_size.y <= 0.0
+            || !self.mins.is_finite()
+            || !self.maxs.is_finite()
+        {
+            return vec![];
+        }
+
         let mut split_aabbs = vec![self];
 
         // Split them horizontally
@@ -329,12 +335,25 @@ impl AabbExt for Aabb {
     }
 
     fn split_extended(self, mut split_size: Vector2) -> Vec<Self> {
+        if !split_size.is_finite()
+            || split_size.x <= 0.0
+            || split_size.y <= 0.0
+            || !self.mins.is_finite()
+            || !self.maxs.is_finite()
+        {
+            return vec![];
+        }
+
         let mut split_aabbs = Vec::new();
 
         let mut offset_x = self.mins.x;
         let mut offset_y = self.mins.y;
         let width = self.extents().x;
         let height = self.extents().y;
+
+        if width <= 0.0 || height <= 0.0 {
+            return vec![];
+        }
 
         if width <= split_size.x {
             split_size.x = width;
@@ -343,18 +362,26 @@ impl AabbExt for Aabb {
             split_size.y = height;
         }
 
-        while offset_y < height {
-            while offset_x < width {
+        while offset_y < self.maxs.y {
+            while offset_x < self.maxs.x {
                 split_aabbs.push(Aabb::new(
                     Vector2::new(offset_x, offset_y),
                     Vector2::new(offset_x + split_size.x, offset_y + split_size.y),
                 ));
 
-                offset_x += split_size.x;
+                let next_x = offset_x + split_size.x;
+                if next_x <= offset_x {
+                    break;
+                }
+                offset_x = next_x;
             }
 
             offset_x = self.mins.x;
-            offset_y += split_size.y;
+            let next_y = offset_y + split_size.y;
+            if next_y <= offset_y {
+                break;
+            }
+            offset_y = next_y;
         }
 
         split_aabbs
@@ -367,7 +394,12 @@ impl AabbExt for Aabb {
     ) -> Vec<Self> {
         let mut split_aabbs = Vec::new();
 
-        if split_size.x <= 0.0 || split_size.y <= 0.0 {
+        if !split_size.is_finite()
+            || split_size.x <= 0.0
+            || split_size.y <= 0.0
+            || !self.mins.is_finite()
+            || !self.maxs.is_finite()
+        {
             return vec![];
         }
 
@@ -391,10 +423,18 @@ impl AabbExt for Aabb {
 
                 split_aabbs.push(Aabb::new(mins, mins + split_size));
 
-                offset_inner += split_size[inner_idx];
+                let next_inner = offset_inner + split_size[inner_idx];
+                if next_inner <= offset_inner {
+                    break;
+                }
+                offset_inner = next_inner;
             }
 
-            offset_outer += split_size[outer_idx];
+            let next_outer = offset_outer + split_size[outer_idx];
+            if next_outer <= offset_outer {
+                break;
+            }
+            offset_outer = next_outer;
         }
 
         split_aabbs
@@ -544,3 +584,52 @@ impl KurboShapeExt for kurbo::Line {}
 impl KurboShapeExt for kurbo::QuadBez {}
 impl KurboShapeExt for kurbo::Rect {}
 impl KurboShapeExt for kurbo::RoundedRect {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vector2_mins_maxs() {
+        let a = Vector2::new(10.0, 2.0);
+        let b = Vector2::new(4.0, 8.0);
+        assert_eq!(a.mins(&b), Vector2::new(4.0, 2.0));
+        assert_eq!(a.maxs(&b), Vector2::new(10.0, 8.0));
+    }
+
+    #[test]
+    fn aabb_assert_valid_rejects_nan_inf() {
+        let valid = Aabb::new(Vector2::new(0.0, 0.0), Vector2::new(10.0, 5.0));
+        assert!(valid.assert_valid().is_ok());
+
+        let nan_box = Aabb::new(Vector2::new(f64::NAN, 0.0), Vector2::new(10.0, 5.0));
+        assert!(nan_box.assert_valid().is_err());
+
+        let inf_box = Aabb::new(Vector2::new(0.0, 0.0), Vector2::new(f64::INFINITY, 5.0));
+        assert!(inf_box.assert_valid().is_err());
+    }
+
+    #[test]
+    fn aabb_clamp_clamps_both_ends() {
+        let inner = Aabb::new(Vector2::new(-10.0, 20.0), Vector2::new(50.0, 30.0));
+        let min_box = Aabb::new(Vector2::new(-20.0, 5.0), Vector2::new(40.0, 40.0));
+        let max_box = Aabb::new(Vector2::new(0.0, 0.0), Vector2::new(20.0, 25.0));
+        let clamped = inner.clamp(Some(min_box), Some(max_box));
+        assert_eq!(clamped.mins, Vector2::new(0.0, 5.0));
+        assert_eq!(clamped.maxs, Vector2::new(20.0, 25.0));
+    }
+
+    #[test]
+    fn aabb_split_guards_nonpositive_and_nan() {
+        let box_a = Aabb::new(Vector2::new(0.0, 0.0), Vector2::new(10.0, 10.0));
+        assert!(box_a.split(Vector2::new(0.0, 5.0)).is_empty());
+        assert!(box_a.split(Vector2::new(-2.0, 5.0)).is_empty());
+        assert!(box_a.split_extended(Vector2::new(f64::NAN, 5.0)).is_empty());
+        assert!(
+            box_a
+                .split_extended_origin_aligned(Vector2::new(f64::NAN, 5.0), SplitOrder::RowMajor)
+                .is_empty()
+        );
+        assert_eq!(box_a.split(Vector2::new(5.0, 5.0)).len(), 4);
+    }
+}

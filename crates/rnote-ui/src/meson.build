@@ -36,6 +36,7 @@ run_command(
 )
 
 rnote_ui_sources = files(
+    'aichat/mod.rs',
     'app/appactions.rs',
     'app/mod.rs',
     'appmenu.rs',
@@ -93,6 +94,7 @@ rnote_ui_sources = files(
     'workspacebrowser/filerow/actions/duplicate.rs',
     'workspacebrowser/filerow/actions/mod.rs',
     'workspacebrowser/filerow/actions/open.rs',
+    'workspacebrowser/filerow/actions/open_in_default_app.rs',
     'workspacebrowser/filerow/actions/rename.rs',
     'workspacebrowser/filerow/actions/trash.rs',
     'workspacebrowser/filerow/mod.rs',
@@ -100,6 +102,7 @@ rnote_ui_sources = files(
     'workspacebrowser/widgethelper.rs',
     'workspacebrowser/workspaceactions/createfolder.rs',
     'workspacebrowser/workspaceactions/mod.rs',
+    'workspacebrowser/workspaceactions/openfolder.rs',
     'workspacebrowser/workspacesbar/mod.rs',
     'workspacebrowser/workspacesbar/workspacelist.rs',
     'workspacebrowser/workspacesbar/workspacelistentry.rs',

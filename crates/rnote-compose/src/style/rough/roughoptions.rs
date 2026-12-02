@@ -104,7 +104,7 @@ impl From<roughr::core::FillStyle> for FillStyle {
             roughr::core::FillStyle::CrossHatch => Self::Crosshatch,
             roughr::core::FillStyle::Dots => Self::Dots,
             roughr::core::FillStyle::Dashed => Self::Dashed,
-            roughr::core::FillStyle::ZigZagLine => Self::ZigZag,
+            roughr::core::FillStyle::ZigZagLine => Self::ZigZagLine,
         }
     }
 }

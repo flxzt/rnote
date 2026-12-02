@@ -427,10 +427,11 @@ fn create_files_list_row_factory(appwindow: &RnAppWindow) -> SignalListItemFacto
                     if let Some(fileinfo_obj) = fileinfo_obj
                         && let Some(themed_icon) = fileinfo_obj
                             .downcast::<gio::FileInfo>()
-                            .unwrap()
-                            .attribute_object("standard::icon")
+                            .ok()
+                            .and_then(|fi| fi.attribute_object("standard::icon"))
+                            .and_then(|obj| obj.downcast::<gio::ThemedIcon>().ok())
                     {
-                        return themed_icon.downcast::<gio::ThemedIcon>().unwrap();
+                        return themed_icon;
                     }
 
                     gio::ThemedIcon::from_names(&[

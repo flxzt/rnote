@@ -18,6 +18,7 @@ mod imp {
     #[derive(Default, Debug, CompositeTemplate)]
     #[template(resource = "/com/github/flxzt/rnote/ui/penssidebar/brushpage.ui")]
     pub(crate) struct RnBrushPage {
+        pub(crate) refreshing: std::cell::Cell<bool>,
         #[template_child]
         pub(crate) brushstyle_solid_toggle: TemplateChild<ToggleButton>,
         #[template_child]
@@ -253,9 +254,14 @@ impl RnBrushPage {
         imp.stroke_width_picker.connect_notify_local(
             Some("stroke-width"),
             clone!(
+                #[weak(rename_to=brushpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |picker, _| {
+                    if brushpage.imp().refreshing.get() {
+                        return;
+                    }
                     let stroke_width = picker.stroke_width();
                     let brush_style = appwindow
                         .engine_config()
@@ -304,7 +310,7 @@ impl RnBrushPage {
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if brushpage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
 
@@ -322,7 +328,7 @@ impl RnBrushPage {
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if brushpage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
 
@@ -340,7 +346,7 @@ impl RnBrushPage {
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if brushpage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
 
@@ -359,6 +365,9 @@ impl RnBrushPage {
             #[weak]
             appwindow,
             move |_, _| {
+                if brushpage.imp().refreshing.get() {
+                    return;
+                }
                 let Some(buildertype) = brushpage.buildertype() else {
                     return;
                 };
@@ -381,6 +390,9 @@ impl RnBrushPage {
                 #[weak]
                 appwindow,
                 move |_| {
+                    if brushpage.imp().refreshing.get() {
+                        return;
+                    }
                     appwindow
                         .engine_config()
                         .write()
@@ -402,9 +414,14 @@ impl RnBrushPage {
             .set_value(TexturedOptions::default().density);
 
         imp.texturedstyle_density_row.get().connect_changed(clone!(
+            #[weak(rename_to=brushpage)]
+            self,
             #[weak]
             appwindow,
             move |row| {
+                if brushpage.imp().refreshing.get() {
+                    return;
+                }
                 appwindow
                     .engine_config()
                     .write()
@@ -424,6 +441,9 @@ impl RnBrushPage {
                 #[weak]
                 appwindow,
                 move |_| {
+                    if brushpage.imp().refreshing.get() {
+                        return;
+                    }
                     appwindow
                         .engine_config()
                         .write()
@@ -437,6 +457,7 @@ impl RnBrushPage {
 
     pub(crate) fn refresh_ui(&self, appwindow: &RnAppWindow) {
         let imp = self.imp();
+        imp.refreshing.set(true);
         let brush_config = appwindow
             .engine_config()
             .read()
@@ -466,5 +487,6 @@ impl RnBrushPage {
                     .set_stroke_width(brush_config.textured_options.stroke_width);
             }
         }
+        imp.refreshing.set(false);
     }
 }

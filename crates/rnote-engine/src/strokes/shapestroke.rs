@@ -95,7 +95,7 @@ impl Transformable for ShapeStroke {
     fn scale(&mut self, scale: Vector2) {
         self.shape.scale(scale);
         // Using the geometric mean behaves the best when scaling non-uniformly.
-        let scale_scalar = (scale[0] * scale[1]).sqrt();
+        let scale_scalar = (scale[0].abs() * scale[1].abs()).sqrt();
         self.style
             .set_stroke_width(self.style.stroke_width() * scale_scalar);
     }

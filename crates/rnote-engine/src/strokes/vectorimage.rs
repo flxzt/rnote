@@ -165,18 +165,27 @@ impl VectorImage {
             1.0 - crop_edges.left - crop_edges.right,
             1.0 - crop_edges.top - crop_edges.bottom,
         );
+        let new_intrinsic_size = self.intrinsic_size * remaining;
+        let new_extents = old_extents * remaining;
+        if new_intrinsic_size[0] < 1.0
+            || new_intrinsic_size[1] < 1.0
+            || new_extents[0] < 1.0
+            || new_extents[1] < 1.0
+        {
+            return None;
+        }
         let local_offset = Vector2::new(
             (crop_edges.left - crop_edges.right) * 0.5 * old_extents[0],
             (crop_edges.top - crop_edges.bottom) * 0.5 * old_extents[1],
         );
 
         let mut rectangle = self.rectangle;
-        rectangle.cuboid.half_extents = old_extents * remaining * 0.5;
+        rectangle.cuboid.half_extents = new_extents * 0.5;
         rectangle.affine = rectangle.affine * DAffine2::from_translation(local_offset);
 
         Some(Self {
             svg_data: self.svg_data.clone(),
-            intrinsic_size: self.intrinsic_size * remaining,
+            intrinsic_size: new_intrinsic_size,
             crop_offset: self.crop_offset
                 + Vector2::new(
                     crop_edges.left * self.intrinsic_size[0],

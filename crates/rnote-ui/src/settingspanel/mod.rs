@@ -24,7 +24,7 @@ use rnote_engine::document::background::PatternStyle;
 use rnote_engine::document::format::{self, Format, PredefinedFormat};
 use rnote_engine::ext::GdkRGBAExt;
 use rnote_engine::pens::PenMode;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 mod imp {
     use super::*;
@@ -34,6 +34,7 @@ mod imp {
     pub(crate) struct RnSettingsPanel {
         pub(crate) temporary_format: RefCell<Format>,
         pub(crate) app_restart_toast_singleton: RefCell<Option<adw::Toast>>,
+        pub(crate) refreshing_format: Cell<bool>,
 
         #[template_child]
         pub(crate) settings_scroller: TemplateChild<ScrolledWindow>,
@@ -200,6 +201,9 @@ mod imp {
                     #[weak(rename_to=settings_panel)]
                     obj,
                     move |entry, _| {
+                        if settings_panel.imp().refreshing_format.get() {
+                            return;
+                        }
                         settings_panel
                             .imp()
                             .temporary_format
@@ -216,6 +220,9 @@ mod imp {
                     #[weak(rename_to=settings_panel)]
                     obj,
                     move |entry, _| {
+                        if settings_panel.imp().refreshing_format.get() {
+                            return;
+                        }
                         settings_panel
                             .imp()
                             .temporary_format
@@ -230,6 +237,9 @@ mod imp {
                 #[weak(rename_to=settings_panel)]
                 obj,
                 move |adj| {
+                    if settings_panel.imp().refreshing_format.get() {
+                        return;
+                    }
                     let dpi = adj.value();
                     settings_panel
                         .imp()
@@ -443,6 +453,7 @@ impl RnSettingsPanel {
         let canvas = appwindow.active_tab_canvas();
 
         if let Some(canvas) = canvas {
+            imp.refreshing_format.set(true);
             let format = canvas.engine_ref().document.config.format;
             *self.imp().temporary_format.borrow_mut() = format;
 
@@ -453,6 +464,7 @@ impl RnSettingsPanel {
                 .set_dpi_and_value_px(format.dpi(), format.width());
             imp.format_height_unitentry
                 .set_dpi_and_value_px(format.dpi(), format.height());
+            imp.refreshing_format.set(false);
         }
         // TODO: else insensitive  options
     }

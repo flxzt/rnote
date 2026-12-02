@@ -135,7 +135,7 @@ mod imp {
                     let current_page = strokecontentpreview.current_page();
                     let n_pages = strokecontentpreview.n_pages();
                     strokecontentpreview
-                        .set_current_page(current_page.saturating_add(1).min(n_pages - 1));
+                        .set_current_page(current_page.saturating_add(1).min(n_pages.saturating_sub(1)));
                 }
             ));
         }

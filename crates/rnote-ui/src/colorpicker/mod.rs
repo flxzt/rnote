@@ -9,8 +9,8 @@ pub(crate) use colorsetter::RnColorSetter;
 // Imports
 use crate::RnAppWindow;
 use gtk4::{
-    Button, ColorDialog, CompositeTemplate, Label, Widget, gdk, glib, glib::clone, prelude::*,
-    subclass::prelude::*,
+    Button, ColorDialog, CompositeTemplate, Label, ScrolledWindow, ToggleButton, Widget, gdk, glib,
+    glib::clone, prelude::*, subclass::prelude::*,
 };
 use once_cell::sync::Lazy;
 use rnote_compose::{Color, color};
@@ -45,9 +45,13 @@ mod imp {
         pub(crate) setters: RefCell<Vec<RnColorSetter>>,
 
         #[template_child]
+        pub(crate) setter_scroller: TemplateChild<ScrolledWindow>,
+        #[template_child]
         pub(crate) setter_rows_box: TemplateChild<gtk4::Box>,
         #[template_child]
         pub(crate) colordialog_button: TemplateChild<Button>,
+        #[template_child]
+        pub(crate) expand_rows_button: TemplateChild<ToggleButton>,
         #[template_child]
         pub(crate) active_color_label: TemplateChild<Label>,
     }
@@ -66,8 +70,10 @@ mod imp {
                 fill_color_pad: TemplateChild::default(),
                 setters: RefCell::new(Vec::new()),
 
+                setter_scroller: TemplateChild::default(),
                 setter_rows_box: TemplateChild::default(),
                 colordialog_button: TemplateChild::default(),
+                expand_rows_button: TemplateChild::default(),
                 active_color_label: TemplateChild::default(),
             }
         }
@@ -94,6 +100,16 @@ mod imp {
             let obj = self.obj();
 
             self.setup_setters();
+
+            self.expand_rows_button.connect_toggled(clone!(
+                #[weak(rename_to=colorpicker)]
+                obj,
+                move |btn| {
+                    let h = if btn.is_active() { 74 } else { 34 };
+                    colorpicker.imp().setter_scroller.set_min_content_height(h);
+                    colorpicker.imp().setter_scroller.set_max_content_height(h);
+                }
+            ));
 
             self.stroke_color_pad
                 .bind_property("color", &*obj, "stroke-color")

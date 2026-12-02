@@ -484,9 +484,13 @@ impl RnWorkspacesBar {
                     #[weak]
                     appwindow,
                     async move {
-                        let entry = workspacesbar
-                            .selected_workspacelistentry()
-                            .unwrap_or_default();
+                        let entry = crate::workspacebrowser::workspacesbar::RnWorkspaceListEntry::default();
+                        if let Some(selected) = workspacesbar.selected_workspacelistentry() {
+                            entry.set_dir(selected.dir());
+                            entry.set_icon(selected.icon());
+                            entry.set_color(selected.color());
+                            entry.set_name(selected.name());
+                        }
                         workspacesbar.push_workspace(entry);
 
                         // Popup the edit dialog after creation

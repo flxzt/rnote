@@ -18,6 +18,7 @@ mod imp {
     #[derive(Default, Debug, CompositeTemplate)]
     #[template(resource = "/com/github/flxzt/rnote/ui/penssidebar/toolspage.ui")]
     pub(crate) struct RnToolsPage {
+        pub(crate) refreshing: std::cell::Cell<bool>,
         #[template_child]
         pub(crate) toolstyle_verticalspace_toggle: TemplateChild<ToggleButton>,
         #[template_child]
@@ -139,10 +140,12 @@ impl RnToolsPage {
         let verticalspace_popover = imp.verticalspace_popover.get();
 
         imp.toolstyle_verticalspace_toggle.connect_toggled(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if toolspage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -160,10 +163,12 @@ impl RnToolsPage {
         ));
 
         imp.toolstyle_offsetcamera_toggle.connect_toggled(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if toolspage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -181,10 +186,12 @@ impl RnToolsPage {
         ));
 
         imp.toolstyle_zoom_toggle.connect_toggled(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if toolspage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -202,10 +209,12 @@ impl RnToolsPage {
         ));
 
         imp.toolstyle_laser_toggle.connect_toggled(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
             #[weak]
             appwindow,
             move |toggle| {
-                if !toggle.is_active() {
+                if toolspage.imp().refreshing.get() || !toggle.is_active() {
                     return;
                 }
                 appwindow
@@ -322,7 +331,10 @@ impl RnToolsPage {
                 entries
                     .flatten()
                     .map(|entry| entry.path())
-                    .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json")),
+                    .filter(|path| {
+                        path.is_file()
+                            && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+                    }),
             );
         }
 
@@ -539,6 +551,8 @@ impl RnToolsPage {
     }
 
     pub(crate) fn refresh_ui(&self, appwindow: &RnAppWindow) {
+        let imp = self.imp();
+        imp.refreshing.set(true);
         let tools_config = appwindow
             .engine_config()
             .read()
@@ -548,7 +562,6 @@ impl RnToolsPage {
 
         self.set_tool_style(tools_config.style);
 
-        let imp = self.imp();
         imp.verticalspace_limit_movement_vertical_bordersrow
             .set_active(
                 tools_config
@@ -561,5 +574,6 @@ impl RnToolsPage {
                     .verticalspace_tool_config
                     .limit_movement_horizontal_borders,
             );
+        imp.refreshing.set(false);
     }
 }

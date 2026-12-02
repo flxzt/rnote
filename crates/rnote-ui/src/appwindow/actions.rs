@@ -936,7 +936,10 @@ impl RnAppWindow {
 
                 print_op.connect_draw_page(clone!(move |_print_op, print_cx, page_no| {
                     let page_content = &pages_content[page_no as usize];
-                    let page_bounds = page_content.bounds.unwrap().loosened(margin);
+                    let Some(bounds) = page_content.bounds else {
+                        return;
+                    };
+                    let page_bounds = bounds.loosened(margin);
                     let print_scale = (print_cx.width() / page_bounds.extents()[0])
                         .min(print_cx.height() / page_bounds.extents()[1]);
                     let cairo_cx = print_cx.cairo_context();
@@ -1212,43 +1215,42 @@ impl RnAppWindow {
                             return;
                         }
 
-                        // Fetch the selected strokes as clipboard content (JSON)
-                        let receiver = canvas.engine_ref().fetch_clipboard_content();
-                        let (content, _widget_flags) = match receiver.await {
-                            Ok(Ok((content, widget_flags))) => (content, widget_flags),
-                            Ok(Err(e)) => {
-                                error!("Fetching sticker content failed, Err: {e:?}");
-                                appwindow
-                                    .overlays()
-                                    .dispatch_toast_error(&gettext("Save as sticker failed"));
-                                return;
-                            }
-                            Err(e) => {
-                                error!("Awaiting sticker content failed, Err: {e:?}");
-                                appwindow
-                                    .overlays()
-                                    .dispatch_toast_error(&gettext("Save as sticker failed"));
-                                return;
-                            }
-                        };
-
-                        // Find the StrokeContent JSON and the rendered PNG thumbnail.
-                        let mut json_bytes = None;
-                        let mut png_bytes = None;
-                        for (bytes, mime) in content {
-                            if mime == StrokeContent::MIME_TYPE {
-                                json_bytes = Some(bytes);
-                            } else if mime == "image/png" {
-                                png_bytes = Some(bytes);
-                            }
-                        }
-
-                        let Some(json_bytes) = json_bytes else {
+                        let Some(selection_content) =
+                            canvas.engine_ref().extract_selection_content()
+                        else {
                             appwindow.overlays().dispatch_toast_error(&gettext(
                                 "Save as sticker failed: no stroke data",
                             ));
                             return;
                         };
+
+                        let json_bytes = match serde_json::to_vec(&selection_content) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                error!("Serializing sticker content failed, Err: {e:?}");
+                                appwindow
+                                    .overlays()
+                                    .dispatch_toast_error(&gettext("Save as sticker failed"));
+                                return;
+                            }
+                        };
+
+                        let png_bytes = selection_content
+                            .gen_svg(false, false, false, 4.0)
+                            .ok()
+                            .flatten()
+                            .and_then(|svg| {
+                                let max_dim = svg.bounds.extents()[0].max(svg.bounds.extents()[1]);
+                                let scale = if max_dim > 0.0 {
+                                    (128.0 / max_dim).clamp(0.05, 4.0)
+                                } else {
+                                    1.0
+                                };
+                                svg.gen_image(scale).ok()
+                            })
+                            .and_then(|img| {
+                                img.into_encoded_bytes(image::ImageFormat::Png, None).ok()
+                            });
 
                         let stickers_dir = match crate::env::stickers_dir() {
                             Ok(d) => d,
@@ -1261,10 +1263,12 @@ impl RnAppWindow {
                             }
                         };
 
-                        // Save the sticker content and its thumbnail side by side.
+                        // Save the sticker content and its thumbnail side by side atomically.
                         let sticker_id = format!("sticker_{}", uuid::Uuid::new_v4());
                         let sticker_path = stickers_dir.join(format!("{sticker_id}.json"));
-                        if let Err(e) = std::fs::write(&sticker_path, &json_bytes) {
+                        if let Err(e) =
+                            rnote_engine::utils::atomic_save_to_file(&sticker_path, &json_bytes)
+                        {
                             error!("Failed to write sticker file, Err: {e:?}");
                             appwindow
                                 .overlays()
@@ -1273,7 +1277,10 @@ impl RnAppWindow {
                         }
                         if let Some(png_bytes) = png_bytes {
                             let thumbnail_path = stickers_dir.join(format!("{sticker_id}.png"));
-                            if let Err(e) = std::fs::write(&thumbnail_path, &png_bytes) {
+                            if let Err(e) = rnote_engine::utils::atomic_save_to_file(
+                                &thumbnail_path,
+                                &png_bytes,
+                            ) {
                                 error!("Failed to write sticker thumbnail, Err: {e:?}");
                             }
                         }
@@ -1514,6 +1521,8 @@ impl RnAppWindow {
             glib::spawn_future_local(clone!(
                 #[weak(rename_to=appwindow)]
                 self,
+                #[weak]
+                canvas,
                 async move {
                     debug!("Recognized clipboard content: svg image");
 
@@ -1650,11 +1659,11 @@ async fn collect_clipboard_data(input_stream: InputStream) -> Vec<u8> {
             )
             .await
         {
-            Ok((mut bytes, n)) => {
+            Ok((bytes, n)) => {
                 if n == 0 {
                     break;
                 }
-                acc.append(&mut bytes);
+                acc.extend_from_slice(&bytes[..n]);
             }
             Err(e) => {
                 error!("Failed to read clipboard input stream, Err: {e:?}");

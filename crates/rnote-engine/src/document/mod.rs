@@ -374,16 +374,29 @@ impl Document {
 }
 
 fn snap_to_grid(pos: Vector2, grid_size: Vector2) -> Vector2 {
+    if !grid_size[0].is_finite()
+        || !grid_size[1].is_finite()
+        || grid_size[0] <= 0.0
+        || grid_size[1] <= 0.0
+    {
+        return pos;
+    }
     let grid_pos = pos / grid_size;
     grid_size * grid_pos.round()
 }
 
 fn snap_to_line(pos: Vector2, line_spacing: f64) -> Vector2 {
+    if !line_spacing.is_finite() || line_spacing <= 0.0 {
+        return pos;
+    }
     let line_pos = pos[1] / line_spacing;
     Vector2::new(pos[0], line_spacing * line_pos.round())
 }
 
 fn snap_to_isometric_pattern(pos: Vector2, spacing: f64) -> Vector2 {
+    if !spacing.is_finite() || spacing <= 0.0 {
+        return pos;
+    }
     const SQRT_THREE: f64 = 1.7320508075688772;
 
     let column_width = spacing * SQRT_THREE;

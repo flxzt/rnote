@@ -19,17 +19,22 @@ pub enum PeriodicTaskResult {
     Quit,
 }
 
-#[derive(Debug, Clone)]
-pub struct PeriodicTaskHandle {
+#[derive(Debug)]
+struct PeriodicTaskHandleInner {
     tx: std::sync::mpsc::Sender<PeriodicTaskMsg>,
 }
 
-impl Drop for PeriodicTaskHandle {
+impl Drop for PeriodicTaskHandleInner {
     fn drop(&mut self) {
-        if let Err(e) = self.quit() {
+        if let Err(e) = self.tx.send(PeriodicTaskMsg::Quit) {
             error!("Could not quit periodic task while handle is being dropped, Err: {e:?}");
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct PeriodicTaskHandle {
+    inner: Arc<PeriodicTaskHandleInner>,
 }
 
 impl PeriodicTaskHandle {
@@ -63,23 +68,28 @@ impl PeriodicTaskHandle {
             }
         });
 
-        Self { tx }
+        Self {
+            inner: Arc::new(PeriodicTaskHandleInner { tx }),
+        }
     }
 
     pub fn change_timeout(&mut self, timeout: Duration) -> anyhow::Result<()> {
-        self.tx
+        self.inner
+            .tx
             .send(PeriodicTaskMsg::ChangeTimeout(timeout))
             .context("Sending `ChangeTimeout` message to periodic task failed.")
     }
 
     pub fn skip(&mut self) -> anyhow::Result<()> {
-        self.tx
+        self.inner
+            .tx
             .send(PeriodicTaskMsg::Skip)
             .context("Sending `Skip` message to periodic task failed.")
     }
 
     pub fn quit(&mut self) -> anyhow::Result<()> {
-        self.tx
+        self.inner
+            .tx
             .send(PeriodicTaskMsg::Quit)
             .context("Sending `Quit` message to periodic task failed.")
     }
@@ -116,21 +126,25 @@ pub enum OneOffTaskError {
     MsgErr(anyhow::Error),
 }
 
-#[derive(Debug, Clone)]
-pub struct OneOffTaskHandle {
+#[derive(Debug)]
+struct OneOffTaskHandleInner {
     msg_tx: std::sync::mpsc::Sender<OneOffTaskMsg>,
     timeout_reached: Arc<AtomicBool>,
 }
 
-impl Drop for OneOffTaskHandle {
+impl Drop for OneOffTaskHandleInner {
     fn drop(&mut self) {
-        match self.quit() {
-            Ok(()) | Err(OneOffTaskError::TimeoutReached) => {}
-            Err(e) => {
-                error!("Could not quit one off task while handle is being dropped, Err: {e:?}")
-            }
+        if !self.timeout_reached.load(Ordering::Relaxed)
+            && let Err(e) = self.msg_tx.send(OneOffTaskMsg::Quit)
+        {
+            error!("Could not quit one off task while handle is being dropped, Err: {e:?}");
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct OneOffTaskHandle {
+    inner: Arc<OneOffTaskHandleInner>,
 }
 
 impl OneOffTaskHandle {
@@ -175,8 +189,10 @@ impl OneOffTaskHandle {
         });
 
         Self {
-            msg_tx: tx,
-            timeout_reached,
+            inner: Arc::new(OneOffTaskHandleInner {
+                msg_tx: tx,
+                timeout_reached,
+            }),
         }
     }
 
@@ -184,7 +200,8 @@ impl OneOffTaskHandle {
         if self.timeout_reached() {
             return Err(OneOffTaskError::TimeoutReached);
         }
-        self.msg_tx
+        self.inner
+            .msg_tx
             .send(OneOffTaskMsg::ChangeAndResetTimeout(timeout))
             .map_err(|e| {
                 OneOffTaskError::MsgErr(anyhow::anyhow!(
@@ -197,11 +214,14 @@ impl OneOffTaskHandle {
         if self.timeout_reached() {
             return Err(OneOffTaskError::TimeoutReached);
         }
-        self.msg_tx.send(OneOffTaskMsg::ResetTimeout).map_err(|e| {
-            OneOffTaskError::MsgErr(anyhow::anyhow!(
-                "Sending `ResetTimeout` message to one off task failed, Err: {e:?}"
-            ))
-        })
+        self.inner
+            .msg_tx
+            .send(OneOffTaskMsg::ResetTimeout)
+            .map_err(|e| {
+                OneOffTaskError::MsgErr(anyhow::anyhow!(
+                    "Sending `ResetTimeout` message to one off task failed, Err: {e:?}"
+                ))
+            })
     }
 
     /// Replaces the task, resetting the timeout while doing so.
@@ -212,7 +232,8 @@ impl OneOffTaskHandle {
         if self.timeout_reached() {
             return Err(OneOffTaskError::TimeoutReached);
         }
-        self.msg_tx
+        self.inner
+            .msg_tx
             .send(OneOffTaskMsg::ReplaceTask(Box::new(task)))
             .map_err(|e| {
                 OneOffTaskError::MsgErr(anyhow::anyhow!(
@@ -225,14 +246,40 @@ impl OneOffTaskHandle {
         if self.timeout_reached() {
             return Err(OneOffTaskError::TimeoutReached);
         }
-        self.msg_tx.send(OneOffTaskMsg::Quit).map_err(|e| {
-            OneOffTaskError::MsgErr(anyhow::anyhow!(
-                "Sending `Quit` message to one off task failed, Err: {e:?}"
-            ))
-        })
+        self.inner
+            .msg_tx
+            .send(OneOffTaskMsg::Quit)
+            .map_err(|e| {
+                OneOffTaskError::MsgErr(anyhow::anyhow!(
+                    "Sending `Quit` message to one off task failed, Err: {e:?}"
+                ))
+            })
     }
 
     pub fn timeout_reached(&self) -> bool {
-        self.timeout_reached.load(Ordering::Relaxed)
+        self.inner.timeout_reached.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloning_and_dropping_task_handles_keeps_thread_alive() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let ran_c = Arc::clone(&ran);
+        let mut handle = OneOffTaskHandle::new(
+            move || {
+                ran_c.store(true, Ordering::SeqCst);
+            },
+            Duration::from_millis(60),
+        );
+        let cloned = handle.clone();
+        drop(cloned);
+        // Thread must still accept messages and execute after the clone is dropped.
+        assert!(handle.reset_timeout().is_ok());
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(ran.load(Ordering::SeqCst));
     }
 }

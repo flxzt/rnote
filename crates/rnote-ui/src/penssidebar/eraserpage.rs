@@ -12,6 +12,7 @@ mod imp {
     #[derive(Default, Debug, CompositeTemplate)]
     #[template(resource = "/com/github/flxzt/rnote/ui/penssidebar/eraserpage.ui")]
     pub(crate) struct RnEraserPage {
+        pub(crate) refreshing: std::cell::Cell<bool>,
         #[template_child]
         pub(crate) eraserstyle_trash_colliding_strokes_toggle: TemplateChild<ToggleButton>,
         #[template_child]
@@ -110,10 +111,12 @@ impl RnEraserPage {
 
         imp.eraserstyle_trash_colliding_strokes_toggle
             .connect_toggled(clone!(
+                #[weak(rename_to=eraserpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |toggle| {
-                    if !toggle.is_active() {
+                    if eraserpage.imp().refreshing.get() || !toggle.is_active() {
                         return;
                     }
                     appwindow
@@ -127,10 +130,12 @@ impl RnEraserPage {
 
         imp.eraserstyle_split_colliding_strokes_toggle
             .connect_toggled(clone!(
+                #[weak(rename_to=eraserpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |toggle| {
-                    if !toggle.is_active() {
+                    if eraserpage.imp().refreshing.get() || !toggle.is_active() {
                         return;
                     }
                     appwindow
@@ -157,9 +162,14 @@ impl RnEraserPage {
         imp.stroke_width_picker.connect_notify_local(
             Some("stroke-width"),
             clone!(
+                #[weak(rename_to=eraserpage)]
+                self,
                 #[weak]
                 appwindow,
                 move |picker, _| {
+                    if eraserpage.imp().refreshing.get() {
+                        return;
+                    }
                     let stroke_width = picker.stroke_width();
                     appwindow
                         .engine_config()
@@ -174,6 +184,7 @@ impl RnEraserPage {
 
     pub(crate) fn refresh_ui(&self, appwindow: &RnAppWindow) {
         let imp = self.imp();
+        imp.refreshing.set(true);
 
         let eraser_config = appwindow
             .engine_config()
@@ -186,5 +197,6 @@ impl RnEraserPage {
             .set_stroke_width(eraser_config.width);
 
         self.set_eraser_style(eraser_config.style);
+        imp.refreshing.set(false);
     }
 }

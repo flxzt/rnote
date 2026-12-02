@@ -89,8 +89,8 @@ pub fn render_html_graphic(
     width: f64,
     height: f64,
 ) -> anyhow::Result<Stroke> {
-    let w = width.clamp(32.0, 4096.0);
-    let h = height.clamp(32.0, 4096.0);
+    let w = if width.is_finite() { width } else { 400.0 }.clamp(32.0, 4096.0);
+    let h = if height.is_finite() { height } else { 300.0 }.clamp(32.0, 4096.0);
 
     // Fast path: pure static SVG with no JavaScript, custom CSS rules, or surrounding HTML.
     if js.trim().is_empty()
@@ -137,7 +137,7 @@ pub fn render_html_graphic(
     let size_arg = format!("--window-size={w_px},{h_px}");
     let url_arg = format!("file://{}", html_path.display());
 
-    let output = Command::new(browser)
+    let mut child = Command::new(browser)
         .args([
             "--headless",
             "--no-sandbox",
@@ -148,13 +148,49 @@ pub fn render_html_graphic(
             &screenshot_arg,
             &url_arg,
         ])
-        .output()?;
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
 
-    if !output.status.success() || !png_path.exists() {
+    let stderr_handle = child.stderr.take().map(|mut err_pipe| {
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            let _ = err_pipe.read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    });
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let status = loop {
+        match child.try_wait()? {
+            Some(status) => break status,
+            None => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if let Some(h) = stderr_handle {
+                        let _ = h.join();
+                    }
+                    anyhow::bail!(
+                        "Headless browser '{}' timed out after 15s rendering HTML graphic",
+                        browser
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+    };
+
+    let stderr = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+
+    if !status.success() || !png_path.exists() {
         anyhow::bail!(
             "Headless browser '{}' failed to render HTML graphic: {}",
             browser,
-            String::from_utf8_lossy(&output.stderr)
+            stderr
         );
     }
 

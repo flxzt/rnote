@@ -337,6 +337,24 @@ impl PenBehaviour for Typewriter {
                     widget_flags.redraw = true;
                     return widget_flags;
                 }
+                let mut became_editing = false;
+                if let Some(Stroke::TextStroke(textstroke)) =
+                    engine_view.store.get_stroke_ref(*stroke_key)
+                    && !textstroke.editing
+                    && let Some(Stroke::TextStroke(textstroke)) =
+                        engine_view.store.get_stroke_mut(*stroke_key)
+                {
+                    textstroke.editing = true;
+                    became_editing = true;
+                }
+                if became_editing {
+                    engine_view.store.update_geometry_for_stroke(*stroke_key);
+                    engine_view.store.regenerate_rendering_for_stroke(
+                        *stroke_key,
+                        engine_view.camera.viewport(),
+                        engine_view.camera.image_scale(),
+                    );
+                }
                 match modify_state {
                     ModifyState::Selecting {
                         selection_cursor, ..

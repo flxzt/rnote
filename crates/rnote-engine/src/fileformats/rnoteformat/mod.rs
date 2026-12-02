@@ -36,6 +36,9 @@ fn compress_to_gzip(to_compress: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
 
 /// Decompress from gzip.
 fn decompress_from_gzip(compressed: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
+    const MAX_PREALLOC_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_DECOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
+
     // Optimization for the gzip format, defined by RFC 1952
     // capacity of the vector defined by the size of the uncompressed data
     // given in little endian format, by the last 4 bytes of "compressed"
@@ -53,13 +56,20 @@ fn decompress_from_gzip(compressed: &[u8]) -> Result<Vec<u8>, anyhow::Error> {
                     .context("Failed to get the size of the decompressed data")
             })?;
         decompressed_size.copy_from_slice(&compressed[idx_start..]);
-        // u32 -> usize to avoid issues on 32-bit architectures
-        // also more reasonable since the uncompressed size is given by 4 bytes
-        Vec::with_capacity(u32::from_le_bytes(decompressed_size) as usize)
+        // Cap initial capacity so malformed/crafted trailers cannot trigger huge upfront allocations.
+        let hint = (u32::from_le_bytes(decompressed_size) as usize).min(MAX_PREALLOC_BYTES);
+        Vec::with_capacity(hint)
     };
 
-    let mut decoder = flate2::read::MultiGzDecoder::new(compressed);
-    decoder.read_to_end(&mut bytes)?;
+    let decoder = flate2::read::MultiGzDecoder::new(compressed);
+    decoder
+        .take(MAX_DECOMPRESSED_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_DECOMPRESSED_BYTES {
+        return Err(anyhow::anyhow!(
+            "Decompressed data exceeds maximum allowed size of {MAX_DECOMPRESSED_BYTES} bytes"
+        ));
+    }
     Ok(bytes)
 }
 
@@ -92,16 +102,23 @@ impl FileFormatLoader for RnoteFile {
         .context("deserializing RnotefileWrapper from bytes failed.")?;
         debug!("loading rnote file v'{}'", wrapper.version);
 
+        // Strip prerelease/build metadata so versions like 0.15.0-beta match >=0.15.0.
+        let normalized_version = semver::Version::new(
+            wrapper.version.major,
+            wrapper.version.minor,
+            wrapper.version.patch,
+        );
+
         // Conversions for older file format versions happen here
         if semver::VersionReq::parse(">=0.15.0")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&normalized_version)
         {
             ijson::from_value::<RnoteFileMaj0Min15>(&wrapper.data)
                 .context("deserializing RnoteFileMaj0Min15 failed.")
         } else if semver::VersionReq::parse(">=0.13.0")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&normalized_version)
         {
             ijson::from_value::<RnoteFileMaj0Min13>(&wrapper.data)
                 .context("deserializing RnoteFileMaj0Min13 failed.")
@@ -109,7 +126,7 @@ impl FileFormatLoader for RnoteFile {
                 .context("converting RnoteFileMaj0Min13 to newest file version failed.")
         } else if semver::VersionReq::parse(">=0.9.0")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&normalized_version)
         {
             ijson::from_value::<RnoteFileMaj0Min9>(&wrapper.data)
                 .context("deserializing RnoteFileMaj0Min9 failed.")
@@ -118,7 +135,7 @@ impl FileFormatLoader for RnoteFile {
                 .context("converting RnoteFileMaj0Min9 to newest file version failed.")
         } else if semver::VersionReq::parse(">=0.5.10")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&normalized_version)
         {
             ijson::from_value::<RnoteFileMaj0Min6>(&wrapper.data)
                 .context("deserializing RnoteFileMaj0Min6 failed.")
@@ -128,7 +145,7 @@ impl FileFormatLoader for RnoteFile {
                 .context("converting RnoteFileMaj0Min6 to newest file version failed.")
         } else if semver::VersionReq::parse(">=0.5.9")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&normalized_version)
         {
             ijson::from_value::<RnoteFileMaj0Min5Patch9>(&wrapper.data)
                 .context("deserializing RnoteFileMaj0Min5Patch9 failed.")
@@ -139,7 +156,7 @@ impl FileFormatLoader for RnoteFile {
                 .context("converting RnoteFileMaj0Min5Patch9 to newest file version failed.")
         } else if semver::VersionReq::parse(">=0.5.0")
             .unwrap()
-            .matches(&wrapper.version)
+            .matches(&normalized_version)
         {
             ijson::from_value::<RnoteFileMaj0Min5Patch8>(&wrapper.data)
                 .context("deserializing RnoteFileMaj0Min5Patch8 failed")
@@ -170,5 +187,16 @@ impl FileFormatSaver for RnoteFile {
         .context("compressing bytes failed.")?;
 
         Ok(compressed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decompress_rejects_short_input() {
+        assert!(decompress_from_gzip(&[1, 2, 3]).is_err());
+        assert!(decompress_from_gzip(&[]).is_err());
     }
 }

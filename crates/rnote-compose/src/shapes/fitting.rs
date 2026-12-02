@@ -4,7 +4,7 @@
 //! freehand stroke: the rough stroke is then replaced by the shape that
 //! matches it best.
 
-use super::{CubicBezier, Ellipse, Line, Polygon, Rectangle, Shape};
+use super::{Arrow, CubicBezier, Ellipse, Line, Polygon, Rectangle, Shape};
 use p2d::glamx::DAffine2;
 use p2d::math::Vector2;
 use p2d::shape::Cuboid;
@@ -75,6 +75,9 @@ pub fn fit_shape(points: &[Vector2]) -> Option<Shape> {
     } else {
         if let Some((shape, error)) = fit_line(fit_points) {
             consider(error, 0.0, shape);
+        }
+        if let Some((shape, error)) = fit_arrow(fit_points) {
+            consider(error, 0.001, shape);
         }
         if let Some((shape, error)) = fit_arc(fit_points) {
             consider(error, 0.004, shape);
@@ -282,6 +285,92 @@ pub fn snap_octant_angle(angle: f64, tolerance: f64) -> f64 {
     } else {
         angle
     }
+}
+
+/// Snaps an angle to multiples of 15° (PI/12), with stronger preference for 45° multiples.
+pub fn snap_angle_15deg(angle: f64) -> f64 {
+    let octant = snap_octant_angle(angle, 0.08);
+    if (octant - angle).abs() > 1e-9 {
+        return octant;
+    }
+    let step = std::f64::consts::PI / 12.0;
+    let nearest = (angle / step).round() * step;
+    if (angle - nearest).abs() <= 0.045 {
+        nearest
+    } else {
+        angle
+    }
+}
+
+fn fit_arrow(points: &[Vector2]) -> Option<(Shape, f64)> {
+    if points.len() < 8 {
+        return None;
+    }
+    let total_len = polyline_length(points);
+    if total_len < MIN_PATH_LENGTH * 1.4 {
+        return None;
+    }
+
+    // Find the first sharp reversal in the second half of the stroke (the arrow tip).
+    let start_idx = points.len() / 2;
+    let mut best: Option<(Shape, f64)> = None;
+    for k in start_idx..(points.len() - 2) {
+        let prev_dir = points[k] - points[k - 1];
+        let next_dir = points[k + 1] - points[k];
+        let p_len = prev_dir.length();
+        let n_len = next_dir.length();
+        if p_len < 1e-6 || n_len < 1e-6 {
+            continue;
+        }
+        let cos_turn = prev_dir.dot(next_dir) / (p_len * n_len);
+        // Sharp reversal (> ~110 degrees) marks transition from shaft to arrowhead.
+        if cos_turn > -0.34 {
+            continue;
+        }
+
+        let shaft = &points[..=k];
+        let tail = &points[k..];
+        let tail_len = polyline_length(tail);
+        if tail_len < 8.0 || tail_len > 0.55 * total_len {
+            continue;
+        }
+        let Some((Shape::Line(shaft_line), shaft_err)) = fit_line(shaft) else {
+            continue;
+        };
+        let shaft_vec = shaft_line.end - shaft_line.start;
+        let shaft_len = shaft_vec.length();
+        if shaft_len < 28.0 {
+            continue;
+        }
+        let shaft_dir = shaft_vec / shaft_len;
+        let tip = shaft_line.end;
+
+        let mut max_wing_dist = 0.0_f64;
+        let mut has_back_wing = false;
+        for &pt in &tail[1..] {
+            let rel = pt - tip;
+            let dist = rel.length();
+            max_wing_dist = max_wing_dist.max(dist);
+            if dist > 6.0 && rel.dot(shaft_dir) < -0.15 * dist {
+                has_back_wing = true;
+            }
+        }
+        if !has_back_wing || max_wing_dist > 0.45 * shaft_len {
+            continue;
+        }
+
+        let score = shaft_err;
+        if best.as_ref().is_none_or(|(_, b_err)| score < *b_err) {
+            best = Some((
+                Shape::Arrow(Arrow {
+                    start: shaft_line.start,
+                    tip,
+                }),
+                score,
+            ));
+        }
+    }
+    best
 }
 
 fn fit_line(points: &[Vector2]) -> Option<(Shape, f64)> {
@@ -1130,5 +1219,20 @@ mod tests {
             Vector2::new(41.0, 181.0),
         ];
         assert!(!is_convex(&star));
+    }
+
+    #[test]
+    fn recognizes_single_stroke_arrow() {
+        // Shaft from (0, 100) to (160, 100), then backward wing to (140, 82)
+        let mut points: Vec<Vector2> = (0..=20)
+            .map(|i| Vector2::new(i as f64 * 8.0, 100.0))
+            .collect();
+        points.extend([
+            Vector2::new(152.0, 92.0),
+            Vector2::new(142.0, 84.0),
+            Vector2::new(134.0, 78.0),
+        ]);
+        let shape = fit_shape(&points).expect("arrow shape");
+        assert!(matches!(shape, Shape::Arrow(_)), "got {shape:?}");
     }
 }

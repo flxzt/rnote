@@ -24,6 +24,8 @@ pub enum ToolStyle {
     Zoom,
     #[serde(rename = "laser")]
     Laser,
+    #[serde(rename = "htmlartifact")]
+    HtmlArtifact,
 }
 
 impl Default for ToolStyle {

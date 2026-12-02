@@ -257,6 +257,9 @@ async fn handle_request_on_main(
                     y,
                     width,
                     height,
+                    animated,
+                    fps,
+                    duration_ms,
                 } => {
                     let w = width.unwrap_or(400.0);
                     let h = height.unwrap_or(300.0);
@@ -266,7 +269,7 @@ async fn handle_request_on_main(
                         ))
                     } else {
                         let rendered = blocking::unblock(move || {
-                            rnote_engine::mcp::render_html_graphic_at(
+                            rnote_engine::mcp::render_html_artifact_at(
                                 &html,
                                 &css,
                                 &js,
@@ -274,6 +277,9 @@ async fn handle_request_on_main(
                                 y,
                                 w,
                                 h,
+                                animated,
+                                fps.unwrap_or(15),
+                                duration_ms.unwrap_or(3000),
                             )
                         })
                         .await;
@@ -283,6 +289,58 @@ async fn handle_request_on_main(
                             }
                             Err(e) => Err(e),
                         }
+                    }
+                }
+                rnote_engine::mcp::McpMutation::UpdateHtmlGraphic {
+                    stroke_id,
+                    html,
+                    css,
+                    js,
+                    width,
+                    height,
+                    animated,
+                    fps,
+                    duration_ms,
+                } => {
+                    let spec = rnote_engine::mcp::prepare_update_html_graphic(
+                        &canvas.engine_ref(),
+                        stroke_id,
+                        html,
+                        css,
+                        js,
+                        width,
+                        height,
+                        animated,
+                        fps,
+                        duration_ms,
+                    );
+                    match spec {
+                        Ok(spec) => {
+                            let rendered = blocking::unblock(move || {
+                                rnote_engine::mcp::render_html_artifact_at(
+                                    &spec.html,
+                                    &spec.css,
+                                    &spec.js,
+                                    spec.x,
+                                    spec.y,
+                                    spec.width,
+                                    spec.height,
+                                    spec.animated,
+                                    spec.fps,
+                                    spec.duration_ms,
+                                )
+                            })
+                            .await;
+                            match rendered {
+                                Ok(stroke) => rnote_engine::mcp::replace_rendered_stroke(
+                                    &mut canvas.engine_mut(),
+                                    stroke_id,
+                                    stroke,
+                                ),
+                                Err(e) => Err(e),
+                            }
+                        }
+                        Err(e) => Err(e),
                     }
                 }
                 other => apply_mutation(&mut canvas.engine_mut(), other),

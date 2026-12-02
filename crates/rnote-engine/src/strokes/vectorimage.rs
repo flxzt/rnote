@@ -5,6 +5,7 @@ use super::{Content, CropEdges, Stroke};
 use crate::Image;
 use crate::document::Format;
 use crate::engine::import::{PdfImportPageSpacing, PdfImportPrefs};
+use crate::html_render::HtmlArtifactSource;
 use crate::svg::USVG_FONTDB;
 use crate::{Drawable, Svg};
 use anyhow::anyhow;
@@ -41,6 +42,9 @@ pub struct VectorImage {
     pub crop_offset: Vector2,
     #[serde(rename = "rectangle")]
     pub rectangle: Rectangle,
+    /// Optional HTML/SVG source when created as an editable HTML/SVG artifact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html_source: Option<HtmlArtifactSource>,
 }
 
 impl Default for VectorImage {
@@ -50,6 +54,7 @@ impl Default for VectorImage {
             intrinsic_size: Vector2::ZERO,
             crop_offset: Vector2::ZERO,
             rectangle: Rectangle::default(),
+            html_source: None,
         }
     }
 }
@@ -192,6 +197,7 @@ impl VectorImage {
                     crop_edges.top * self.intrinsic_size[1],
                 ),
             rectangle,
+            html_source: None,
         })
     }
 
@@ -260,6 +266,7 @@ impl VectorImage {
             intrinsic_size,
             crop_offset: Vector2::ZERO,
             rectangle,
+            html_source: None,
         })
     }
 

@@ -1,4 +1,5 @@
 // Modules
+pub(crate) mod artifact_editor;
 pub(crate) mod crop;
 pub(crate) mod export;
 pub(crate) mod import;

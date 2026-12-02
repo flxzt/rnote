@@ -90,6 +90,21 @@
           </object>
         </child>
         <child>
+          <object class="GtkToggleButton" id="toolstyle_htmlartifact_toggle">
+            <property name="tooltip_text" translatable="yes">HTML / Code Artifact Editor</property>
+            <property name="group">toolstyle_verticalspace_toggle</property>
+            <property name="icon-name">document-edit-symbolic</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkSeparator">
+            <property name="orientation">horizontal</property>
+          </object>
+        </child>
+        <child>
           <object class="GtkMenuButton" id="stickers_menubutton">
             <property name="icon-name">sticker-symbolic</property>
             <property name="direction">right</property>

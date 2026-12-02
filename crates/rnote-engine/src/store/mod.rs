@@ -30,6 +30,15 @@ slotmap::new_key_type! {
     pub struct StrokeKey;
 }
 
+impl StrokeStore {
+    /// Returns `true` if any non-trashed stroke in the store has multi-frame animation.
+    pub fn has_animated_strokes(&self) -> bool {
+        self.stroke_components.iter().any(|(key, stroke)| {
+            !self.trashed(key).unwrap_or(true) && stroke.is_animated()
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename = "history_entry")]
 pub struct HistoryEntry {

@@ -948,6 +948,17 @@ impl RnAiChatPanel {
                                         .get("height")
                                         .and_then(|v| v.as_f64())
                                         .unwrap_or(300.0);
+                                    let animated = args.get("animated").and_then(|v| v.as_bool());
+                                    let fps = args
+                                        .get("fps")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n.clamp(1, 30) as u8)
+                                        .unwrap_or(15);
+                                    let duration_ms = args
+                                        .get("duration_ms")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n.clamp(250, 15_000) as u32)
+                                        .unwrap_or(3000);
                                     if html.is_empty()
                                         || !x.is_finite()
                                         || !y.is_finite()
@@ -959,7 +970,7 @@ impl RnAiChatPanel {
                                         ))
                                     } else {
                                         let rendered = blocking::unblock(move || {
-                                            rnote_engine::mcp::render_html_graphic_at(
+                                            rnote_engine::mcp::render_html_artifact_at(
                                                 &html,
                                                 &css,
                                                 &js,
@@ -967,6 +978,9 @@ impl RnAiChatPanel {
                                                 y,
                                                 width,
                                                 height,
+                                                animated,
+                                                fps,
+                                                duration_ms,
                                             )
                                         })
                                         .await;
@@ -986,6 +1000,92 @@ impl RnAiChatPanel {
                                             }
                                             Err(e) => Err(e),
                                         }
+                                    }
+                                }
+                                Ok(args) if tc.function.name == "rnote_update_html_graphic" => {
+                                    let stroke_id = args
+                                        .get("stroke_id")
+                                        .and_then(|v| v.as_u64());
+                                    let html = args
+                                        .get("html")
+                                        .and_then(|v| v.as_str())
+                                        .map(ToString::to_string);
+                                    let css = args
+                                        .get("css")
+                                        .and_then(|v| v.as_str())
+                                        .map(ToString::to_string);
+                                    let js = args
+                                        .get("js")
+                                        .and_then(|v| v.as_str())
+                                        .map(ToString::to_string);
+                                    let width = args.get("width").and_then(|v| v.as_f64());
+                                    let height = args.get("height").and_then(|v| v.as_f64());
+                                    let animated = args.get("animated").and_then(|v| v.as_bool());
+                                    let fps = args
+                                        .get("fps")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n.clamp(1, 30) as u8);
+                                    let duration_ms = args
+                                        .get("duration_ms")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|n| n.clamp(250, 15_000) as u32);
+                                    if let Some(stroke_id) = stroke_id {
+                                        let spec = {
+                                            let engine = canvas.engine_ref();
+                                            rnote_engine::mcp::prepare_update_html_graphic(
+                                                &engine,
+                                                stroke_id,
+                                                html,
+                                                css,
+                                                js,
+                                                width,
+                                                height,
+                                                animated,
+                                                fps,
+                                                duration_ms,
+                                            )
+                                        };
+                                        match spec {
+                                            Ok(spec) => {
+                                                let rendered = blocking::unblock(move || {
+                                                    rnote_engine::mcp::render_html_artifact_at(
+                                                        &spec.html,
+                                                        &spec.css,
+                                                        &spec.js,
+                                                        spec.x,
+                                                        spec.y,
+                                                        spec.width,
+                                                        spec.height,
+                                                        spec.animated,
+                                                        spec.fps,
+                                                        spec.duration_ms,
+                                                    )
+                                                })
+                                                .await;
+                                                if panel.imp().generation.get() != generation {
+                                                    return;
+                                                }
+                                                match rendered {
+                                                    Ok(stroke) => {
+                                                        let mut engine = canvas.engine_mut();
+                                                        rnote_engine::mcp::replace_rendered_stroke(
+                                                            &mut engine,
+                                                            stroke_id,
+                                                            stroke,
+                                                        )
+                                                        .and_then(|(res, flags)| {
+                                                            Ok((serde_json::to_value(res)?, flags))
+                                                        })
+                                                    }
+                                                    Err(e) => Err(e),
+                                                }
+                                            }
+                                            Err(e) => Err(e),
+                                        }
+                                    } else {
+                                        Err(anyhow::anyhow!(
+                                            "Missing 'stroke_id' parameter for rnote_update_html_graphic"
+                                        ))
                                     }
                                 }
                                 Ok(args) => {

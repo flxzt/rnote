@@ -24,6 +24,8 @@ pub struct WidgetFlags {
     pub hide_redo: Option<bool>,
     /// Changes whether text input in the UI toolkit should be enabled.
     pub enable_text_input: Option<bool>,
+    /// Requests opening the HTML/code artifact editor for `(stroke_key, [x, y])`.
+    pub open_artifact_editor: Option<(Option<crate::store::StrokeKey>, [i32; 2])>,
 }
 
 impl Default for WidgetFlags {
@@ -40,6 +42,7 @@ impl Default for WidgetFlags {
             hide_undo: None,
             hide_redo: None,
             enable_text_input: None,
+            open_artifact_editor: None,
         }
     }
 }
@@ -71,6 +74,9 @@ impl std::ops::BitOrAssign for WidgetFlags {
         }
         if rhs.enable_text_input.is_some() {
             self.enable_text_input = rhs.enable_text_input;
+        }
+        if rhs.open_artifact_editor.is_some() {
+            self.open_artifact_editor = rhs.open_artifact_editor;
         }
     }
 }

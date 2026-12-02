@@ -40,6 +40,8 @@ pub struct RenderComponent {
     pub(super) images: Vec<Image>,
     #[cfg(feature = "ui")]
     pub(super) rendernodes: Vec<gtk4::gsk::RenderNode>,
+    #[cfg(feature = "ui")]
+    pub(super) animation_rendernodes: Vec<gtk4::gsk::RenderNode>,
 }
 
 impl Default for RenderComponent {
@@ -50,6 +52,8 @@ impl Default for RenderComponent {
             images: vec![],
             #[cfg(feature = "ui")]
             rendernodes: vec![],
+            #[cfg(feature = "ui")]
+            animation_rendernodes: vec![],
         }
     }
 }
@@ -166,6 +170,12 @@ impl StrokeStore {
                     match Image::images_to_rendernodes(&images) {
                         Ok(rendernodes) => {
                             render_comp.rendernodes = rendernodes;
+                            render_comp.animation_rendernodes = match stroke.as_ref() {
+                                Stroke::BitmapImage(bi) if bi.animation_frames.len() > 1 => {
+                                    bi.build_animation_rendernodes()
+                                }
+                                _ => Vec::new(),
+                            };
                             render_comp.images = images;
                             render_comp.state = RenderCompState::Complete;
                             render_comp.generation = render_comp.generation.wrapping_add(1);
@@ -435,6 +445,13 @@ impl StrokeStore {
         key: StrokeKey,
         images: GeneratedContentImages,
     ) {
+        #[cfg(feature = "ui")]
+        let anim_nodes = match self.stroke_components.get(key).map(|s| s.as_ref()) {
+            Some(Stroke::BitmapImage(bi)) if bi.animation_frames.len() > 1 => {
+                bi.build_animation_rendernodes()
+            }
+            _ => Vec::new(),
+        };
         if let Some(render_comp) = self.render_components.get_mut(key) {
             match images {
                 GeneratedContentImages::Partial { images, viewport } => {
@@ -465,6 +482,7 @@ impl StrokeStore {
                     match Image::images_to_rendernodes(&images) {
                         Ok(rendernodes) => {
                             render_comp.rendernodes = rendernodes;
+                            render_comp.animation_rendernodes = anim_nodes;
                             render_comp.images = images;
                             render_comp.state = RenderCompState::Complete;
                             render_comp.generation = render_comp.generation.wrapping_add(1);
@@ -552,8 +570,17 @@ impl StrokeStore {
                 );
             }
 
-            for rendernode in render_comp.rendernodes.iter() {
-                snapshot.append_node(rendernode);
+            if render_comp.animation_rendernodes.len() > 1
+                && let Stroke::BitmapImage(bi) = stroke.as_ref()
+            {
+                let idx = bi
+                    .current_frame_index()
+                    .min(render_comp.animation_rendernodes.len() - 1);
+                snapshot.append_node(&render_comp.animation_rendernodes[idx]);
+            } else {
+                for rendernode in render_comp.rendernodes.iter() {
+                    snapshot.append_node(rendernode);
+                }
             }
         }
     }

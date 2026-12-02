@@ -5,6 +5,7 @@ use crate::Drawable;
 use crate::Image;
 use crate::document::Format;
 use crate::engine::import::{PdfImportPageSpacing, PdfImportPrefs};
+use crate::html_render::HtmlArtifactSource;
 use anyhow::anyhow;
 use hayro::{hayro_interpret, hayro_syntax, vello_cpu};
 use kurbo::Shape;
@@ -31,6 +32,15 @@ pub struct BitmapImage {
     pub image: Image,
     #[serde(rename = "rectangle")]
     pub rectangle: Rectangle,
+    /// Optional HTML/CSS/JS source when created as an editable HTML artifact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html_source: Option<HtmlArtifactSource>,
+    /// Optional multi-frame animation images (first frame is `image`).
+    #[serde(skip)]
+    pub animation_frames: Vec<Image>,
+    /// Frame rate for `animation_frames`.
+    #[serde(skip)]
+    pub animation_fps: u8,
 }
 
 impl Default for BitmapImage {
@@ -38,6 +48,9 @@ impl Default for BitmapImage {
         Self {
             image: Image::default(),
             rectangle: Rectangle::default(),
+            html_source: None,
+            animation_frames: Vec::new(),
+            animation_fps: 15,
         }
     }
 }
@@ -100,12 +113,11 @@ impl Transformable for BitmapImage {
 }
 
 impl BitmapImage {
-    pub fn from_image_bytes(
-        bytes: &[u8],
+    pub fn from_image(
+        image: Image,
         pos: Vector2,
         size_option: ImageSizeOption,
-    ) -> Result<Self, anyhow::Error> {
-        let image = Image::try_from_encoded_bytes(bytes)?;
+    ) -> Self {
         let initial_size = Vector2::new(image.pixel_width as f64, image.pixel_height as f64);
         let (size, resize_ratio) = match size_option {
             ImageSizeOption::RespectOriginalSize => (initial_size, 1.0f64),
@@ -123,7 +135,50 @@ impl BitmapImage {
             affine: transform,
         };
 
-        Ok(Self { image, rectangle })
+        Self {
+            image,
+            rectangle,
+            ..Default::default()
+        }
+    }
+
+    pub fn from_image_bytes(
+        bytes: &[u8],
+        pos: Vector2,
+        size_option: ImageSizeOption,
+    ) -> Result<Self, anyhow::Error> {
+        let image = Image::try_from_encoded_bytes(bytes)?;
+        Ok(Self::from_image(image, pos, size_option))
+    }
+
+    /// Returns the active frame index for animated bitmap artifacts.
+    pub fn current_frame_index(&self) -> usize {
+        if self.animation_frames.len() <= 1 {
+            return 0;
+        }
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let elapsed_ms = EPOCH
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis();
+        let fps = self.animation_fps.max(1) as u128;
+        ((elapsed_ms * fps) / 1000) as usize % self.animation_frames.len()
+    }
+
+    /// Builds GPU-backed `gsk::RenderNode`s for every animation frame at the current bounds.
+    #[cfg(feature = "ui")]
+    pub fn build_animation_rendernodes(&self) -> Vec<gtk4::gsk::RenderNode> {
+        if self.animation_frames.len() <= 1 {
+            return Vec::new();
+        }
+        self.animation_frames
+            .iter()
+            .filter_map(|frame| {
+                let mut f = frame.clone();
+                f.rectangle = self.rectangle;
+                f.to_rendernode().ok()
+            })
+            .collect()
     }
 
     /// Returns a copy of this image with the given edges cropped off.
@@ -178,6 +233,7 @@ impl BitmapImage {
         Some(Self {
             image: new_image,
             rectangle,
+            ..Default::default()
         })
     }
 
@@ -316,7 +372,11 @@ mod tests {
             Vector2::new(width as f64 * 0.5, height as f64 * 0.5),
         );
 
-        BitmapImage { image, rectangle }
+        BitmapImage {
+            image,
+            rectangle,
+            ..Default::default()
+        }
     }
 
     #[test]

@@ -28,6 +28,8 @@ mod imp {
         #[template_child]
         pub(crate) toolstyle_laser_toggle: TemplateChild<ToggleButton>,
         #[template_child]
+        pub(crate) toolstyle_htmlartifact_toggle: TemplateChild<ToggleButton>,
+        #[template_child]
         pub(crate) verticalspace_menubutton: TemplateChild<MenuButton>,
         #[template_child]
         pub(crate) verticalspace_popover: TemplateChild<Popover>,
@@ -112,6 +114,8 @@ impl RnToolsPage {
             Some(ToolStyle::Zoom)
         } else if imp.toolstyle_laser_toggle.is_active() {
             Some(ToolStyle::Laser)
+        } else if imp.toolstyle_htmlartifact_toggle.is_active() {
+            Some(ToolStyle::HtmlArtifact)
         } else {
             None
         }
@@ -131,6 +135,7 @@ impl RnToolsPage {
             ToolStyle::OffsetCamera => imp.toolstyle_offsetcamera_toggle.set_active(true),
             ToolStyle::Zoom => imp.toolstyle_zoom_toggle.set_active(true),
             ToolStyle::Laser => imp.toolstyle_laser_toggle.set_active(true),
+            ToolStyle::HtmlArtifact => imp.toolstyle_htmlartifact_toggle.set_active(true),
         }
     }
 
@@ -162,6 +167,7 @@ impl RnToolsPage {
             }
         ));
 
+
         imp.toolstyle_offsetcamera_toggle.connect_toggled(clone!(
             #[weak(rename_to=toolspage)]
             self,
@@ -184,6 +190,7 @@ impl RnToolsPage {
                 };
             }
         ));
+
 
         imp.toolstyle_zoom_toggle.connect_toggled(clone!(
             #[weak(rename_to=toolspage)]
@@ -208,6 +215,7 @@ impl RnToolsPage {
             }
         ));
 
+
         imp.toolstyle_laser_toggle.connect_toggled(clone!(
             #[weak(rename_to=toolspage)]
             self,
@@ -223,6 +231,30 @@ impl RnToolsPage {
                     .pens_config
                     .tools_config
                     .style = ToolStyle::Laser;
+
+                if let Some(canvas) = appwindow.active_tab_canvas() {
+                    let widget_flags = canvas.engine_mut().reinstall_pen_current_style();
+                    canvas.emit_handle_widget_flags(widget_flags);
+                };
+            }
+        ));
+
+
+        imp.toolstyle_htmlartifact_toggle.connect_toggled(clone!(
+            #[weak(rename_to=toolspage)]
+            self,
+            #[weak]
+            appwindow,
+            move |toggle| {
+                if toolspage.imp().refreshing.get() || !toggle.is_active() {
+                    return;
+                }
+                appwindow
+                    .engine_config()
+                    .write()
+                    .pens_config
+                    .tools_config
+                    .style = ToolStyle::HtmlArtifact;
 
                 if let Some(canvas) = appwindow.active_tab_canvas() {
                     let widget_flags = canvas.engine_mut().reinstall_pen_current_style();

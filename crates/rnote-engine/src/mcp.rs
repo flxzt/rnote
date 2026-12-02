@@ -169,6 +169,31 @@ pub enum McpMutation {
         width: Option<f64>,
         #[serde(default)]
         height: Option<f64>,
+        #[serde(default)]
+        animated: Option<bool>,
+        #[serde(default)]
+        fps: Option<u8>,
+        #[serde(default)]
+        duration_ms: Option<u32>,
+    },
+    UpdateHtmlGraphic {
+        stroke_id: u64,
+        #[serde(default)]
+        html: Option<String>,
+        #[serde(default)]
+        css: Option<String>,
+        #[serde(default)]
+        js: Option<String>,
+        #[serde(default)]
+        width: Option<f64>,
+        #[serde(default)]
+        height: Option<f64>,
+        #[serde(default)]
+        animated: Option<bool>,
+        #[serde(default)]
+        fps: Option<u8>,
+        #[serde(default)]
+        duration_ms: Option<u32>,
     },
     MoveStrokes {
         stroke_ids: Vec<u64>,
@@ -277,6 +302,10 @@ fn aabb_to_arr(aabb: Aabb) -> [f64; 4] {
 
 fn key_to_u64(key: StrokeKey) -> u64 {
     key.data().as_ffi()
+}
+
+pub fn stroke_key_to_u64(key: StrokeKey) -> u64 {
+    key_to_u64(key)
 }
 
 fn u64_to_key(id: u64) -> StrokeKey {
@@ -632,30 +661,62 @@ pub fn apply_mutation(
             y,
             width,
             height,
+            animated,
+            fps,
+            duration_ms,
         } => {
             ensure_finite(x, "x")?;
             ensure_finite(y, "y")?;
             let w = ensure_finite(width.unwrap_or(480.0), "width")?;
             let h = ensure_finite(height.unwrap_or(320.0), "height")?;
-            let stroke = crate::html_render::render_html_graphic(
+            let stroke = crate::html_render::render_html_artifact(
                 &html,
                 &css,
                 &js,
                 Vector2::new(x, y),
                 w,
                 h,
+                animated,
+                fps.unwrap_or(15),
+                duration_ms.unwrap_or(3000),
             )?;
-            let key = engine
-                .store
-                .insert_stroke(stroke, Some(StrokeLayer::UserLayer(0)));
-            engine.store.update_geometry_for_stroke(key);
-            engine.store.regenerate_rendering_for_stroke_threaded(
-                engine.engine_tasks_tx(),
-                key,
-                engine.camera.viewport(),
-                engine.camera.image_scale(),
-            );
-            affected.push(key_to_u64(key));
+            return insert_rendered_stroke(engine, stroke);
+        }
+        McpMutation::UpdateHtmlGraphic {
+            stroke_id,
+            html,
+            css,
+            js,
+            width,
+            height,
+            animated,
+            fps,
+            duration_ms,
+        } => {
+            let spec = prepare_update_html_graphic(
+                engine,
+                stroke_id,
+                html,
+                css,
+                js,
+                width,
+                height,
+                animated,
+                fps,
+                duration_ms,
+            )?;
+            let stroke = crate::html_render::render_html_artifact(
+                &spec.html,
+                &spec.css,
+                &spec.js,
+                Vector2::new(spec.x, spec.y),
+                spec.width,
+                spec.height,
+                spec.animated,
+                spec.fps,
+                spec.duration_ms,
+            )?;
+            return replace_rendered_stroke(engine, stroke_id, stroke);
         }
         McpMutation::MoveStrokes { stroke_ids, dx, dy } => {
             ensure_finite(dx, "dx")?;
@@ -787,6 +848,104 @@ pub fn render_html_graphic_at(
     crate::html_render::render_html_graphic(html, css, js, Vector2::new(x, y), width, height)
 }
 
+/// Renders an HTML/CSS/SVG/JS artifact with optional animation parameters on a background thread.
+#[allow(clippy::too_many_arguments)]
+pub fn render_html_artifact_at(
+    html: &str,
+    css: &str,
+    js: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    animated: Option<bool>,
+    fps: u8,
+    duration_ms: u32,
+) -> anyhow::Result<Stroke> {
+    crate::html_render::render_html_artifact(
+        html,
+        css,
+        js,
+        Vector2::new(x, y),
+        width,
+        height,
+        animated,
+        fps,
+        duration_ms,
+    )
+}
+
+/// Merged parameters for updating an existing HTML/SVG artifact stroke.
+#[derive(Debug, Clone)]
+pub struct HtmlArtifactUpdateSpec {
+    pub html: String,
+    pub css: String,
+    pub js: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub animated: Option<bool>,
+    pub fps: u8,
+    pub duration_ms: u32,
+}
+
+/// Reads an existing artifact stroke's source and merges optional partial updates.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_update_html_graphic(
+    engine: &Engine,
+    stroke_id: u64,
+    html: Option<String>,
+    css: Option<String>,
+    js: Option<String>,
+    width: Option<f64>,
+    height: Option<f64>,
+    animated: Option<bool>,
+    fps: Option<u8>,
+    duration_ms: Option<u32>,
+) -> anyhow::Result<HtmlArtifactUpdateSpec> {
+    let key = u64_to_key(stroke_id);
+    if engine.store.trashed(key).unwrap_or(true) {
+        anyhow::bail!("Stroke {stroke_id} does not exist or is trashed");
+    }
+    let stroke = engine
+        .store
+        .get_stroke_ref(key)
+        .ok_or_else(|| anyhow::anyhow!("Stroke {stroke_id} not found"))?;
+    let src = stroke
+        .html_source()
+        .ok_or_else(|| anyhow::anyhow!("Stroke {stroke_id} is not an editable HTML/SVG artifact"))?;
+    let bounds = stroke.bounds();
+    let w = ensure_finite(width.unwrap_or(src.width), "width")?;
+    let h = ensure_finite(height.unwrap_or(src.height), "height")?;
+    Ok(HtmlArtifactUpdateSpec {
+        html: html.unwrap_or_else(|| src.html.clone()),
+        css: css.unwrap_or_else(|| src.css.clone()),
+        js: js.unwrap_or_else(|| src.js.clone()),
+        x: bounds.mins[0],
+        y: bounds.mins[1],
+        width: w,
+        height: h,
+        animated: animated.or(Some(src.animated)),
+        fps: fps.unwrap_or(src.fps),
+        duration_ms: duration_ms.unwrap_or(src.duration_ms),
+    })
+}
+
+/// Replaces an existing artifact stroke (`old_stroke_id`) with a newly rendered `Stroke`,
+/// recording undo history and updating rendering.
+pub fn replace_rendered_stroke(
+    engine: &mut Engine,
+    old_stroke_id: u64,
+    stroke: Stroke,
+) -> anyhow::Result<(McpMutationResult, WidgetFlags)> {
+    let old_key = u64_to_key(old_stroke_id);
+    if engine.store.get_stroke_ref(old_key).is_some() {
+        engine.store.set_trashed(old_key, true);
+    }
+    insert_rendered_stroke(engine, stroke)
+}
+
 /// Inserts a pre-rendered `Stroke` (e.g. from `render_html_graphic_at` on a worker thread)
 /// into `engine` with full undo recording, auto-expand, and rendering scheduling.
 pub fn insert_rendered_stroke(
@@ -833,7 +992,10 @@ pub fn openai_tools_schema() -> serde_json::Value {
         ("rnote_move_strokes", "Move one or more strokes by (dx, dy).", json!({ "type": "object", "required": ["stroke_ids", "dx", "dy"], "properties": { "stroke_ids": { "type": "array", "items": { "type": "integer" } }, "dx": { "type": "number" }, "dy": { "type": "number" } } })),
         ("rnote_delete_strokes", "Delete strokes by their stroke_ids.", json!({ "type": "object", "required": ["stroke_ids"], "properties": { "stroke_ids": { "type": "array", "items": { "type": "integer" } } } })),
         ("rnote_set_background", "Set document background color and pattern (none|lines|grid|dots).", json!({ "type": "object", "properties": { "color": { "type": "array", "items": { "type": "number" } }, "pattern": { "type": "string" }, "pattern_size": { "type": "array", "items": { "type": "number" } } } })),
-        ("rnote_add_html_graphic", "Render an HTML/CSS/SVG/JS graphic onto the canvas at (x, y).", json!({ "type": "object", "required": ["html", "x", "y"], "properties": { "html": { "type": "string" }, "css": { "type": "string" }, "js": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" } } })),
+        ("rnote_add_html_graphic", "Render an HTML/CSS/SVG/JS graphic (supports CSS/JS animations) onto the canvas at (x, y).", json!({ "type": "object", "required": ["html", "x", "y"], "properties": { "html": { "type": "string" }, "css": { "type": "string" }, "js": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" }, "animated": { "type": "boolean" }, "fps": { "type": "integer" }, "duration_ms": { "type": "integer" } } })),
+        ("rnote_list_html_graphics", "List all editable HTML/SVG artifacts in the document with their stroke_ids and bounds.", json!({ "type": "object", "properties": {} })),
+        ("rnote_get_html_graphic", "Get the full HTML/CSS/JS source code and animation settings of an artifact by stroke_id.", json!({ "type": "object", "required": ["stroke_id"], "properties": { "stroke_id": { "type": "integer" } } })),
+        ("rnote_update_html_graphic", "Update the HTML/CSS/JS code, size, or animation settings of an existing artifact by stroke_id and re-render it in place.", json!({ "type": "object", "required": ["stroke_id"], "properties": { "stroke_id": { "type": "integer" }, "html": { "type": "string" }, "css": { "type": "string" }, "js": { "type": "string" }, "width": { "type": "number" }, "height": { "type": "number" }, "animated": { "type": "boolean" }, "fps": { "type": "integer" }, "duration_ms": { "type": "integer" } } })),
     ];
     serde_json::Value::Array(
         tools
@@ -946,6 +1108,63 @@ pub fn execute_engine_tool(
             let mut v = args.clone();
             if let Some(obj) = v.as_object_mut() {
                 obj.insert("op".to_string(), serde_json::json!("add_html_graphic"));
+            }
+            let mutation: McpMutation = serde_json::from_value(v)?;
+            let (res, flags) = apply_mutation(engine, mutation)?;
+            Ok((serde_json::to_value(res)?, flags))
+        }
+        "rnote_list_html_graphics" => {
+            let items: Vec<serde_json::Value> = engine
+                .store
+                .stroke_keys_as_rendered()
+                .into_iter()
+                .filter_map(|key| {
+                    let stroke = engine.store.get_stroke_ref(key)?;
+                    let src = stroke.html_source()?;
+                    let b = stroke.bounds();
+                    Some(serde_json::json!({
+                        "stroke_id": key_to_u64(key),
+                        "bounds": [b.mins[0], b.mins[1], b.maxs[0], b.maxs[1]],
+                        "animated": src.animated,
+                        "fps": src.fps,
+                        "duration_ms": src.duration_ms,
+                        "html": src.html,
+                        "css": src.css,
+                        "js": src.js,
+                    }))
+                })
+                .collect();
+            Ok((serde_json::json!({ "artifacts": items }), WidgetFlags::default()))
+        }
+        "rnote_get_html_graphic" => {
+            let stroke_id = args
+                .get("stroke_id")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| anyhow::anyhow!("Missing 'stroke_id' parameter"))?;
+            let spec = prepare_update_html_graphic(
+                engine, stroke_id, None, None, None, None, None, None, None, None,
+            )?;
+            Ok((
+                serde_json::json!({
+                    "stroke_id": stroke_id,
+                    "x": spec.x,
+                    "y": spec.y,
+                    "width": spec.width,
+                    "height": spec.height,
+                    "animated": spec.animated.unwrap_or(false),
+                    "fps": spec.fps,
+                    "duration_ms": spec.duration_ms,
+                    "html": spec.html,
+                    "css": spec.css,
+                    "js": spec.js,
+                }),
+                WidgetFlags::default(),
+            ))
+        }
+        "rnote_update_html_graphic" => {
+            let mut v = args.clone();
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("op".to_string(), serde_json::json!("update_html_graphic"));
             }
             let mutation: McpMutation = serde_json::from_value(v)?;
             let (res, flags) = apply_mutation(engine, mutation)?;
@@ -1101,7 +1320,58 @@ mod tests {
             &serde_json::json!({ "pattern": "grid" }),
         )
         .unwrap();
-        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 10);
+        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 13);
+    }
+
+    #[test]
+    fn mcp_html_artifact_list_get_update_roundtrip() {
+        let mut engine = Engine::default();
+        let (add_val, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_add_html_graphic",
+            &serde_json::json!({
+                "html": "<svg width=\"100\" height=\"50\"><rect width=\"100\" height=\"50\" fill=\"red\"/></svg>",
+                "x": 20.0,
+                "y": 30.0,
+                "width": 100.0,
+                "height": 50.0
+            }),
+        )
+        .unwrap();
+        let id = add_val["affected_stroke_ids"][0].as_u64().unwrap();
+
+        let (list_val, _) =
+            execute_engine_tool(&mut engine, "rnote_list_html_graphics", &serde_json::json!({}))
+                .unwrap();
+        assert_eq!(list_val["artifacts"].as_array().unwrap().len(), 1);
+
+        let (get_val, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_get_html_graphic",
+            &serde_json::json!({ "stroke_id": id }),
+        )
+        .unwrap();
+        assert!(get_val["html"].as_str().unwrap().contains("red"));
+
+        let (upd_val, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_update_html_graphic",
+            &serde_json::json!({
+                "stroke_id": id,
+                "html": "<svg width=\"100\" height=\"50\"><rect width=\"100\" height=\"50\" fill=\"blue\"/></svg>"
+            }),
+        )
+        .unwrap();
+        let new_id = upd_val["affected_stroke_ids"][0].as_u64().unwrap();
+        assert_ne!(new_id, id);
+
+        let (get_new, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_get_html_graphic",
+            &serde_json::json!({ "stroke_id": new_id }),
+        )
+        .unwrap();
+        assert!(get_new["html"].as_str().unwrap().contains("blue"));
     }
 
     #[test]

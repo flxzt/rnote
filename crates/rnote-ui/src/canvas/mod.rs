@@ -876,17 +876,20 @@ impl RnCanvas {
     }
 
     pub(crate) fn ensure_animation_tick(&self) {
+        let has_anim_strokes = self.engine_ref().store.has_animated_strokes();
         if self.imp().animation_callback_id.borrow().is_some()
-            || !self.engine_ref().animation.frame_in_flight()
+            || (!self.engine_ref().animation.frame_in_flight() && !has_anim_strokes)
         {
             return;
         }
+        let last_animated_draw = std::cell::Cell::new(std::time::Instant::now());
         let id = self.add_tick_callback(clone!(
             #[weak(rename_to=canvas)]
             self,
             #[upgrade_or]
             glib::ControlFlow::Break,
             move |_widget, _frame_clock| {
+                let mut queued = false;
                 if canvas.engine_mut().animation.process_frame() {
                     let optimize_epd = canvas.engine_ref().optimize_epd();
                     canvas.engine_mut().handle_animation_frame();
@@ -896,10 +899,20 @@ impl RnCanvas {
                         && (!optimize_epd || !canvas.engine_ref().animation.frame_in_flight())
                     {
                         canvas.queue_draw();
+                        queued = true;
                     }
                 }
 
-                if canvas.engine_ref().animation.frame_in_flight() {
+                let has_anim_strokes = canvas.engine_ref().store.has_animated_strokes();
+                if has_anim_strokes
+                    && !queued
+                    && last_animated_draw.get().elapsed() >= std::time::Duration::from_millis(50)
+                {
+                    last_animated_draw.set(std::time::Instant::now());
+                    canvas.queue_draw();
+                }
+
+                if canvas.engine_ref().animation.frame_in_flight() || has_anim_strokes {
                     glib::ControlFlow::Continue
                 } else {
                     *canvas.imp().animation_callback_id.borrow_mut() = None;

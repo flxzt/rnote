@@ -1,0 +1,132 @@
+// Imports
+use crate::engine::{EngineView, EngineViewMut};
+use crate::store::StrokeKey;
+use crate::{DrawableOnDoc, WidgetFlags};
+use p2d::bounding_volume::{Aabb, BoundingVolume};
+use p2d::math::Vector2;
+use piet::RenderContext;
+use rnote_compose::color;
+use rnote_compose::eventresult::{EventPropagation, EventResult};
+use rnote_compose::ext::AabbExt;
+use rnote_compose::penevent::{PenEvent, PenProgress};
+use rnote_compose::shapes::Shapeable;
+use std::time::Instant;
+
+#[derive(Debug, Default)]
+pub(super) struct HtmlArtifactTool {
+    hovered_key: Option<StrokeKey>,
+    down_pos: Option<Vector2>,
+}
+
+impl HtmlArtifactTool {
+    fn find_artifact_at_mut(engine_view: &EngineViewMut, pos: Vector2) -> Option<StrokeKey> {
+        let keys = engine_view
+            .store
+            .stroke_keys_as_rendered_intersecting_bounds(Aabb::new(
+                pos.into(),
+                pos.into(),
+            ));
+        keys.into_iter().rev().find(|&key| {
+            engine_view
+                .store
+                .get_stroke_ref(key)
+                .is_some_and(|stroke| stroke.html_source().is_some())
+        })
+    }
+
+    pub(super) fn handle_event(
+        &mut self,
+        event: PenEvent,
+        _now: Instant,
+        engine_view: &mut EngineViewMut,
+    ) -> (EventResult<PenProgress>, WidgetFlags) {
+        let mut widget_flags = WidgetFlags::default();
+        let handled = EventResult {
+            handled: true,
+            propagate: EventPropagation::Stop,
+            progress: PenProgress::Idle,
+        };
+        match event {
+            PenEvent::Proximity { element, .. } => {
+                let hit = Self::find_artifact_at_mut(engine_view, element.pos);
+                if hit != self.hovered_key {
+                    self.hovered_key = hit;
+                    widget_flags.redraw = true;
+                }
+                (handled, widget_flags)
+            }
+            PenEvent::Down { element, .. } => {
+                self.down_pos = Some(element.pos);
+                let hit = Self::find_artifact_at_mut(engine_view, element.pos);
+                if hit != self.hovered_key {
+                    self.hovered_key = hit;
+                    widget_flags.redraw = true;
+                }
+                (handled, widget_flags)
+            }
+            PenEvent::Up { element, .. } => {
+                let pos = self.down_pos.take().unwrap_or(element.pos);
+                let hit = Self::find_artifact_at_mut(engine_view, element.pos)
+                    .or_else(|| Self::find_artifact_at_mut(engine_view, pos));
+                self.hovered_key = hit;
+                widget_flags.open_artifact_editor =
+                    Some((hit, [pos[0].round() as i32, pos[1].round() as i32]));
+                widget_flags.redraw = true;
+                (
+                    EventResult {
+                        handled: true,
+                        propagate: EventPropagation::Stop,
+                        progress: PenProgress::Finished,
+                    },
+                    widget_flags,
+                )
+            }
+            PenEvent::Cancel => {
+                self.down_pos = None;
+                self.hovered_key = None;
+                widget_flags.redraw = true;
+                (handled, widget_flags)
+            }
+            PenEvent::KeyPressed { .. } | PenEvent::Text { .. } => (
+                EventResult {
+                    handled: false,
+                    propagate: EventPropagation::Proceed,
+                    progress: PenProgress::Idle,
+                },
+                widget_flags,
+            ),
+        }
+    }
+}
+
+impl DrawableOnDoc for HtmlArtifactTool {
+    fn bounds_on_doc(&self, engine_view: &EngineView) -> Option<Aabb> {
+        self.hovered_key
+            .and_then(|key| engine_view.store.get_stroke_ref(key))
+            .map(|stroke| stroke.bounds().loosened(4.0 / engine_view.camera.total_zoom()))
+    }
+
+    fn draw_on_doc(
+        &self,
+        cx: &mut piet_cairo::CairoRenderContext,
+        engine_view: &EngineView,
+    ) -> anyhow::Result<()> {
+        let Some(key) = self.hovered_key else {
+            return Ok(());
+        };
+        let Some(stroke) = engine_view.store.get_stroke_ref(key) else {
+            return Ok(());
+        };
+        let bounds = stroke.bounds();
+        let zoom = engine_view.camera.total_zoom();
+        let rect = bounds.loosened(2.0 / zoom).to_kurbo_rect();
+        let stroke_style = piet::StrokeStyle::new().dash_pattern(&[6.0, 4.0]);
+        cx.stroke_styled(
+            rect,
+            &color::GNOME_BLUES[2],
+            2.0 / zoom,
+            &stroke_style,
+        );
+        Ok(())
+    }
+}

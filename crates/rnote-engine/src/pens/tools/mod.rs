@@ -1,10 +1,12 @@
 // Modules
+mod htmlartifact;
 mod laser;
 mod offsetcamera;
 mod verticalspace;
 mod zoom;
 
 // Re-Exports
+use htmlartifact::HtmlArtifactTool;
 use laser::LaserTool;
 use offsetcamera::OffsetCameraTool;
 use verticalspace::VerticalSpaceTool;
@@ -40,6 +42,7 @@ pub struct Tools {
     offsetcamera_tool: OffsetCameraTool,
     zoom_tool: ZoomTool,
     laser_tool: LaserTool,
+    htmlartifact_tool: HtmlArtifactTool,
 }
 
 impl PenBehaviour for Tools {
@@ -73,6 +76,10 @@ impl PenBehaviour for Tools {
             ToolStyle::OffsetCamera => self.offsetcamera_tool.handle_event(event, now, engine_view),
             ToolStyle::Zoom => self.zoom_tool.handle_event(event, now, engine_view),
             ToolStyle::Laser => self.laser_tool.handle_event(event, now, engine_view),
+            ToolStyle::HtmlArtifact => {
+                self.htmlartifact_tool
+                    .handle_event(event, now, engine_view)
+            }
         }
     }
 
@@ -91,6 +98,7 @@ impl DrawableOnDoc for Tools {
             ToolStyle::OffsetCamera => self.offsetcamera_tool.bounds_on_doc(engine_view),
             ToolStyle::Zoom => self.zoom_tool.bounds_on_doc(engine_view),
             ToolStyle::Laser => self.laser_tool.bounds_on_doc(engine_view),
+            ToolStyle::HtmlArtifact => self.htmlartifact_tool.bounds_on_doc(engine_view),
         }
     }
 
@@ -113,6 +121,9 @@ impl DrawableOnDoc for Tools {
             }
             ToolStyle::Laser => {
                 self.laser_tool.draw_on_doc(cx, engine_view)?;
+            }
+            ToolStyle::HtmlArtifact => {
+                self.htmlartifact_tool.draw_on_doc(cx, engine_view)?;
             }
         }
 

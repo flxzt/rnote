@@ -462,6 +462,15 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
             let y = req_f64(&args, "y")?;
             let width = args.get("width").and_then(Value::as_f64);
             let height = args.get("height").and_then(Value::as_f64);
+            let animated = args.get("animated").and_then(Value::as_bool);
+            let fps = args
+                .get("fps")
+                .and_then(Value::as_u64)
+                .map(|n| n.clamp(1, 30) as u8);
+            let duration_ms = args
+                .get("duration_ms")
+                .and_then(Value::as_u64)
+                .map(|n| n.clamp(250, 15_000) as u32);
             execute_mutation(
                 &args,
                 McpMutation::AddHtmlGraphic {
@@ -472,6 +481,9 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
                     y,
                     width,
                     height,
+                    animated,
+                    fps,
+                    duration_ms,
                 },
             )
             .await

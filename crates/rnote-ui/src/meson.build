@@ -56,6 +56,7 @@ rnote_ui_sources = files(
     'colorpicker/mod.rs',
     'config.rs',
     'contextmenu.rs',
+    'dialogs/artifact_editor.rs',
     'dialogs/crop.rs',
     'dialogs/export.rs',
     'dialogs/import.rs',

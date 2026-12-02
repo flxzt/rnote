@@ -453,7 +453,25 @@ impl Stroke {
         };
         let image = Image::try_from_encoded_bytes(&bytes)?;
 
-        Ok(Stroke::BitmapImage(BitmapImage { image, rectangle }))
+        Ok(Stroke::BitmapImage(BitmapImage {
+            image,
+            rectangle,
+            ..Default::default()
+        }))
+    }
+
+    /// Returns the editable HTML/SVG artifact source if this stroke is an HTML artifact.
+    pub fn html_source(&self) -> Option<&crate::html_render::HtmlArtifactSource> {
+        match self {
+            Stroke::BitmapImage(bi) => bi.html_source.as_ref(),
+            Stroke::VectorImage(vi) => vi.html_source.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` if this stroke carries multi-frame animation images.
+    pub fn is_animated(&self) -> bool {
+        matches!(self, Stroke::BitmapImage(bi) if bi.animation_frames.len() > 1)
     }
 
     pub fn from_xopptext(

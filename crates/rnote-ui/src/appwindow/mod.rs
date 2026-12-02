@@ -390,6 +390,14 @@ impl RnAppWindow {
         if let Some(enable_text_input) = widget_flags.enable_text_input {
             canvas.enable_text_input(enable_text_input);
         }
+        if let Some((stroke_key, pos)) = widget_flags.open_artifact_editor {
+            dialogs::artifact_editor::open_artifact_editor(
+                self,
+                canvas,
+                stroke_key,
+                [pos[0] as f64, pos[1] as f64],
+            );
+        }
     }
 
     /// Get the active (selected) tab page.

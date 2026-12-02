@@ -55,6 +55,7 @@
                           <object class="GtkRevealer" id="ai_chat_revealer">
                             <property name="transition-type">slide-left</property>
                             <property name="reveal-child">false</property>
+                            <property name="visible">false</property>
                             <child>
                               <object class="RnAiChatPanel" id="ai_chat_panel">
                               </object>

@@ -15,10 +15,19 @@ use std::process::{Command, Stdio};
 use tracing::{debug, error};
 
 const DEFAULT_MODELS: &[&str] = &[
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3-super-120b-a12b:free",
     "google/gemini-2.5-flash",
+    "google/gemini-2.5-pro",
+    "google/gemma-3-27b-it:free",
     "anthropic/claude-sonnet-4",
+    "openai/gpt-4o",
     "openai/gpt-4o-mini",
     "deepseek/deepseek-chat",
+    "deepseek/deepseek-r1:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "qwen/qwen2.5-vl-72b-instruct:free",
+    "mistralai/mistral-small-3.1-24b-instruct:free",
 ];
 
 const MAX_TOOL_ROUNDS: usize = 8;

@@ -575,11 +575,24 @@ impl RnAppWindow {
             .build();
 
         let ai_chat_reveal_toggle = obj.main_header().ai_chat_reveal_toggle();
+        let ai_chat_revealer = self.ai_chat_revealer.get();
         ai_chat_reveal_toggle
-            .bind_property("active", &self.ai_chat_revealer.get(), "reveal-child")
+            .bind_property("active", &ai_chat_revealer, "reveal-child")
             .sync_create()
             .bidirectional()
             .build();
+        ai_chat_revealer.connect_reveal_child_notify(|revealer| {
+            if revealer.reveals_child() {
+                revealer.set_visible(true);
+            } else if !revealer.is_child_revealed() {
+                revealer.set_visible(false);
+            }
+        });
+        ai_chat_revealer.connect_child_revealed_notify(|revealer| {
+            if !revealer.reveals_child() && !revealer.is_child_revealed() {
+                revealer.set_visible(false);
+            }
+        });
 
         let update_widgets = move |split_view: &adw::OverlaySplitView,
                                    appwindow: &super::RnAppWindow| {

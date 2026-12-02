@@ -1141,6 +1141,14 @@ impl RnAppWindow {
             #[weak(rename_to=appwindow)]
             self,
             move |_, _| {
+                if let Some(focus) = gtk4::prelude::GtkWindowExt::focus(&appwindow)
+                    && (focus.downcast_ref::<gtk4::Editable>().is_some()
+                        || focus.downcast_ref::<gtk4::TextView>().is_some())
+                {
+                    let _ = focus.activate_action("clipboard.paste", None);
+                    return;
+                }
+
                 let Some(wrapper) = appwindow.active_tab_wrapper() else {
                     return;
                 };

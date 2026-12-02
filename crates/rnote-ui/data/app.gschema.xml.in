@@ -233,5 +233,10 @@
       <default>true</default>
       <summary>lock the eraser tool</summary>
     </key>
+    <key name="export-pdf-folder" type="s">
+      <default>''</default>
+      <summary>Folder used by the quick PDF export</summary>
+      <description>Remembered across restarts so repeated PDF exports do not ask again.</description>
+    </key>
   </schema>
 </schemalist>

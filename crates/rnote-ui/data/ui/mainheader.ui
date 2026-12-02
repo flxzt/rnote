@@ -36,6 +36,12 @@
               <object class="GtkBox">
                 <property name="spacing">3</property>
                 <child>
+                  <object class="GtkToggleButton" id="ai_chat_reveal_toggle">
+                    <property name="icon_name">starred-symbolic</property>
+                    <property name="tooltip_text" translatable="yes">Show/Hide AI Assistant</property>
+                  </object>
+                </child>
+                <child>
                   <object class="GtkToggleButton" id="left_sidebar_reveal_toggle">
                     <property name="icon_name">sidebar-reveal-symbolic</property>
                     <property name="tooltip_text" translatable="yes">Show/Hide Sidebar</property>
@@ -82,12 +88,6 @@
                 <property name="tooltip-text" translatable="yes">Save PDF</property>
                 <property name="icon-name">export-pdf-symbolic</property>
                 <property name="action-name">win.export-doc-pdf</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkToggleButton" id="ai_chat_reveal_toggle">
-                <property name="icon_name">starred-symbolic</property>
-                <property name="tooltip_text" translatable="yes">Show/Hide AI Assistant</property>
               </object>
             </child>
             <child>

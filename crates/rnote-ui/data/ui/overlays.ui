@@ -22,11 +22,14 @@
           </object>
         </child>
         <child type="overlay">
-          <object class="RnPenPicker" id="penpicker">
+          <object class="GtkScrolledWindow" id="penpicker_scroller">
             <property name="hexpand">false</property>
             <property name="vexpand">false</property>
             <property name="halign">center</property>
             <property name="valign">end</property>
+            <property name="hscrollbar-policy">automatic</property>
+            <property name="vscrollbar-policy">never</property>
+            <property name="propagate-natural-width">true</property>
             <property name="margin-top">6</property>
             <property name="margin-bottom">18</property>
             <property name="margin-start">6</property>
@@ -34,6 +37,9 @@
             <style>
               <class name="overlay_toolbar" />
             </style>
+            <property name="child">
+              <object class="RnPenPicker" id="penpicker" />
+            </property>
           </object>
         </child>
         <child type="overlay">
@@ -75,7 +81,7 @@
                 <property name="halign">fill</property>
                 <property name="vexpand">true</property>
                 <property name="valign">fill</property>
-                <property name="min-content-height">240</property>
+                <property name="min-content-height">112</property>
                 <property name="window-placement">top-left</property>
                 <child>
                   <object class="RnPensSideBar" id="penssidebar">

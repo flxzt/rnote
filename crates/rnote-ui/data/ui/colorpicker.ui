@@ -37,49 +37,57 @@
           <object class="GtkSeparator"></object>
         </child>
         <child>
-          <object class="GtkBox" id="setter_box">
-            <property name="orientation">horizontal</property>
-            <property name="homogeneous">true</property>
-            <property name="spacing">6</property>
-            <style>
-              <class name="linked" />
-            </style>
-            <child>
-              <object class="RnColorSetter" id="setter_1">
+          <object class="GtkScrolledWindow">
+            <property name="hscrollbar-policy">automatic</property>
+            <property name="vscrollbar-policy">never</property>
+            <property name="propagate-natural-width">true</property>
+            <property name="propagate-natural-height">true</property>
+            <property name="child">
+              <object class="GtkBox" id="setter_box">
+                <property name="orientation">horizontal</property>
+                <property name="homogeneous">true</property>
+                <property name="spacing">6</property>
+                <style>
+                  <class name="linked" />
+                </style>
+                <child>
+                  <object class="RnColorSetter" id="setter_1">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_2">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_3">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_4">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_5">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_6">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_7">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_8">
+                  </object>
+                </child>
+                <child>
+                  <object class="RnColorSetter" id="setter_9">
+                  </object>
+                </child>
               </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_2">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_3">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_4">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_5">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_6">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_7">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_8">
-              </object>
-            </child>
-            <child>
-              <object class="RnColorSetter" id="setter_9">
-              </object>
-            </child>
+            </property>
           </object>
         </child>
         <child>

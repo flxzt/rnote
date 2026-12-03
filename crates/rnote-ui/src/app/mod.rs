@@ -60,8 +60,18 @@ mod imp {
         fn activate(&self) {
             self.parent_activate();
 
-            // init and show a new window
-            self.new_appwindow_init_show(None);
+            let input_file = self
+                .app_settings
+                .as_ref()
+                .filter(|settings| {
+                    self.obj().windows().is_empty()
+                        && settings.boolean("reopen-last-saved-document")
+                })
+                .and_then(|settings| {
+                    let uri = settings.string("last-saved-document");
+                    (!uri.is_empty()).then(|| gio::File::for_uri(uri.as_str()))
+                });
+            self.new_appwindow_init_show(input_file);
         }
 
         fn open(&self, files: &[gio::File], hint: &str) {

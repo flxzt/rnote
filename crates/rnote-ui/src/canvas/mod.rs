@@ -46,6 +46,7 @@ struct Connections {
     appwindow_save_in_progress: Option<glib::SignalHandlerId>,
     appwindow_unsaved_changes: Option<glib::SignalHandlerId>,
     appwindow_touch_drawing: Option<glib::Binding>,
+    appwindow_mouse_drawing: Option<glib::Binding>,
     appwindow_show_drawing_cursor: Option<glib::Binding>,
     appwindow_regular_cursor: Option<glib::Binding>,
     appwindow_drawing_cursor: Option<glib::Binding>,
@@ -87,6 +88,7 @@ mod imp {
         pub(crate) unsaved_changes: Cell<bool>,
         pub(crate) empty: Cell<bool>,
         pub(crate) touch_drawing: Cell<bool>,
+        pub(crate) mouse_drawing: Cell<bool>,
         pub(crate) show_drawing_cursor: Cell<bool>,
 
         pub(crate) last_export_dir: RefCell<Option<gio::File>>,
@@ -183,6 +185,7 @@ mod imp {
                 unsaved_changes: Cell::new(false),
                 empty: Cell::new(true),
                 touch_drawing: Cell::new(false),
+                mouse_drawing: Cell::new(true),
                 show_drawing_cursor: Cell::new(false),
 
                 last_export_dir: RefCell::new(None),
@@ -302,6 +305,9 @@ mod imp {
                     glib::ParamSpecBoolean::builder("touch-drawing")
                         .default_value(false)
                         .build(),
+                    glib::ParamSpecBoolean::builder("mouse-drawing")
+                        .default_value(true)
+                        .build(),
                     glib::ParamSpecBoolean::builder("show-drawing-cursor")
                         .default_value(true)
                         .build(),
@@ -332,6 +338,7 @@ mod imp {
                 "hscroll-policy" => self.hscroll_policy.get().to_value(),
                 "vscroll-policy" => self.vscroll_policy.get().to_value(),
                 "touch-drawing" => self.touch_drawing.get().to_value(),
+                "mouse-drawing" => self.mouse_drawing.get().to_value(),
                 "show-drawing-cursor" => self.show_drawing_cursor.get().to_value(),
                 "regular-cursor" => self.regular_cursor_icon_name.borrow().to_value(),
                 "drawing-cursor" => self.drawing_cursor_icon_name.borrow().to_value(),
@@ -382,6 +389,7 @@ mod imp {
                     let vscroll_policy = value.get().unwrap();
                     self.vscroll_policy.replace(vscroll_policy);
                 }
+                "mouse-drawing" => self.mouse_drawing.set(value.get().unwrap()),
                 "touch-drawing" => {
                     let touch_drawing: bool =
                         value.get().expect("The value needs to be of type `bool`");
@@ -504,19 +512,32 @@ mod imp {
 
             // Pointer controller
             let pen_state = Cell::new(PenState::Up);
+            let mouse_drawing_in_progress = Cell::new(false);
             self.pointer_controller.connect_event(clone!(
                 #[strong]
                 pen_state,
+                #[strong]
+                mouse_drawing_in_progress,
                 #[weak(rename_to=canvas)]
                 obj,
                 #[upgrade_or]
                 glib::Propagation::Proceed,
                 move |_, event| {
+                    let mouse_drawing = canvas.mouse_drawing() || mouse_drawing_in_progress.get();
                     let (propagation, new_state) = super::input::handle_pointer_controller_event(
                         &canvas,
                         event,
                         pen_state.get(),
+                        mouse_drawing,
                     );
+                    // Route the release event of a stroke even if the setting changes mid-stroke.
+                    if let Some(button) = event.downcast_ref::<gdk::ButtonEvent>()
+                        && matches!(button.button(), gdk::BUTTON_PRIMARY | gdk::BUTTON_SECONDARY)
+                        && super::input::event_is_mouse(event)
+                    {
+                        mouse_drawing_in_progress
+                            .set(mouse_drawing && matches!(new_state, PenState::Down));
+                    }
                     pen_state.set(new_state);
                     propagation
                 }
@@ -815,6 +836,10 @@ impl RnCanvas {
         if self.imp().empty.get() != empty {
             self.set_property("empty", empty.to_value());
         }
+    }
+
+    pub(crate) fn mouse_drawing(&self) -> bool {
+        self.imp().mouse_drawing.get()
     }
 
     #[allow(unused)]
@@ -1317,6 +1342,14 @@ impl RnCanvas {
             .sync_create()
             .build();
 
+        let appwindow_mouse_drawing = appwindow
+            .sidebar()
+            .settings_panel()
+            .general_mouse_drawing_row()
+            .bind_property("active", self, "mouse-drawing")
+            .sync_create()
+            .build();
+
         // bind cursors
         let appwindow_regular_cursor = appwindow
             .sidebar()
@@ -1450,6 +1483,12 @@ impl RnCanvas {
             old.unbind();
         }
         if let Some(old) = connections
+            .appwindow_mouse_drawing
+            .replace(appwindow_mouse_drawing)
+        {
+            old.unbind();
+        }
+        if let Some(old) = connections
             .appwindow_show_drawing_cursor
             .replace(appwindow_show_drawing_cursor)
         {
@@ -1506,6 +1545,9 @@ impl RnCanvas {
             self.disconnect(old);
         }
         if let Some(old) = connections.appwindow_touch_drawing.take() {
+            old.unbind();
+        }
+        if let Some(old) = connections.appwindow_mouse_drawing.take() {
             old.unbind();
         }
         if let Some(old) = connections.appwindow_show_drawing_cursor.take() {

@@ -43,6 +43,7 @@ rnote_ui_sources = files(
     'appwindow/appsettings.rs',
     'appwindow/imp.rs',
     'appwindow/mod.rs',
+    'appwindow/windowsnap.rs',
     'boxed.rs',
     'canvas/canvaslayout.rs',
     'canvas/imexport.rs',

@@ -1351,6 +1351,14 @@ msgid "Set the autosave interval in seconds"
 msgstr "設定自動儲存間隔秒數"
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:58
+msgid "Reopen Last Saved Document"
+msgstr "重新開啟上次儲存的文件"
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:59
+msgid "Open the last saved document on startup"
+msgstr "啟動時自動開啟上次儲存的文件"
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:58
 msgid "Show Scrollbars"
 msgstr "顯示捲軸"
 
@@ -1407,6 +1415,14 @@ msgstr "畫筆游標"
 #: crates/rnote-ui/data/ui/settingspanel.ui:110
 msgid "Set the drawing cursor"
 msgstr "設定畫筆的游標"
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:138
+msgid "Mouse Drawing"
+msgstr "滑鼠繪圖"
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:139
+msgid "When disabled, dragging with the mouse pans the canvas"
+msgstr "關閉後，拖曳滑鼠可平移畫布"
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:135
 msgid "Page Format"

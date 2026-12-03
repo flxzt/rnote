@@ -40,66 +40,73 @@
       </object>
     </child>
     <child>
-      <object class="GtkBox">
-        <property name="orientation">vertical</property>
-        <property name="spacing">6</property>
+      <object class="GtkScrolledWindow">
+        <property name="hscrollbar-policy">never</property>
+        <property name="vscrollbar-policy">automatic</property>
+        <property name="propagate-natural-height">true</property>
+        <property name="valign">end</property>
         <property name="margin-bottom">6</property>
         <property name="margin-start">6</property>
         <property name="margin-end">6</property>
-        <property name="halign">fill</property>
-        <property name="valign">end</property>
         <child>
           <object class="GtkBox">
             <property name="orientation">vertical</property>
-            <style>
-              <class name="linked"/>
-            </style>
+            <property name="spacing">6</property>
+            <property name="halign">fill</property>
             <child>
-              <object class="GtkButton" id="move_selected_workspace_up_button">
-                <property name="icon_name">dir-up-symbolic</property>
-                <property name="tooltip_text" translatable="yes">Move Selected Workspace Up</property>
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <style>
+                  <class name="linked"/>
+                </style>
+                <child>
+                  <object class="GtkButton" id="move_selected_workspace_up_button">
+                    <property name="icon_name">dir-up-symbolic</property>
+                    <property name="tooltip_text" translatable="yes">Move Selected Workspace Up</property>
+                    <style>
+                      <class name="flat" />
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="move_selected_workspace_down_button">
+                    <property name="icon_name">dir-down-symbolic</property>
+                    <property name="tooltip_text" translatable="yes">Move Selected Workspace Down</property>
+                    <style>
+                      <class name="flat" />
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="add_workspace_button">
+                <property name="icon_name">plus-symbolic</property>
+                <property name="tooltip_text" translatable="yes">Add Workspace</property>
                 <style>
                   <class name="flat" />
                 </style>
               </object>
             </child>
             <child>
-              <object class="GtkButton" id="move_selected_workspace_down_button">
-                <property name="icon_name">dir-down-symbolic</property>
-                <property name="tooltip_text" translatable="yes">Move Selected Workspace Down</property>
+              <object class="GtkButton" id="remove_selected_workspace_button">
+                <property name="icon_name">trash-symbolic</property>
+                <property name="tooltip_text" translatable="yes">Remove Selected Workspace</property>
+                <style>
+                  <class name="flat" />
+                  <class name="flat-destructive-action" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="edit_selected_workspace_button">
+                <property name="icon-name">edit-symbolic</property>
+                <property name="tooltip_text" translatable="yes">Edit Selected Workspace</property>
                 <style>
                   <class name="flat" />
                 </style>
               </object>
             </child>
-          </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="add_workspace_button">
-            <property name="icon_name">plus-symbolic</property>
-            <property name="tooltip_text" translatable="yes">Add Workspace</property>
-            <style>
-              <class name="flat" />
-            </style>
-          </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="remove_selected_workspace_button">
-            <property name="icon_name">trash-symbolic</property>
-            <property name="tooltip_text" translatable="yes">Remove Selected Workspace</property>
-            <style>
-              <class name="flat" />
-              <class name="flat-destructive-action" />
-            </style>
-          </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="edit_selected_workspace_button">
-            <property name="icon-name">edit-symbolic</property>
-            <property name="tooltip_text" translatable="yes">Edit Selected Workspace</property>
-            <style>
-              <class name="flat" />
-            </style>
           </object>
         </child>
       </object>

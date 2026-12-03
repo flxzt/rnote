@@ -1325,6 +1325,14 @@ msgid "Set the autosave interval in seconds"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:58
+msgid "Reopen Last Saved Document"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:59
+msgid "Open the last saved document on startup"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:58
 msgid "Show Scrollbars"
 msgstr ""
 
@@ -1375,6 +1383,14 @@ msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:110
 msgid "Set the drawing cursor"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:138
+msgid "Mouse Drawing"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/settingspanel.ui:139
+msgid "When disabled, dragging with the mouse pans the canvas"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:135

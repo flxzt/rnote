@@ -690,7 +690,11 @@ mod imp {
                         let canvas = canvaswrapper.canvas();
 
                         if signal.current_event().is_none_or(|event| {
-                            reject_pointer_input(&event, canvas.touch_drawing())
+                            reject_pointer_input(
+                                &event,
+                                canvas.touch_drawing(),
+                                canvas.mouse_drawing(),
+                            )
                         }) {
                             // Reject certain kinds of input (same behavior as canvas)
                             return;

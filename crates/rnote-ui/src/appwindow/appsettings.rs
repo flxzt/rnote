@@ -46,6 +46,22 @@ impl RnAppWindow {
             .get_no_changes()
             .build();
 
+        let settings_panel = self.sidebar().settings_panel();
+        app_settings
+            .bind(
+                "reopen-last-saved-document",
+                &settings_panel.general_reopen_last_saved_document_row(),
+                "active",
+            )
+            .build();
+        app_settings
+            .bind(
+                "mouse-drawing",
+                &settings_panel.general_mouse_drawing_row(),
+                "active",
+            )
+            .build();
+
         // righthanded
         app_settings
             .bind("righthanded", self, "righthanded")
@@ -405,10 +421,11 @@ impl RnAppWindow {
             let window_height = app_settings.int("window-height");
             let is_maximized = app_settings.boolean("is-maximized");
 
+            if !is_maximized || cfg!(target_os = "windows") {
+                self.set_default_size(window_width, window_height);
+            }
             if is_maximized {
                 self.maximize();
-            } else {
-                self.set_default_size(window_width, window_height);
             }
 
             // set the color-scheme through the action

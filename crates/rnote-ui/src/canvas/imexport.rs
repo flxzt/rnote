@@ -221,6 +221,10 @@ impl RnCanvas {
             return Ok(false);
         }
         self.set_save_in_progress(true);
+        let app_settings = self
+            .root()
+            .and_downcast::<RnAppWindow>()
+            .and_then(|window| window.app().app_settings());
         debug!("Saving file is now in progress");
 
         let filepath = file.path().ok_or_else(|| {
@@ -260,6 +264,11 @@ impl RnCanvas {
         }
 
         debug!("Saving file has finished successfully");
+        if let Some(settings) = app_settings
+            && let Err(err) = settings.set_string("last-saved-document", file.uri().as_str())
+        {
+            error!("Failed to remember the last saved document: {err}");
+        }
 
         if !skip_set_output_file {
             // We only create/replace the file watcher once we are sure the file was successfully saved.

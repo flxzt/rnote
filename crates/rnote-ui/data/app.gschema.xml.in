@@ -125,6 +125,18 @@
       <default>120</default>
       <summary>the sec interval for the autosave</summary>
     </key>
+    <key name="reopen-last-saved-document" type="b">
+      <default>false</default>
+      <summary>Open the last saved document on startup</summary>
+    </key>
+    <key name="last-saved-document" type="s">
+      <default>''</default>
+      <summary>URI of the last successfully saved document</summary>
+    </key>
+    <key name="mouse-drawing" type="b">
+      <default>true</default>
+      <summary>Whether the mouse can draw on the canvas</summary>
+    </key>
     <key name="show-scrollbars" type="b">
       <default>false</default>
       <summary>Whether the canvas scrollbars are shown</summary>

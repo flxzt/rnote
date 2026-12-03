@@ -30,6 +30,8 @@ mod imp {
         #[template_child]
         pub(crate) penpicker: TemplateChild<RnPenPicker>,
         #[template_child]
+        pub(crate) penpicker_scroller: TemplateChild<ScrolledWindow>,
+        #[template_child]
         pub(crate) colorpicker: TemplateChild<RnColorPicker>,
         #[template_child]
         pub(crate) tabview: TemplateChild<adw::TabView>,
@@ -77,7 +79,7 @@ mod imp {
             self.toolbar_overlay
                 .set_measure_overlay(&*self.colorpicker, true);
             self.toolbar_overlay
-                .set_measure_overlay(&*self.penpicker, true);
+                .set_measure_overlay(&*self.penpicker_scroller, true);
             self.toolbar_overlay
                 .set_measure_overlay(&*self.sidebar_box, true);
         }
@@ -126,6 +128,10 @@ impl RnOverlays {
 
     pub(crate) fn sidebar_box(&self) -> gtk4::Box {
         self.imp().sidebar_box.get()
+    }
+
+    pub(crate) fn penpicker_scroller(&self) -> ScrolledWindow {
+        self.imp().penpicker_scroller.get()
     }
 
     pub(crate) fn sidebar_scroller(&self) -> ScrolledWindow {

@@ -17,6 +17,7 @@ pub(crate) fn handle_pointer_controller_event(
     canvas: &RnCanvas,
     event: &gdk::Event,
     mut pen_state: PenState,
+    mouse_drawing: bool,
 ) -> (glib::Propagation, PenState) {
     let now = Instant::now();
     let mut widget_flags = WidgetFlags::default();
@@ -30,7 +31,7 @@ pub(crate) fn handle_pointer_controller_event(
     //std::thread::sleep(std::time::Duration::from_millis(100));
     //super::input::debug_gdk_event(event);
 
-    if reject_pointer_input(event, touch_drawing) {
+    if reject_pointer_input(event, touch_drawing, mouse_drawing) {
         return (glib::Propagation::Proceed, pen_state);
     }
 
@@ -300,7 +301,15 @@ fn trace_gdk_event(event: &gdk::Event) {
 }
 
 /// Returns true if input should be rejected
-pub(crate) fn reject_pointer_input(event: &gdk::Event, touch_drawing: bool) -> bool {
+pub(crate) fn reject_pointer_input(
+    event: &gdk::Event,
+    touch_drawing: bool,
+    mouse_drawing: bool,
+) -> bool {
+    if !mouse_drawing && event_is_mouse(event) {
+        return true;
+    }
+
     if touch_drawing {
         if event.device().unwrap().num_touches() > 1 {
             return true;
@@ -317,6 +326,17 @@ pub(crate) fn reject_pointer_input(event: &gdk::Event, touch_drawing: bool) -> b
         }
     }
     false
+}
+
+pub(crate) fn event_is_mouse(event: &gdk::Event) -> bool {
+    !event_is_stylus(event)
+        && !event.is_pointer_emulated()
+        && event.device().is_some_and(|device| {
+            matches!(
+                device.source(),
+                gdk::InputSource::Mouse | gdk::InputSource::Touchpad
+            )
+        })
 }
 
 fn event_is_stylus(event: &gdk::Event) -> bool {

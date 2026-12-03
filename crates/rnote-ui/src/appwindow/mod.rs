@@ -2,6 +2,8 @@
 mod actions;
 mod appsettings;
 mod imp;
+#[cfg(target_os = "windows")]
+mod windowsnap;
 
 // Imports
 use crate::{
@@ -211,6 +213,12 @@ impl RnAppWindow {
         imp.overlays.get().init(self);
         imp.sidebar.get().init(self);
         imp.main_header.get().init(self);
+
+        #[cfg(target_os = "windows")]
+        {
+            self.set_size_request(400, 320);
+            self.connect_realize(windowsnap::enable);
+        }
 
         // actions and settings AFTER widget inits
         self.setup_icon_theme();

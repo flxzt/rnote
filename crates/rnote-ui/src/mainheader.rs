@@ -29,6 +29,12 @@ mod imp {
         pub(crate) quickactions_box: TemplateChild<Box>,
         #[template_child]
         pub(crate) right_buttons_box: TemplateChild<Box>,
+        #[cfg(target_os = "windows")]
+        #[template_child]
+        pub(crate) new_tab_button: TemplateChild<gtk4::Button>,
+        #[cfg(target_os = "windows")]
+        #[template_child]
+        pub(crate) save_button: TemplateChild<gtk4::Button>,
     }
 
     #[glib::object_subclass]
@@ -111,6 +117,28 @@ impl RnMainHeader {
 
         imp.canvasmenu.get().init(appwindow);
         imp.appmenu.get().init(appwindow);
+
+        #[cfg(target_os = "windows")]
+        {
+            use adw::prelude::AdwApplicationWindowExt;
+            let sidebar = appwindow.split_view();
+            for (max_width, hide_buttons) in [(530.0, false), (449.0, true)] {
+                // Only the last matching breakpoint is applied.
+                let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+                    adw::BreakpointConditionLengthType::MaxWidth,
+                    max_width,
+                    adw::LengthUnit::Px,
+                ));
+                breakpoint.add_setter(&sidebar, "collapsed", Some(&true.to_value()));
+                breakpoint.add_setter(&sidebar, "min-sidebar-width", Some(&340.0_f64.to_value()));
+                if hide_buttons {
+                    // These actions are also available in the app menu.
+                    breakpoint.add_setter(&*imp.new_tab_button, "visible", Some(&false.to_value()));
+                    breakpoint.add_setter(&*imp.save_button, "visible", Some(&false.to_value()));
+                }
+                appwindow.add_breakpoint(breakpoint);
+            }
+        }
 
         // add controllers to elements to prevent accidental resizes: left buttons
         let capture_left = EventControllerLegacy::builder()

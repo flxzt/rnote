@@ -37,6 +37,7 @@ impl Default for RenderCompState {
 pub struct RenderComponent {
     pub(super) state: RenderCompState,
     pub(super) generation: u64,
+    pub(super) needs_rerender: bool,
     pub(super) images: Vec<Image>,
     #[cfg(feature = "ui")]
     pub(super) rendernodes: Vec<gtk4::gsk::RenderNode>,
@@ -49,6 +50,7 @@ impl Default for RenderComponent {
         Self {
             state: RenderCompState::default(),
             generation: 0,
+            needs_rerender: false,
             images: vec![],
             #[cfg(feature = "ui")]
             rendernodes: vec![],
@@ -106,9 +108,20 @@ impl StrokeStore {
         }
     }
 
+    pub(crate) fn take_needs_rerender(&mut self, key: StrokeKey) -> bool {
+        if let Some(render_comp) = self.render_components.get_mut(key) {
+            let needs = render_comp.needs_rerender;
+            render_comp.needs_rerender = false;
+            needs
+        } else {
+            false
+        }
+    }
+
     pub(crate) fn set_rendering_dirty(&mut self, key: StrokeKey) {
         if let Some(render_comp) = self.render_components.get_mut(key) {
             render_comp.state = RenderCompState::Dirty;
+            render_comp.needs_rerender = false;
             render_comp.generation = render_comp.generation.wrapping_add(1);
         }
     }
@@ -224,6 +237,9 @@ impl StrokeStore {
             && let Some(render_comp) = self.render_components.get_mut(key)
         {
             if render_comp.state == RenderCompState::BusyRenderingInTask {
+                // Mark so that once the in-flight render task finishes we immediately
+                // re-render the updated stroke geometry without spawning a concurrent task storm.
+                render_comp.needs_rerender = true;
                 return;
             }
 
@@ -233,6 +249,7 @@ impl StrokeStore {
 
             // indicates that a task is now started rendering the stroke
             render_comp.state = RenderCompState::BusyRenderingInTask;
+            render_comp.needs_rerender = false;
             render_comp.generation = render_comp.generation.wrapping_add(1);
             let generation = render_comp.generation;
 
@@ -283,27 +300,31 @@ impl StrokeStore {
         viewport: Aabb,
         image_scale: f64,
     ) {
-        let keys = self.render_components.keys().collect::<Vec<StrokeKey>>();
+        let viewport_extended =
+            viewport.extend_by(viewport.extents() * VIEWPORT_EXTENTS_MARGIN_FACTOR);
+        let Self {
+            stroke_components,
+            trash_components,
+            render_components,
+            ..
+        } = self;
 
-        for key in keys {
-            if self.trashed(key) != Some(false) {
+        for (key, render_comp) in render_components.iter_mut() {
+            if trash_components.get(key).is_some_and(|t| t.trashed) {
                 continue;
             }
-            if let Some(stroke) = self.stroke_components.get(key)
-                && let Some(render_comp) = self.render_components.get_mut(key)
-            {
-                let tasks_tx = tasks_tx.clone();
+            if let Some(stroke) = stroke_components.get(key) {
                 let stroke_bounds = stroke.bounds();
-                let viewport_extended =
-                    viewport.extend_by(viewport.extents() * VIEWPORT_EXTENTS_MARGIN_FACTOR);
 
                 // skip and clear image buffer if stroke is not in viewport
                 if !viewport_extended.intersects(&stroke_bounds) {
                     #[cfg(feature = "ui")]
                     {
-                        render_comp.rendernodes = vec![];
+                        render_comp.rendernodes.clear();
+                        render_comp.animation_rendernodes.clear();
                     }
-                    render_comp.images = vec![];
+                    render_comp.images.clear();
+                    render_comp.needs_rerender = false;
                     render_comp.state = RenderCompState::Dirty;
                     continue;
                 }
@@ -335,7 +356,9 @@ impl StrokeStore {
                 }
 
                 // indicates that a task has now started to render the stroke
+                let tasks_tx = tasks_tx.clone();
                 render_comp.state = RenderCompState::BusyRenderingInTask;
+                render_comp.needs_rerender = false;
                 render_comp.generation = render_comp.generation.wrapping_add(1);
                 let generation = render_comp.generation;
                 let stroke = stroke.clone();
@@ -368,9 +391,11 @@ impl StrokeStore {
         for (_key, render_comp) in self.render_components.iter_mut() {
             #[cfg(feature = "ui")]
             {
-                render_comp.rendernodes = vec![];
+                render_comp.rendernodes.clear();
+                render_comp.animation_rendernodes.clear();
             }
-            render_comp.images = vec![];
+            render_comp.images.clear();
+            render_comp.needs_rerender = false;
             render_comp.state = RenderCompState::Dirty;
         }
     }

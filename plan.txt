@@ -1,0 +1,240 @@
+
+---
+
+## 0. Environment, Build & Test Rules (Read First)
+
+- **Workspace root:** `/home/henry/Documents/Rnote/HyprNote` (branch `main`, synced to `0ce2495d`, with uncommitted Milestone 1A fixes already applied in 43 files).
+- **Do NOT run `cargo` on the host.** The host Fedora 45 lacks `cargo`/`rustc` and dev headers (`librsvg2-devel`, `alsa-lib-devel`). Always run all builds and tests inside the pre-built rootless Podman container `hyprnote-dev:f45` with the warm cargo cache mounted:
+  ```bash
+  podman run --rm --security-opt label=disable \
+    -v /home/henry/Documents/Rnote/HyprNote:/work \
+    -v /home/henry/.cache/hyprnote-cargo:/root/.cargo \
+    -w /work \
+    hyprnote-dev:f45 \
+    bash -lc 'GTK_A11Y=none cargo test --workspace --no-fail-fast'
+  ```
+- **Targeted single-crate test command** (faster iteration):
+  ```bash
+  podman run --rm --security-opt label=disable \
+    -v /home/henry/Documents/Rnote/HyprNote:/work \
+    -v /home/henry/.cache/hyprnote-cargo:/root/.cargo \
+    -w /work \
+    hyprnote-dev:f45 \
+    bash -lc 'GTK_A11Y=none cargo test -p rnote-engine'
+  ```
+- **Important note on `rnote-cli` under `--workspace`:** `cargo test -p rnote-cli` exits `0` (`2 passed; 0 failed`). Under `cargo test --workspace`, feature unification pulls `rnote-engine/ui` (GTK4/ALSA) into `rnote-cli`, which can occasionally SIGSEGV during process `atexit` *after* printing `test result: ok`. Always verify `cargo test -p rnote-cli` separately if that occurs.
+- **Scratch files:** Never put Containerfiles or temp scripts inside `/home/henry/Documents/Rnote/HyprNote`. Put any scratch files in `/home/henry/.gemini/antigravity/brain/25273e61-838c-4292-ae49-762465ac3046/scratch/`.
+- **`parry2d-f64` / `glam` API pitfall:** `p2d::math::Vector2` is `glam::DVec2`. Use `Vector2::ZERO` (NOT `Vector2::zeros()`).
+
+---
+
+## 1. Current State & Immediate Next Step: Finish Milestone 1A
+
+### Already Done in Milestone 1A (43 files edited, 0 warnings)
+All core bug fixes are already implemented across `rnote-compose`, `rnote-engine`, `rnote-cli`, and [crop.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/dialogs/crop.rs):
+- `rnote-compose`: `Vector2Ext::mins_maxs`, `AabbExt::{assert_valid, clamp, split, split_extended, split_extended_origin_aligned}`, `Ellipse::from_foci_and_point`, `Polygon::hitboxes`, `Color::from(roughr::Srgba)`, `RectangleBuilder::state_as_rect`, `PenPathCurvedBuilder::{reset, bounds, try_build_segments_end}`, `Style::set_stroke_width` & non-panicking `Textured`/`Rough` fallbacks, `FillStyle::ZigZagLine`, `Polygon::draw_composed` fill-only, `PenPath::draw_composed` loop-back segments, `compose_textured_line_path` safety/cap, single-dot `PenPath::hitboxes_w_segs_indices`.
+- `rnote-engine`: `RenderComponent::generation` + `RenderStrokeFailed` (fixes stale async overwrites & stuck `BusyRenderingInTask`), `take_snapshot` trashed-chrono cleanup & `editing = false` sanitization, `crop_selected_image` `Option<WidgetFlags>` + pre-validation, `StrokeStore::record()` comparing against `history[live_index]`, `import_history_entry` clearing `TextStroke::editing`, `split_colliding_strokes` rewrite (R-tree query, no CoW storm, single-dot support, `key_tree` update), `duplicate_selection` preserving `StrokeLayer`, `insert_stroke_content` empty guard + `doc_resize_autoexpand()` + `store_modified = true`, `VectorImage::cropped` min-size guard, `BrushStroke`/`ShapeStroke` scale/first-segment/Rough fixes, `Image::assert_valid` checked `usize` math, `atomic_save_to_file` bare filename fix, bounded gzip decompression + semver prerelease normalization + `.xopp` `#RRGGBB`/whitespace/0-page/widths fixes, `TextStroke` UTF-8 `move_cursor_line_end` + `replace_text_between_selection_cursors` attr fix, `Typewriter` active `editing = true` + `pen_down: !was_markdown`, `markdown.rs` (width consistency, table currency/code/alignment/wrapping/border inset, `CodeBlock` double-scaling fix, inline depth cap), `latex.rs` (`MAX_DEPTH = 64`, `\left`/`\right` boundary vs `\rightarrow`, escaped braces in `parse_raw_braced_text`, top-level `}`, `Vmatrix` double-pipe), `Selector` 2-point rect & zero-extent guards, `Brush` hold-to-snap real-style/tail flush + `Escape` revert + `Proximity` commit, `snap.rs` zero-length collapse guard, `generate_thumbnail` `size == 0` guard & SVG pre-scaling.
+- `rnote-cli`: `validators::path_has_ext` for `import`, `ConflictAction::Skip` non-error skip flow, `--output-file-stem` message, fast-fail multi-file check, `thumbnail` `size == 0` guard.
+
+### Immediate Action 1.1: Fix the 14 Test Compile Errors in Newly Added `rnote-engine` Tests
+Fix these exact 4 locations from `task-540` and re-run tests:
+1. [image.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/image.rs#L408): change `Vector2::zeros()` -> `Vector2::ZERO`.
+2. [trash_comp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/trash_comp.rs#L332-L338): `split_colliding_strokes` takes 2 args `(eraser_bounds, viewport)`. Define `let viewport = Aabb::new(Vector2::new(-100.0, -100.0), Vector2::new(500.0, 500.0));` and pass it as the 2nd argument to both calls.
+3. [store/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/mod.rs#L405-L470): add `use p2d::math::Vector2;` inside `mod tests` and replace `Vector2::zeros()` -> `Vector2::ZERO` (and remove unused `let _ = Color::BLACK;`).
+4. [textstroke.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/strokes/textstroke.rs#L1103-L1117): replace `Vector2::zeros()` -> `Vector2::ZERO` (lines 1103, 1117) and fix argument order on line 1107: `stroke.replace_text_between_selection_cursors(&mut cursor, &mut selection, "A");`.
+
+### Immediate Action 1.2: Verify Milestone 1A Passes 100%
+Run `cargo test --workspace --no-fail-fast` (and `cargo test -p rnote-cli`). Confirm:
+- 0 compile errors, 0 warnings.
+- All ~70+ unit tests pass.
+
+---
+
+## 2. Milestone 1B: Remaining Bug Fixes (`rnote-ui`, MCP, HTML Renderer)
+
+Work through these in order, verifying with `cargo test` after each group.
+
+### Group A: Critical Memory Leaks & Clipboard/Input Corruption (`rnote-ui`)
+1. **Canvas / Engine tab leak** ([canvas/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvas/mod.rs#L604-L757), [canvas/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvas/mod.rs#L1594-L1639)):
+   - In `set_hadjustment_prop` and `set_vadjustment_prop`, change `#[strong] scroller` to `#[weak] scroller` in all 4 adjustment signal closures.
+   - Store the 4 `glib::SignalHandlerId`s (or disconnect them in `disconnect_connections()`).
+2. **`StrokeContentPaintable` leak** ([strokecontentpaintable.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/strokecontentpaintable.rs#L146-L183)):
+   - Do NOT hold a strong ref to `obj` across `rx.next().await`. Downgrade `let obj_weak = obj.downgrade();`, await `rx.next().await`, then `let Some(obj) = obj_weak.upgrade() else { break; };` inside the loop body.
+   - Remove the unused `paint_cache` write (or actually read it) so pixel buffers aren't doubled.
+   - Add a `generation: Cell<u64>` counter to `StrokeContentPaintable::repaint_cache_async` (fixes stale crop/export previews overwriting newer ones).
+3. **Clipboard NUL-byte corruption** ([actions.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/appwindow/actions.rs#L1650-L1674)):
+   - Replace `acc.append(&mut bytes)` with `acc.extend_from_slice(&bytes[..n])` where `n` is the actual byte count read.
+4. **Right-click context menu vs stylus & wedged `pen_state`** ([canvaswrapper.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvaswrapper.rs#L875-L893), [canvas/input.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvas/input.rs#L48-L74)):
+   - In `canvas_secondary_press_gesture`, ignore stylus events (`if event.device_tool().is_some() { return; }`) and require the click to be inside selection bounds (or only open context menu when not mid-drag with primary button).
+   - In `canvas/input.rs`, never swallow `ButtonRelease` for `BUTTON_SECONDARY` if `pen_state == PenState::Down` (always let release reset `pen_state`).
+   - Also in `canvas/input.rs`: replace `.unwrap()` on `event.axis(Pressure)`, `event.device()`, and `.compute_point()` with safe fallbacks; fix dead-key composer (`Escape` returns `Stop` when cancelling pending dead key; two dead keys in a row emit the first instead of dropping both; `AltGr`/`Option` `{` does not drop `^`; clicking in textstroke resets dead-key composer).
+
+### Group B: Startup, Save/Close, PDF Export, Draft Recovery & UI State Races (`rnote-ui`)
+1. **GSettings `.Devel` startup `SIGABRT`** ([app/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/app/mod.rs#L30-L45)):
+   - Before accepting the fallback schema `com.github.flxzt.rnote`, verify `schema.has_key("lock-pen") && schema.has_key("lock-eraser") && schema.has_key("document-config-preset")`; otherwise return `None`.
+2. **One-click PDF export data safety** ([dialogs/export.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/dialogs/export.rs#L95-L191), [canvas/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvas/mod.rs#L818-L825), [actions.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/appwindow/actions.rs#L1020-L1035)):
+   - Always clear `last_export_pdf_file` when `set_output_file(None)` is called on new/imported documents (not only when `old_uri != new_uri`).
+   - Before overwriting an existing `.pdf` that wasn't already exported by this session (`last_export_pdf_file.is_none()`), prompt the user or open the Save dialog so imported `lecture1.pdf` isn't silently destroyed.
+   - Add an in-progress guard flag so double-clicking the PDF button cannot spawn concurrent truncating writes.
+   - On export error, fall back to prompting for a new path instead of retrying the same read-only default path.
+3. **Draft recovery safety** ([app/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/app/mod.rs#L164-L167), [dialogs/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/dialogs/mod.rs#L468-L512)):
+   - Exclude drafts belonging to currently open tabs across all app windows when scanning `drafts_dir`.
+   - Only `fs::remove_file(draft)` after `canvas.save_draft().await` succeeds.
+4. **`refresh_ui` side-effect bugs**:
+   - [typewriterpage.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/penssidebar/typewriterpage.rs#L216-L236): guard `markdown_togglebutton.set_active(...)` with a `Cell<bool>` `refreshing` flag so `refresh_ui` never triggers `text_selection_change_style` / wipes Redo stack.
+   - [appwindow/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/appwindow/mod.rs#L988-L990) & [overlays.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/overlays.rs#L158-L175): guard programmatic `colorpicker.set_stroke_color()` during `refresh_ui()`.
+   - [settingspanel/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/settingspanel/mod.rs#L446-L455): guard `refresh_format_ui` while updating width & height so `update_orientation_toggles()` doesn't fire `swap_width_height()`.
+   - [unitentry.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/unitentry.rs#L155-L180): update `self.unit` / `self.dpi` *before* emitting `notify::value`.
+5. **Save/Close/Clear/Workspace/Import/Sticker UI bugs**:
+   - [appwindow/imp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/appwindow/imp.rs#L384-L406): disconnect `notify::save-in-progress` handler if the user cancels the close dialog.
+   - [canvas/imexport.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvas/imexport.rs#L311-L341): track a `save_generation` / dirty counter so edits made while save is in flight don't get cleared to `unsaved_changes = false`; fix `output_file_expect_write` timeout/reset so the external file watcher doesn't stay disabled after atomic rename; preserve HiDPI `camera.scale_factor` after `load_snapshot`.
+   - [dialogs/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/dialogs/mod.rs#L77-L80) & `L404-L424`: in `dialog_clear_doc`, call `set_empty(true)` *before* `set_unsaved_changes(true)`; in `dialog_close_window`, do not call `close_force()` when `save_document_to_file` returns `Ok(false)`.
+   - [dialogs/export.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/dialogs/export.rs#L819-L833): read the entry row text *before* closing the dialog / spawning the async export task.
+   - [dialogs/import.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/dialogs/import.rs#L437-L545): escape Pango markup (`glib::markup_escape_text`) on filename/title/author and fix the `if let Err && let Err` return.
+   - [workspacebrowser/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/workspacebrowser/mod.rs#L427-L435): replace `.downcast::<gio::ThemedIcon>().unwrap()` with safe fallback (`ok()`).
+   - [workspacelist.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/workspacebrowser/workspacesbar/workspacelist.rs#L86-L125) & [workspacesbar/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/workspacebrowser/workspacesbar/mod.rs#L487-L494): fix `items_changed` indices and clone new `RnWorkspaceListEntry` instead of aliasing.
+   - [app/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/app/mod.rs#L80-L85): loop over *all* `files` in `RnApp::open` and find the `RnAppWindow` without panicking if a dialog is active.
+   - [actions.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/appwindow/actions.rs#L1216-L1287): Save as Sticker should extract selection directly from `engine.extract_selection_content()` (so it works even if active pen is Eraser) and write files atomically; `refresh_stickers` checks `.is_file()`.
+   - [toolspage.ui](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/data/ui/penssidebar/toolspage.ui#L88-L90): change `orientation="vertical"` -> `"horizontal"`; [mainheader.ui](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/data/ui/mainheader.ui#L82): make tooltip translatable English (`"Save PDF"` with `translatable="yes"`); add missing `export-pdf-symbolic.svg` and `sticker-symbolic.svg` to [data/meson.build](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/data/meson.build#L160-L341).
+
+### Group C: Engine Concurrency, Alpha, HTML Renderer & MCP Bugs
+1. **Task handle `Clone` / TOCTOU** ([tasks.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/tasks.rs#L22-L238)):
+   - Wrap the inner `Quit` sender in `Arc<...>` (drop guard only sends `Quit` when the last `Arc` drops) so cloning `Camera`/`Typewriter` never kills the timer thread.
+2. **Image premultiplied vs straight RGBA** ([image.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/image.rs#L107-L126), [image.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/image.rs#L210-L263)):
+   - Premultiply RGB by alpha in `Image::from(DynamicImage)` (when storing `R8g8b8a8Premultiplied`) and un-premultiply in `into_imgbuf()` / `into_encoded_bytes()` so transparent PNGs don't get bright/dark halos. Add a roundtrip unit test.
+3. **Audit & fix HTML renderer & MCP bridge**:
+   - Inspect [html_render.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/html_render.rs), [rnote-engine/src/mcp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/mcp.rs), [rnote-cli/src/mcp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-cli/src/mcp.rs), and [rnote-ui/src/mcp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/mcp.rs).
+   - Fix any error-handling, path traversal, coordinate/bounds, SVG/HTML fallback, or live-UI socket race issues. Add unit tests for every fix.
+
+---
+
+## 3. Milestone 2: Performance Eaters (High-Impact Wins)
+
+Implement these in order and verify tests remain green:
+1. **P1 — Stop idle 60–240 Hz GTK tick callback** ([canvas/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/canvas/mod.rs#L274-L295)):
+   - Do NOT keep a permanent `add_tick_callback` running while idle. Start the tick callback lazily only when `engine.animation.needs_tick()` (laser fade or brush hold-to-snap timer) and return `ControlFlow::Break` as soon as no animation/hold timer is active.
+2. **P2 — Evict trashed strokes from `render_components` & skip them in rendering** ([render_comp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/render_comp.rs#L243-L321), [trash_comp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/trash_comp.rs#L46-L78)):
+   - In `regenerate_rendering_in_viewport_threaded`, skip keys where `self.trashed(key) == Some(true)`.
+   - When `set_trashed(key, true)` is called, drop cached GPU textures / images in `render_components[key]` (keep `RenderComponentState::Dirty` so Undo re-renders it lazily).
+3. **P4 — Eliminate `O(N²)` R-tree load & `3·O(K·N)` drag/scale** ([keytree.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/keytree.rs#L23-L35), [store/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/mod.rs#L136-L140), [stroke_comp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/store/stroke_comp.rs#L457-L480)):
+   - Store a `HashMap<StrokeKey, Aabb>` (or `SlotMap`) inside `KeyTree` so `remove_with_key` looks up the exact AABB in `O(1)` and removes in `O(log N)` instead of `O(N)` linear scan.
+   - Remove the redundant `update_geometry_for_strokes` call right before `rebuild_rtree()` in `import_from_snapshot`.
+   - Combine translate+scale+translate in `scale_strokes_with_pivot` into a single transform + single `key_tree` update + single render invalidation.
+4. **P5 — Cache Markdown/LaTeX `bounds()` & eliminate multi-pass layout** ([textstroke.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/strokes/textstroke.rs#L482-L504), [markdown.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/strokes/markdown.rs), [latex.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/strokes/latex.rs)):
+   - Add a `#[serde(skip)] cached_markdown_size: Option<Vector2>` (or `OnceLock`/invalidated on text/style/editing mutation) on `TextStroke` so `bounds()` is `O(1)` on every frame/scroll/zoom.
+   - In `draw_markdown`, reuse the parsed blocks / measured metrics instead of calling `measure_markdown` again from scratch.
+   - In `latex.rs`, memoize or pre-compute `MathMetrics` into a layout tree before drawing to eliminate $O(D^2)$ re-measurement on nested fractions/matrices.
+5. **P6 — Batch highlighter `Multiply` blend pass** ([rendering.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/engine/rendering.rs#L180-L210)):
+   - Group contiguous highlighter strokes into a single `gsk::BlendNode(Multiply)` container instead of nesting one `BlendNode` per stroke.
+6. **Hot-loop cleanups**:
+   - Compile `XML_HEADER_REGEX` once with `std::sync::LazyLock` in [rnote-compose/src/utils.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-compose/src/utils.rs#L9-L28).
+   - Guard `RnPenShortcutRow::set_action` against cascading updates during `refresh_ui()`.
+
+---
+
+## 4. Milestone 3: Best-in-Class Note-Taking Features & Heavy Upgrades
+
+### 4A. GoodNotes-Grade Draw & Hold + Post-Creation Shape Editing (Top Feature Priority)
+Current Draw & Hold (`crates/rnote-compose/src/shapes/fitting.rs` + `crates/rnote-engine/src/pens/brush.rs`) only supports basic fitting and crude post-snap scaling; post-creation editing only scales bounding boxes via `Selector`. Upgrade both:
+
+1. **Upgrade Shape Recognition (`crates/rnote-compose/src/shapes/fitting.rs`):**
+   - Add **Arrow** recognition (line + V-shaped head at end, or open chevron) -> `Shape::Arrow`.
+   - Add **Quadrilateral / Parallelogram / Trapezoid / Diamond / Rhombus / Right Triangle / Equilateral Triangle** recognition with clean corner snapping (snap corners near 90° to exact 90°, snap near-equal side lengths, snap near-horizontal/vertical edges to 0°/45°/90°).
+   - Improve **Circle vs Ellipse** threshold (snap aspect ratios within ~15% of 1:1 to an exact Circle) and **Rounded / Smooth Arc** fitting.
+   - Support **closed-loop detection** even with moderate overshoot or slight gap at closure (GoodNotes behavior: close gaps up to ~12% of perimeter, trim overshoot tails).
+   - Add unit tests in `fitting.rs` for every shape type including noisy/hand-drawn inputs.
+
+2. **Upgrade Hold-to-Snap Live Manipulation (`crates/rnote-engine/src/pens/brush.rs`):**
+   - While holding after snap:
+     - **Line / Arrow:** Dragging moves the endpoint smoothly with 15° angle snapping (stronger detent at 0°/45°/90°), length readout indicator, AND snaps to existing stroke endpoints/midpoints/grid.
+     - **Circle / Ellipse / Rectangle / Polygon:** Dragging rotates *and* scales around center (or drags the active corner/radius handle like GoodNotes) with angle snapping at 15°/45°/90°.
+     - **Auto-fill toggle option** in Brush config (GoodNotes "Fill Color" for snapped closed shapes: optional translucent fill matching stroke color at ~15% alpha).
+     - Show subtle **snap guide lines** (horizontal/vertical alignment dashes + cyan target rings) in `Brush::draw_on_doc`.
+
+3. **Post-Creation Shape Vertex & Control-Point Editing (`crates/rnote-engine/src/pens/selector/`):**
+   - When **exactly 1 `ShapeStroke`** is selected in `Selector`, render **draggable control handles** directly on the shape (in addition to or toggling cleanly with the bounding box):
+     - `Line`: draggable `start` and `end` handles (with endpoint snapping + 15° angle lock when Shift held).
+     - `Arrow`: draggable `start` and `tip` handles.
+     - `Rectangle`: draggable 4 corner handles + rotation handle (independent edge/corner resize without skewing).
+     - `Ellipse`: draggable major/minor axis handles + rotation handle.
+     - `Polygon` / `Polyline`: draggable vertex handles for every corner + midpoint "+" ghost handles to insert a new vertex + double-click/right-click vertex to delete.
+     - `QuadraticBezier` / `CubicBezier`: draggable endpoints and control points with dashed tangent lines.
+   - Add hit-testing for these handles in `selector/penevents.rs` (`ModifyState::EditShapeHandle { stroke_key, handle_index }`), updating `ShapeStroke` live, calling `update_geometry_for_stroke` + `regenerate_rendering_for_stroke_threaded`, and recording history on `PenEvent::Up`.
+   - Add quick-edit floating toolbar / context menu actions for selected `ShapeStroke`s: change stroke width, stroke color, fill color (or toggle translucent fill), dash style (solid/dashed/dotted), and convert Line ↔ Arrow.
+
+### 4B. Multiple Color Bars & Quick Pen/Preset Toolbar Up Top (`rnote-ui`)
+GoodNotes and Samsung Notes shine because you can switch between multiple favorite pens, colors, and widths in 1 click without opening popovers:
+- Extend [colorpicker/mod.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/colorpicker/mod.rs) and [overlays.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/overlays.rs) / [mainheader.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/mainheader.rs) to support:
+  - **Multiple configurable Color Bar rows / palette groups** in the top toolbar (e.g., Row 1: Primary Ink Colors, Row 2: Highlighter / Accent Colors, or user-addable custom palette strips persisted in GSettings/JSON).
+  - **Quick Stroke-Width Presets** (3–4 one-click dot buttons right next to the color bar, GoodNotes style).
+  - **Favorite Pen Presets Strip** (save/recall favorite combinations of Pen Style + Color + Width + Pressure/Opacity as 1-click chips, Samsung Notes / GoodNotes style).
+
+### 4C. Heavy Improvements to HTML, LaTeX, Markdown & Stickers
+1. **HTML Support** ([html_render.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/html_render.rs)):
+   - Audit how HTML/CSS/SVG is currently rendered (e.g., `usvg`/`resvg` or headless browser/Blitz/custom renderer).
+   - Ensure full CSS box/flex/table/color/font styling, inline SVG, code blocks, callout cards, and clean high-DPI rasterization or vector output with accurate bounds and transparent/custom backgrounds.
+   - Add an in-app **Insert / Edit HTML Block** dialog (and allow editing an existing HTML-rendered stroke by storing its source HTML metadata on the stroke or sidecar if feasible, so double-clicking re-opens the HTML editor).
+2. **Markdown & LaTeX** ([markdown.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/strokes/markdown.rs), [latex.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/strokes/latex.rs)):
+   - Markdown: interactive-looking task checkboxes (`[x]`/`[ ]`), GitHub callout blocks (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!IMPORTANT]`), nested ordered/unordered lists, clickable/styled links (`[label](url)`), syntax-tinted code blocks with language badge, inline highlight (`==highlighted==`), and live side-by-side / quick-preview toggle while editing.
+   - LaTeX: add `\boxed{...}`, `\color{name}{...}`, `\overline`, `\underline`, `\underbrace`, `\overbrace`, `\cancel`, `\substack`, `\text`/`\mathrm`/`\mathbf`/`\mathcal`/`\mathfrak`, `align`/`aligned` environment (`&` alignment), proper `\sqrt[n]{...}` wide-index spacing, and `\lfloor`/`\rfloor`/`\lceil`/`\rceil` proper width.
+3. **Stickers** ([toolspage.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/penssidebar/toolspage.rs)):
+   - Add sticker **collections/categories** (subfolders), **search filter**, **rename/delete** button per sticker (including corrupt entries), and click-to-place at viewport center or drag-to-place with auto-select so the user can immediately resize/move it.
+
+### 4D. Best Features from GoodNotes, OneNote & Samsung Notes
+Implement the highest-value, cleanly architected features:
+1. **Tape / Study-Reveal Tool (GoodNotes):** A semi-opaque patterned "tape" stroke/overlay (or toggleable hide/reveal mode) that covers notes for active recall and toggles visibility on tap.
+2. **Page Thumbnails / Outline & Bookmarks Sidebar (GoodNotes / Samsung Notes):** A collapsible drawer showing page thumbnails, page jump, and named bookmarks/headings extracted from `TextStroke` headings (`# ...`) so users can jump around long notes instantly.
+3. **Smart Alignment Guides while Dragging Selections (GoodNotes / OneNote):** When moving a selection with `Selector`, snap and draw temporary alignment guide lines to page centerlines and nearby stroke edges/centers.
+4. **Sticky Notes / Callout Templates & Quick Page Templates:** One-click insertable sticky note cards (colored rounded rect + Markdown `TextStroke` grouped/positioned) and rich page backgrounds (Cornell Notes, Isometric Grid, Music Staff, Habit/Weekly Planner).
+5. **Search Across Note Text (`Ctrl+F`):** Search all `TextStroke`s in the document, highlight/cycle matches, and pan the camera smoothly to each match (OneNote / GoodNotes).
+
+---
+
+## 5. Milestone 4: Seamless MCP Integration
+
+Make every capability above first-class in MCP ([rnote-engine/src/mcp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-engine/src/mcp.rs), [rnote-cli/src/mcp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-cli/src/mcp.rs), [rnote-ui/src/mcp.rs](file:///home/henry/Documents/Rnote/HyprNote/crates/rnote-ui/src/mcp.rs)):
+1. **Unified Tool Registry in `rnote-engine/src/mcp.rs`:**
+   - Keep a single canonical `mcp_tools_schema()` and `execute_mcp_tool(engine, name, args)` in `rnote-engine` so **both** `rnote-cli mcp`, live `rnote-ui` IPC bridge, and the built-in OpenRouter AI chat share the exact same tools and JSON schemas.
+2. **Expand MCP Tools to cover all features:**
+   - `rnote_get_document_context` (enhanced: include page count/dimensions, headings/outline, stroke IDs/types/bounds, text/markdown content, selected stroke IDs).
+   - `rnote_render_page_image` (render a specific page or bounding box to base64 PNG so vision-capable AI models can *see* handwriting, diagrams, and layout).
+   - `rnote_add_text` / `rnote_update_text` (support Markdown, LaTeX, font size, alignment, color, `max_width`, sticky-note style).
+   - `rnote_add_html` (render rich HTML/CSS/SVG diagrams, charts, tables, flashcards directly onto the canvas at `(x, y, width)`).
+   - `rnote_add_shape` & `rnote_edit_shape` (create/edit Line, Arrow, Rectangle, Ellipse, Polygon, CubicBezier with stroke/fill colors, width, dash style, and vertex coordinates).
+   - `rnote_insert_sticker` & `rnote_list_stickers`.
+   - `rnote_move_strokes` / `rnote_resize_strokes` / `rnote_delete_strokes` / `rnote_style_strokes` (batch operations by stroke IDs, wrapped in a single `store.record()` so the user can `Ctrl+Z` an entire AI edit in one step!).
+   - `rnote_search_text` & `rnote_set_document_background` (switch templates like Cornell/grid/lined/dots).
+3. **Seamless Live UI Sync (`rnote-ui/src/mcp.rs`):**
+   - Ensure every live MCP mutation runs on the active (or targeted) canvas, calls `update_geometry_for_stroke`, `regenerate_rendering_for_stroke_threaded`, `doc_resize_autoexpand`, `store.record`, sets `unsaved_changes = true`, and triggers `redraw` + `refresh_ui`.
+   - Add comprehensive roundtrip unit tests in `rnote-engine/src/mcp.rs` and `rnote-cli/src/mcp.rs`.
+
+---
+
+## 6. Milestone 5: Built-in OpenRouter AI Chat Panel (`rnote-ui`)
+
+Add a native, collapsible GTK4/Adwaita AI Chat sidebar/pane directly inside HyprNote:
+1. **Settings & Persistence:**
+   - Add OpenRouter settings (API key, selected model ID, custom system prompt, auto-attach current page context toggle) stored cleanly in user config (`$XDG_CONFIG_HOME/rnote/ai_chat.json` with `0600` permissions so the API key is never logged or saved inside `.rnote` files).
+2. **HTTP / OpenRouter Client (`crates/rnote-ui/src/aichat/openrouter.rs` or in `rnote-engine`):**
+   - Use a lightweight async HTTP client (check `Cargo.toml` for existing HTTP deps first; if none, add `ureq` or `reqwest` with `rustls-tls` — keep compile time low).
+   - Endpoints:
+     - `GET https://openrouter.ai/api/v1/models` -> populate searchable model dropdown (with quick favorites like Claude, Gemini, GPT-4o, DeepSeek, etc.).
+     - `POST https://openrouter.ai/api/v1/chat/completions` with `Authorization: Bearer <key>`, `HTTP-Referer`, `X-Title: HyprNote`, `tools` array converted directly from `rnote_engine::mcp::mcp_tools_schema()`, and streaming SSE (`stream: true`) or async chunk updates.
+   - **Tool-Calling Loop:** When the model returns `tool_calls`, execute each tool directly against the active canvas's `Engine` via `rnote_engine::mcp::execute_mcp_tool(...)` on the main thread (wrapped in a single Undo transaction), display a compact collapsible tool-activity chip in the chat (`Added LaTeX block`, `Edited 2 shapes`, etc.), feed tool results back to OpenRouter, and continue until the assistant finishes.
+3. **GTK4 Chat UI (`crates/rnote-ui/src/aichat/`):**
+   - Toggle button in `RnMainHeader` (and keyboard shortcut e.g. `Ctrl+Shift+A`) to open/close the right-side AI Chat pane.
+   - Header bar inside pane: Model selector dropdown, "Attach Current Page Snapshot" toggle (sends rendered page PNG for vision models), Clear Chat button, and API Key settings popover.
+   - Scrollable message list with rendered Markdown/code styling, streaming assistant response, tool-call status pills, and an Undo button on AI-edited turns.
+   - Multi-line prompt input (`Enter` to send, `Shift+Enter` for newline) + Stop/Cancel button for in-flight requests.
+
+---
+
+## 7. Execution Guidelines for the Cheaper Model
+
+1. **Follow strict order:** Finish **1.1–1.2** (Milestone 1A tests green) -> **Milestone 1B** -> **Milestone 2** -> **Milestone 3 (3A first!)** -> **Milestone 4** -> **Milestone 5**.
+2. **Never batch too many uncompiled edits:** Compile and run `cargo test` inside `hyprnote-dev:f45` after every small group of 3–6 file edits so errors stay tiny and obvious.
+3. **Preserve 0 warnings:** Do not leave unused imports, dead code warnings, or broken existing tests.
+4. **Add regression tests for every bug fix and every new engine/MCP feature.**
+5. **UI files (`.ui` / `.gresource` / `meson.build`):** Remember that adding new `.ui` templates or icons requires registering them in `crates/rnote-ui/data/resources.gresource.xml` and `crates/rnote-ui/data/meson.build`, and re-running `meson compile -C _mesonbuild` (or verifying `cargo check -p rnote`) inside `hyprnote-dev:f45`.
+
+Switch to your cheaper model whenever you're ready and tell it to start at **Section 1 (Immediate Action 1.1)**!

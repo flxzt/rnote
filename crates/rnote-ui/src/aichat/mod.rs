@@ -219,7 +219,11 @@ fn write_curl_auth_config(api_key: &str) -> anyhow::Result<CurlAuthConfigFile> {
     }
     let mut file = opts.open(&path)?;
     let guard = CurlAuthConfigFile(path);
-    let escaped = api_key.trim().replace('\\', "\\\\").replace('"', "\\\"");
+    let escaped = api_key
+        .trim()
+        .replace(['\r', '\n'], "")
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
     writeln!(file, "header = \"Authorization: Bearer {escaped}\"")?;
     file.flush()?;
     Ok(guard)
@@ -330,8 +334,13 @@ fn send_chat_completion_http(
     if let Some(code) = status
         && code >= 400
     {
-        if let Ok(parsed) = parse_chat_completion_response(body) {
-            return Ok(parsed);
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(body)
+            && let Some(msg) = val
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(|m| m.as_str())
+        {
+            anyhow::bail!("OpenRouter HTTP {code}: {msg}");
         }
         anyhow::bail!("OpenRouter HTTP {code}");
     }
@@ -801,11 +810,11 @@ impl RnAiChatPanel {
         if prompt.is_empty() {
             return;
         }
-        buf.set_text("");
 
         let Some(appwindow) = imp.appwindow.upgrade() else {
             return;
         };
+        buf.set_text("");
 
         imp.busy.set(true);
         imp.send_btn.set_sensitive(false);
@@ -817,8 +826,8 @@ impl RnAiChatPanel {
             .push(serde_json::json!({"role": "user", "content": prompt}));
 
         let context_json = if cfg.include_context {
-            appwindow.active_tab_canvas().map(|canvas| {
-                let engine_ref = canvas.engine_ref();
+            appwindow.active_tab_canvas().and_then(|canvas| {
+                let engine_ref = canvas.try_engine_ref().ok()?;
                 let mut val = serde_json::json!({
                     "inspect": rnote_engine::mcp::inspect_engine(&engine_ref),
                     "pages": rnote_engine::page_html::list_pages_summary(&engine_ref),
@@ -831,7 +840,7 @@ impl RnAiChatPanel {
                         serde_json::json!(path.display().to_string()),
                     );
                 }
-                serde_json::to_string(&val).unwrap_or_default()
+                Some(serde_json::to_string(&val).unwrap_or_default())
             })
         } else {
             None
@@ -840,7 +849,11 @@ impl RnAiChatPanel {
         let generation = imp.generation.get();
         let panel_weak = self.downgrade();
         glib::spawn_future_local(async move {
+            const BASE_SYS_PROMPT: &str = "You are HyprNote's built-in agentic AI assistant. Each notebook page is represented as inspectable, editable HTML containing embedded handwriting SVGs, Markdown/LaTeX text blocks, shapes, images, and HTML/CSS/JS artifacts.\n\nUse coding-agent tools to inspect and edit notebooks:\n- `rnote_list_pages` / `rnote_read_page` / `rnote_grep_pages`: inspect pages line-by-line (including handwriting SVGs, text, shapes, images, and artifact code).\n- `rnote_render_page`: render a single page (`page_index`, default `bitmap_scalefactor: 0.5`) as a PNG image so you can visually read handwriting, diagrams, and layout quickly.\n- `rnote_edit_page` / `rnote_write_page`: edit or rewrite a page's HTML and sync changes live to the open document (or directly into a closed `.rnote` file if `file_path` is provided).\n- `rnote_add_html_graphic` / `rnote_list_html_graphics` / `rnote_get_html_graphic` / `rnote_update_html_graphic`: create and edit rich (including animated CSS/JS) HTML artifacts.\n- `rnote_add_text` / `rnote_update_text` / `rnote_add_shape` / `rnote_edit_shape` / `rnote_move_strokes` / `rnote_delete_strokes` / `rnote_set_background`.\n\nAlways inspect the relevant page(s) with `rnote_list_pages` and `rnote_read_page` (and `rnote_render_page` when you need to visually see handwriting/drawings) before making edits so you avoid overlapping existing content.";
             let tools = rnote_engine::mcp::openai_tools_schema();
+            let first_round_sys_prompt = context_json.as_ref().map(|ctx| {
+                format!("{BASE_SYS_PROMPT}\n\nCurrent active note state (JSON):\n{ctx}")
+            });
             for round in 0..MAX_TOOL_ROUNDS {
                 let Some(panel) = panel_weak.upgrade() else {
                     return;
@@ -849,15 +862,13 @@ impl RnAiChatPanel {
                     return;
                 }
                 let mut msgs = Vec::new();
-                let mut sys_prompt = String::from(
-                    "You are HyprNote's built-in agentic AI assistant. Each notebook page is represented as inspectable, editable HTML containing embedded handwriting SVGs, Markdown/LaTeX text blocks, shapes, images, and HTML/CSS/JS artifacts.\n\nUse coding-agent tools to inspect and edit notebooks:\n- `rnote_list_pages` / `rnote_read_page` / `rnote_grep_pages`: inspect pages line-by-line (including handwriting SVGs, text, shapes, images, and artifact code).\n- `rnote_render_page`: render a single page (`page_index`, default `bitmap_scalefactor: 0.5`) as a PNG image so you can visually read handwriting, diagrams, and layout quickly.\n- `rnote_edit_page` / `rnote_write_page`: edit or rewrite a page's HTML and sync changes live to the open document (or directly into a closed `.rnote` file if `file_path` is provided).\n- `rnote_add_html_graphic` / `rnote_list_html_graphics` / `rnote_get_html_graphic` / `rnote_update_html_graphic`: create and edit rich (including animated CSS/JS) HTML artifacts.\n- `rnote_add_text` / `rnote_update_text` / `rnote_add_shape` / `rnote_edit_shape` / `rnote_move_strokes` / `rnote_delete_strokes` / `rnote_set_background`.\n\nAlways inspect the relevant page(s) with `rnote_list_pages` and `rnote_read_page` (and `rnote_render_page` when you need to visually see handwriting/drawings) before making edits so you avoid overlapping existing content.",
-                );
-                if round == 0
-                    && let Some(ctx) = &context_json
-                {
-                    sys_prompt.push_str("\n\nCurrent active note state (JSON):\n");
-                    sys_prompt.push_str(ctx);
-                }
+                let sys_prompt = if round == 0 {
+                    first_round_sys_prompt
+                        .as_deref()
+                        .unwrap_or(BASE_SYS_PROMPT)
+                } else {
+                    BASE_SYS_PROMPT
+                };
                 msgs.push(serde_json::json!({"role": "system", "content": sys_prompt}));
                 msgs.extend(panel.imp().history.borrow().iter().cloned());
 
@@ -911,7 +922,9 @@ impl RnAiChatPanel {
                         let Some(appwindow) = panel.imp().appwindow.upgrade() else {
                             break;
                         };
-                        let Some(canvas) = appwindow.active_tab_canvas() else {
+                        let Some(canvas_weak) =
+                            appwindow.active_tab_canvas().map(|c| c.downgrade())
+                        else {
                             panel.append_bubble(
                                 &gettext("Tool"),
                                 &gettext("No active note canvas available."),
@@ -996,20 +1009,32 @@ impl RnAiChatPanel {
                                             )
                                         })
                                         .await;
+                                        let Some(panel) = panel_weak.upgrade() else {
+                                            return;
+                                        };
                                         if panel.imp().generation.get() != generation {
                                             return;
                                         }
                                         match rendered {
-                                            Ok(stroke) => {
-                                                let mut engine = canvas.engine_mut();
-                                                rnote_engine::mcp::insert_rendered_stroke(
-                                                    &mut engine,
-                                                    stroke,
-                                                )
-                                                .and_then(|(res, flags)| {
-                                                    Ok((serde_json::to_value(res)?, flags))
-                                                })
-                                            }
+                                            Ok(stroke) => match canvas_weak.upgrade() {
+                                                Some(canvas) => match canvas.try_engine_mut() {
+                                                    Ok(mut engine) => {
+                                                        rnote_engine::mcp::insert_rendered_stroke(
+                                                            &mut engine,
+                                                            stroke,
+                                                        )
+                                                        .and_then(|(res, flags)| {
+                                                            Ok((serde_json::to_value(res)?, flags))
+                                                        })
+                                                    }
+                                                    Err(_) => Err(anyhow::anyhow!(
+                                                        "Canvas engine is currently busy"
+                                                    )),
+                                                },
+                                                None => Err(anyhow::anyhow!(
+                                                    "Target canvas tab was closed"
+                                                )),
+                                            },
                                             Err(e) => Err(e),
                                         }
                                     }
@@ -1042,20 +1067,29 @@ impl RnAiChatPanel {
                                         .and_then(|v| v.as_u64())
                                         .map(|n| n.clamp(250, 15_000) as u32);
                                     if let Some(stroke_id) = stroke_id {
-                                        let spec = {
-                                            let engine = canvas.engine_ref();
-                                            rnote_engine::mcp::prepare_update_html_graphic(
-                                                &engine,
-                                                stroke_id,
-                                                html,
-                                                css,
-                                                js,
-                                                width,
-                                                height,
-                                                animated,
-                                                fps,
-                                                duration_ms,
-                                            )
+                                        let spec = match canvas_weak.upgrade() {
+                                            Some(canvas) => match canvas.try_engine_ref() {
+                                                Ok(engine) => {
+                                                    rnote_engine::mcp::prepare_update_html_graphic(
+                                                        &engine,
+                                                        stroke_id,
+                                                        html,
+                                                        css,
+                                                        js,
+                                                        width,
+                                                        height,
+                                                        animated,
+                                                        fps,
+                                                        duration_ms,
+                                                    )
+                                                }
+                                                Err(_) => Err(anyhow::anyhow!(
+                                                    "Canvas engine is currently busy"
+                                                )),
+                                            },
+                                            None => Err(anyhow::anyhow!(
+                                                "Target canvas tab was closed"
+                                            )),
                                         };
                                         match spec {
                                             Ok(spec) => {
@@ -1074,21 +1108,36 @@ impl RnAiChatPanel {
                                                     )
                                                 })
                                                 .await;
+                                                let Some(panel) = panel_weak.upgrade() else {
+                                                    return;
+                                                };
                                                 if panel.imp().generation.get() != generation {
                                                     return;
                                                 }
                                                 match rendered {
-                                                    Ok(stroke) => {
-                                                        let mut engine = canvas.engine_mut();
-                                                        rnote_engine::mcp::replace_rendered_stroke(
-                                                            &mut engine,
-                                                            stroke_id,
-                                                            stroke,
-                                                        )
-                                                        .and_then(|(res, flags)| {
-                                                            Ok((serde_json::to_value(res)?, flags))
-                                                        })
-                                                    }
+                                                    Ok(stroke) => match canvas_weak.upgrade() {
+                                                        Some(canvas) => match canvas.try_engine_mut() {
+                                                            Ok(mut engine) => {
+                                                                rnote_engine::mcp::replace_rendered_stroke(
+                                                                    &mut engine,
+                                                                    stroke_id,
+                                                                    stroke,
+                                                                )
+                                                                .and_then(|(res, flags)| {
+                                                                    Ok((
+                                                                        serde_json::to_value(res)?,
+                                                                        flags,
+                                                                    ))
+                                                                })
+                                                            }
+                                                            Err(_) => Err(anyhow::anyhow!(
+                                                                "Canvas engine is currently busy"
+                                                            )),
+                                                        },
+                                                        None => Err(anyhow::anyhow!(
+                                                            "Target canvas tab was closed"
+                                                        )),
+                                                    },
                                                     Err(e) => Err(e),
                                                 }
                                             }
@@ -1110,21 +1159,30 @@ impl RnAiChatPanel {
                                     if let (Some(page_index), Some(target), Some(replacement)) =
                                         (page_index, target, replacement)
                                     {
-                                        let plan_res = {
-                                            let engine = canvas.engine_ref();
-                                            rnote_engine::mcp::apply_edit_page_target(
-                                                &engine,
-                                                page_index,
-                                                target,
-                                                replacement,
-                                            )
-                                            .and_then(|new_html| {
-                                                rnote_engine::page_html::prepare_page_html_sync(
-                                                    &engine,
-                                                    page_index,
-                                                    &new_html,
-                                                )
-                                            })
+                                        let plan_res = match canvas_weak.upgrade() {
+                                            Some(canvas) => match canvas.try_engine_ref() {
+                                                Ok(engine) => {
+                                                    rnote_engine::mcp::apply_edit_page_target(
+                                                        &engine,
+                                                        page_index,
+                                                        target,
+                                                        replacement,
+                                                    )
+                                                    .and_then(|new_html| {
+                                                        rnote_engine::page_html::prepare_page_html_sync(
+                                                            &engine,
+                                                            page_index,
+                                                            &new_html,
+                                                        )
+                                                    })
+                                                }
+                                                Err(_) => Err(anyhow::anyhow!(
+                                                    "Canvas engine is currently busy"
+                                                )),
+                                            },
+                                            None => Err(anyhow::anyhow!(
+                                                "Target canvas tab was closed"
+                                            )),
                                         };
                                         match plan_res {
                                             Ok(plan) => {
@@ -1133,21 +1191,36 @@ impl RnAiChatPanel {
                                                     Ok::<_, anyhow::Error>((plan, arts))
                                                 })
                                                 .await;
+                                                let Some(panel) = panel_weak.upgrade() else {
+                                                    return;
+                                                };
                                                 if panel.imp().generation.get() != generation {
                                                     return;
                                                 }
                                                 match rendered {
-                                                    Ok((plan, arts)) => {
-                                                        let mut engine = canvas.engine_mut();
-                                                        rnote_engine::page_html::commit_page_html_sync(
-                                                            &mut engine,
-                                                            plan,
-                                                            arts,
-                                                        )
-                                                        .and_then(|(res, flags)| {
-                                                            Ok((serde_json::to_value(res)?, flags))
-                                                        })
-                                                    }
+                                                    Ok((plan, arts)) => match canvas_weak.upgrade() {
+                                                        Some(canvas) => match canvas.try_engine_mut() {
+                                                            Ok(mut engine) => {
+                                                                rnote_engine::page_html::commit_page_html_sync(
+                                                                    &mut engine,
+                                                                    plan,
+                                                                    arts,
+                                                                )
+                                                                .and_then(|(res, flags)| {
+                                                                    Ok((
+                                                                        serde_json::to_value(res)?,
+                                                                        flags,
+                                                                    ))
+                                                                })
+                                                            }
+                                                            Err(_) => Err(anyhow::anyhow!(
+                                                                "Canvas engine is currently busy"
+                                                            )),
+                                                        },
+                                                        None => Err(anyhow::anyhow!(
+                                                            "Target canvas tab was closed"
+                                                        )),
+                                                    },
                                                     Err(e) => Err(e),
                                                 }
                                             }
@@ -1166,13 +1239,22 @@ impl RnAiChatPanel {
                                         .map(|n| n as usize);
                                     let html = args.get("html").and_then(|v| v.as_str());
                                     if let (Some(page_index), Some(html)) = (page_index, html) {
-                                        let plan_res = {
-                                            let engine = canvas.engine_ref();
-                                            rnote_engine::page_html::prepare_page_html_sync(
-                                                &engine,
-                                                page_index,
-                                                html,
-                                            )
+                                        let plan_res = match canvas_weak.upgrade() {
+                                            Some(canvas) => match canvas.try_engine_ref() {
+                                                Ok(engine) => {
+                                                    rnote_engine::page_html::prepare_page_html_sync(
+                                                        &engine,
+                                                        page_index,
+                                                        html,
+                                                    )
+                                                }
+                                                Err(_) => Err(anyhow::anyhow!(
+                                                    "Canvas engine is currently busy"
+                                                )),
+                                            },
+                                            None => Err(anyhow::anyhow!(
+                                                "Target canvas tab was closed"
+                                            )),
                                         };
                                         match plan_res {
                                             Ok(plan) => {
@@ -1181,21 +1263,36 @@ impl RnAiChatPanel {
                                                     Ok::<_, anyhow::Error>((plan, arts))
                                                 })
                                                 .await;
+                                                let Some(panel) = panel_weak.upgrade() else {
+                                                    return;
+                                                };
                                                 if panel.imp().generation.get() != generation {
                                                     return;
                                                 }
                                                 match rendered {
-                                                    Ok((plan, arts)) => {
-                                                        let mut engine = canvas.engine_mut();
-                                                        rnote_engine::page_html::commit_page_html_sync(
-                                                            &mut engine,
-                                                            plan,
-                                                            arts,
-                                                        )
-                                                        .and_then(|(res, flags)| {
-                                                            Ok((serde_json::to_value(res)?, flags))
-                                                        })
-                                                    }
+                                                    Ok((plan, arts)) => match canvas_weak.upgrade() {
+                                                        Some(canvas) => match canvas.try_engine_mut() {
+                                                            Ok(mut engine) => {
+                                                                rnote_engine::page_html::commit_page_html_sync(
+                                                                    &mut engine,
+                                                                    plan,
+                                                                    arts,
+                                                                )
+                                                                .and_then(|(res, flags)| {
+                                                                    Ok((
+                                                                        serde_json::to_value(res)?,
+                                                                        flags,
+                                                                    ))
+                                                                })
+                                                            }
+                                                            Err(_) => Err(anyhow::anyhow!(
+                                                                "Canvas engine is currently busy"
+                                                            )),
+                                                        },
+                                                        None => Err(anyhow::anyhow!(
+                                                            "Target canvas tab was closed"
+                                                        )),
+                                                    },
                                                     Err(e) => Err(e),
                                                 }
                                             }
@@ -1218,32 +1315,54 @@ impl RnAiChatPanel {
                                             .and_then(|v| v.as_f64())
                                             .unwrap_or(0.5)
                                             .clamp(0.1, 3.0);
-                                        let rx = canvas
-                                            .engine_ref()
-                                            .export_doc_page_png(page_idx, scale);
-                                        let png_res = rx.await;
-                                        if panel.imp().generation.get() != generation {
-                                            return;
-                                        }
-                                        match png_res {
-                                            Ok(Ok(bytes)) => {
-                                                use base64::Engine as _;
-                                                let b64 = base64::engine::general_purpose::STANDARD
-                                                    .encode(bytes);
-                                                rendered_page_images.push((page_idx, scale, b64));
-                                                Ok((
-                                                    serde_json::json!({
-                                                        "page_index": page_idx,
-                                                        "bitmap_scalefactor": scale,
-                                                        "status": "rendered_image_attached"
-                                                    }),
-                                                    rnote_engine::WidgetFlags::default(),
-                                                ))
-                                            }
-                                            Ok(Err(e)) => Err(e),
-                                            Err(e) => Err(anyhow::anyhow!(
-                                                "Page PNG render channel closed: {e}"
+                                        let rx_res = match canvas_weak.upgrade() {
+                                            Some(canvas) => match canvas.try_engine_ref() {
+                                                Ok(engine) => {
+                                                    Ok(engine.export_doc_page_png(page_idx, scale))
+                                                }
+                                                Err(_) => Err(anyhow::anyhow!(
+                                                    "Canvas engine is currently busy"
+                                                )),
+                                            },
+                                            None => Err(anyhow::anyhow!(
+                                                "Target canvas tab was closed"
                                             )),
+                                        };
+                                        match rx_res {
+                                            Ok(rx) => {
+                                                let png_res = rx.await;
+                                                let Some(panel) = panel_weak.upgrade() else {
+                                                    return;
+                                                };
+                                                if panel.imp().generation.get() != generation {
+                                                    return;
+                                                }
+                                                match png_res {
+                                                    Ok(Ok(bytes)) => {
+                                                        use base64::Engine as _;
+                                                        let b64 = base64::engine::general_purpose::STANDARD
+                                                            .encode(bytes);
+                                                        rendered_page_images.push((
+                                                            page_idx,
+                                                            scale,
+                                                            b64,
+                                                        ));
+                                                        Ok((
+                                                            serde_json::json!({
+                                                                "page_index": page_idx,
+                                                                "bitmap_scalefactor": scale,
+                                                                "status": "rendered_image_attached"
+                                                            }),
+                                                            rnote_engine::WidgetFlags::default(),
+                                                        ))
+                                                    }
+                                                    Ok(Err(e)) => Err(e),
+                                                    Err(e) => Err(anyhow::anyhow!(
+                                                        "Page PNG render channel closed: {e}"
+                                                    )),
+                                                }
+                                            }
+                                            Err(e) => Err(e),
                                         }
                                     } else {
                                         Err(anyhow::anyhow!(
@@ -1251,20 +1370,50 @@ impl RnAiChatPanel {
                                         ))
                                     }
                                 }
-                                Ok(args) => {
-                                    let mut engine = canvas.engine_mut();
-                                    rnote_engine::mcp::execute_engine_tool(
-                                        &mut engine,
-                                        &tc.function.name,
-                                        &args,
-                                    )
-                                }
+                                Ok(args) => match canvas_weak.upgrade() {
+                                    Some(canvas) => {
+                                        let read_only = match canvas.try_engine_ref() {
+                                            Ok(engine) => {
+                                                rnote_engine::mcp::execute_engine_tool_ref(
+                                                    &engine,
+                                                    &tc.function.name,
+                                                    &args,
+                                                )
+                                            }
+                                            Err(_) => Some(Err(anyhow::anyhow!(
+                                                "Canvas engine is currently busy"
+                                            ))),
+                                        };
+                                        if let Some(res) = read_only {
+                                            res
+                                        } else {
+                                            match canvas.try_engine_mut() {
+                                                Ok(mut engine) => {
+                                                    rnote_engine::mcp::execute_engine_tool(
+                                                        &mut engine,
+                                                        &tc.function.name,
+                                                        &args,
+                                                    )
+                                                }
+                                                Err(_) => Err(anyhow::anyhow!(
+                                                    "Canvas engine is currently busy"
+                                                )),
+                                            }
+                                        }
+                                    }
+                                    None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                                },
                             };
 
                             let tool_content = match exec_res {
                                 Ok((val, flags)) => {
-                                    canvas.emit_handle_widget_flags(flags);
-                                    canvas.queue_draw();
+                                    let should_redraw = flags.redraw || flags.store_modified;
+                                    if let Some(canvas) = canvas_weak.upgrade() {
+                                        canvas.emit_handle_widget_flags(flags);
+                                        if should_redraw {
+                                            canvas.queue_draw();
+                                        }
+                                    }
                                     panel.append_bubble(
                                         &format!("✓ {}", tc.function.name),
                                         "",
@@ -1291,6 +1440,29 @@ impl RnAiChatPanel {
                         }
 
                         if !rendered_page_images.is_empty() {
+                            // Strip base64 PNG blobs from earlier turns/rounds so history does not
+                            // grow unboundedly and re-upload old page screenshots on every request.
+                            {
+                                let mut hist = panel.imp().history.borrow_mut();
+                                for msg in hist.iter_mut() {
+                                    if msg.get("role").and_then(|r| r.as_str()) == Some("user")
+                                        && let Some(arr) =
+                                            msg.get("content").and_then(|c| c.as_array())
+                                        && arr.iter().any(|p| {
+                                            p.get("type").and_then(|t| t.as_str())
+                                                == Some("image_url")
+                                        })
+                                    {
+                                        let summary = arr
+                                            .iter()
+                                            .find_map(|p| p.get("text").and_then(|t| t.as_str()))
+                                            .unwrap_or("Rendered Rnote page image(s)");
+                                        msg["content"] = serde_json::json!(format!(
+                                            "[{summary} — omitted from older turn to save bandwidth]"
+                                        ));
+                                    }
+                                }
+                            }
                             let mut parts: Vec<serde_json::Value> = Vec::new();
                             let desc = rendered_page_images
                                 .iter()

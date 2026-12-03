@@ -2,7 +2,7 @@
 use super::RnCanvas;
 use crate::RnAppWindow;
 use futures::channel::oneshot;
-use gtk4::{gio, prelude::*};
+use gtk4::{gio, glib, prelude::*, subclass::prelude::ObjectSubclassIsExt};
 use p2d::math::Vector2;
 use rnote_compose::ext::Vector2Ext;
 use rnote_engine::WidgetFlags;
@@ -14,6 +14,36 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 use tracing::{debug, error};
+
+struct SaveInProgressGuard {
+    canvas: glib::WeakRef<RnCanvas>,
+    clear_expect_write: bool,
+}
+
+impl SaveInProgressGuard {
+    fn new(canvas: &RnCanvas, clear_expect_write: bool) -> Self {
+        Self {
+            canvas: canvas.downgrade(),
+            clear_expect_write,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.clear_expect_write = false;
+        self.canvas = glib::WeakRef::new();
+    }
+}
+
+impl Drop for SaveInProgressGuard {
+    fn drop(&mut self) {
+        if let Some(canvas) = self.canvas.upgrade() {
+            canvas.set_save_in_progress(false);
+            if self.clear_expect_write {
+                canvas.set_output_file_expect_write(false);
+            }
+        }
+    }
+}
 
 impl RnCanvas {
     /// Load the bytes of a `.rnote` file and imports it into the engine.
@@ -31,10 +61,14 @@ impl RnCanvas {
         P: AsRef<Path>,
     {
         let engine_snapshot = EngineSnapshot::load_from_rnote_bytes(bytes).await?;
-        let mut widget_flags = self.engine_mut().load_snapshot(engine_snapshot);
-        widget_flags |= self
-            .engine_mut()
-            .set_scale_factor(self.scale_factor() as f64);
+        let mut widget_flags = {
+            let mut engine = self
+                .try_engine_mut()
+                .map_err(|_| anyhow::anyhow!("Canvas engine is currently busy"))?;
+            let flags = engine.load_snapshot(engine_snapshot);
+            flags | engine.set_scale_factor(self.scale_factor() as f64)
+        };
+        let _ = &mut widget_flags;
 
         self.set_output_file(file_path.map(gio::File::for_path));
         self.dismiss_output_file_modified_toast();
@@ -73,10 +107,13 @@ impl RnCanvas {
             .xopp_import_prefs;
         let engine_snapshot =
             EngineSnapshot::load_from_xopp_bytes(bytes, xopp_import_prefs).await?;
-        let mut widget_flags = self.engine_mut().load_snapshot(engine_snapshot);
-        widget_flags |= self
-            .engine_mut()
-            .set_scale_factor(self.scale_factor() as f64);
+        let widget_flags = {
+            let mut engine = self
+                .try_engine_mut()
+                .map_err(|_| anyhow::anyhow!("Canvas engine is currently busy"))?;
+            engine.load_snapshot(engine_snapshot)
+                | engine.set_scale_factor(self.scale_factor() as f64)
+        };
         self.emit_handle_widget_flags(widget_flags);
 
         self.set_output_file(None);
@@ -103,7 +140,8 @@ impl RnCanvas {
                 .generate_vectorimage_from_bytes(pos, bytes, respect_borders);
         let vectorimage = vectorimage_receiver.await??;
         let widget_flags = self
-            .engine_mut()
+            .try_engine_mut()
+            .map_err(|_| anyhow::anyhow!("Canvas engine is currently busy"))?
             .import_generated_content(vec![(Stroke::VectorImage(vectorimage), None)], false);
 
         self.emit_handle_widget_flags(widget_flags);
@@ -126,7 +164,8 @@ impl RnCanvas {
                 .generate_bitmapimage_from_bytes(pos, bytes, respect_borders);
         let bitmapimage = bitmapimage_receiver.await??;
         let widget_flags = self
-            .engine_mut()
+            .try_engine_mut()
+            .map_err(|_| anyhow::anyhow!("Canvas engine is currently busy"))?
             .import_generated_content(vec![(Stroke::BitmapImage(bitmapimage), None)], false);
 
         self.emit_handle_widget_flags(widget_flags);
@@ -157,7 +196,8 @@ impl RnCanvas {
             .generate_pdf_pages_from_bytes(bytes, pos, page_range, password);
         let strokes = strokes_receiver.await??;
         let widget_flags = self
-            .engine_mut()
+            .try_engine_mut()
+            .map_err(|_| anyhow::anyhow!("Canvas engine is currently busy"))?
             .import_generated_content(strokes, adjust_document);
 
         self.emit_handle_widget_flags(widget_flags);
@@ -205,7 +245,8 @@ impl RnCanvas {
         });
         let content = oneshot_receiver.await??;
         let widget_flags = self
-            .engine_mut()
+            .try_engine_mut()
+            .map_err(|_| anyhow::anyhow!("Canvas engine is currently busy"))?
             .insert_stroke_content(content, pos, resize_option);
 
         self.emit_handle_widget_flags(widget_flags);
@@ -241,6 +282,7 @@ impl RnCanvas {
             return Ok(false);
         }
         self.set_save_in_progress(true);
+        let mut save_guard = SaveInProgressGuard::new(self, false);
         debug!("Saving draft to '{}'..", drafts_dir.display());
 
         let rnote_bytes_receiver = self.engine_ref().save_as_rnote_bytes(draft_name);
@@ -250,11 +292,11 @@ impl RnCanvas {
         };
 
         if let Err(err) = file_write_operation.await {
-            self.set_save_in_progress(false);
             debug!("Saving draft aborted");
             return Err(err);
         }
         debug!("Saving draft has finished successfully");
+        save_guard.disarm();
         self.set_save_in_progress(false);
 
         Ok(true)
@@ -299,12 +341,12 @@ impl RnCanvas {
             return Ok(false);
         }
         self.set_save_in_progress(true);
+        let mut save_guard = SaveInProgressGuard::new(self, true);
         debug!("Saving document to {}..", filepath.display());
 
-        let basename = file.basename().ok_or_else(|| {
-            self.set_save_in_progress(false);
-            anyhow::anyhow!("Could not retrieve basename for file: `{file:?}`.")
-        })?;
+        let basename = file
+            .basename()
+            .ok_or_else(|| anyhow::anyhow!("Could not retrieve basename for file: `{file:?}`."))?;
         let rnote_bytes_receiver = self
             .engine_ref()
             .save_as_rnote_bytes(basename.to_string_lossy().to_string());
@@ -318,6 +360,15 @@ impl RnCanvas {
 
         self.dismiss_output_file_modified_toast();
 
+        let expected_write_gen = self
+            .imp()
+            .output_file_expect_write_gen
+            .get()
+            .wrapping_add(1);
+        self.imp()
+            .output_file_expect_write_gen
+            .set(expected_write_gen);
+
         let file_write_operation = async {
             let bytes = rnote_bytes_receiver.await??;
             // The `output_file_expect_write` should theoretically be reset to `false` by the file watcher later.
@@ -326,15 +377,12 @@ impl RnCanvas {
         };
 
         if let Err(err) = file_write_operation.await {
-            self.set_save_in_progress(false);
-            // If the file operations failed in any way, we make sure to clear the expect_write flag
-            // because we can't know for sure if the output-file watcher will be able to.
-            self.set_output_file_expect_write(false);
             debug!("Saving document aborted");
             return Err(err);
         }
 
         debug!("Saving document has finished successfully");
+        save_guard.disarm();
 
         if !skip_set_output_file {
             // We only create/replace the file watcher once we are sure the file was successfully saved.
@@ -344,16 +392,16 @@ impl RnCanvas {
             self.set_output_file_expect_write(false);
         } else {
             // Atomic save uses rename, so Access(Close(Write)) may never fire on `filepath`.
-            // Clear `output_file_expect_write` after a short grace window so future external changes are detected.
+            // Clear `output_file_expect_write` after a short grace window so future external changes are detected,
+            // guarded by `output_file_expect_write_gen` so a newer save isn't cleared prematurely.
             let canvas_weak = self.downgrade();
-            gtk4::glib::timeout_add_local_once(
-                std::time::Duration::from_millis(500),
-                move || {
-                    if let Some(canvas) = canvas_weak.upgrade() {
-                        canvas.set_output_file_expect_write(false);
-                    }
-                },
-            );
+            glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+                if let Some(canvas) = canvas_weak.upgrade()
+                    && canvas.imp().output_file_expect_write_gen.get() == expected_write_gen
+                {
+                    canvas.set_output_file_expect_write(false);
+                }
+            });
         }
         self.set_unsaved_changes(false);
         self.set_save_in_progress(false);
@@ -392,9 +440,14 @@ impl RnCanvas {
         file_stem_name: String,
         export_prefs_override: Option<DocPagesExportPrefs>,
     ) -> anyhow::Result<()> {
-        if dir.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
-            != gio::FileType::Directory
-        {
+        let info = dir
+            .query_info_future(
+                gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+                gio::FileQueryInfoFlags::NONE,
+                glib::Priority::DEFAULT,
+            )
+            .await?;
+        if info.file_type() != gio::FileType::Directory {
             return Err(anyhow::anyhow!(
                 "Supplied target file `{dir:?}` is not a directory."
             ));

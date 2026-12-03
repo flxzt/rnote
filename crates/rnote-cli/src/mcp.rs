@@ -482,8 +482,14 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
             let tab_index = parse_tab_index(&args)?;
 
             let data = if let Some(path) = file_path {
-                let engine = load_engine_from_file(Path::new(path)).await?;
-                serde_json::to_value(inspect_engine(&engine))?
+                if let Some(open_tab) = find_open_tab_for_file(path)? {
+                    send_ipc(McpIpcRequest::InspectTab {
+                        tab_index: Some(open_tab),
+                    })?
+                } else {
+                    let engine = load_engine_from_file(Path::new(path)).await?;
+                    serde_json::to_value(inspect_engine(&engine))?
+                }
             } else {
                 send_ipc(McpIpcRequest::InspectTab { tab_index })?
             };
@@ -493,20 +499,36 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
         "rnote_render_preview" => {
             let file_path = args.get("file_path").and_then(Value::as_str);
             let tab_index = parse_tab_index(&args)?;
-            let scale = args.get("scale").and_then(Value::as_f64);
+            let scale = args
+                .get("scale")
+                .and_then(Value::as_f64)
+                .filter(|s| s.is_finite())
+                .map(|s| s.clamp(0.25, 3.0));
 
             let pages_base64: Vec<String> = if let Some(path) = file_path {
-                let engine = load_engine_from_file(Path::new(path)).await?;
-                let mut prefs = DocPagesExportPrefs::default();
-                prefs.export_format = DocPagesExportFormat::Png;
-                if let Some(s) = scale {
-                    prefs.bitmap_scalefactor = s.clamp(0.25, 3.0);
+                if let Some(open_tab) = find_open_tab_for_file(path)? {
+                    let data = send_ipc(McpIpcRequest::RenderTabPng {
+                        tab_index: Some(open_tab),
+                        bitmap_scalefactor: scale,
+                    })?;
+                    serde_json::from_value(
+                        data.get("pages_base64_png")
+                            .cloned()
+                            .unwrap_or_else(|| json!([])),
+                    )?
+                } else {
+                    let engine = load_engine_from_file(Path::new(path)).await?;
+                    let mut prefs = DocPagesExportPrefs::default();
+                    prefs.export_format = DocPagesExportFormat::Png;
+                    if let Some(s) = scale {
+                        prefs.bitmap_scalefactor = s;
+                    }
+                    let pages = engine.export_doc_pages(Some(prefs)).await??;
+                    pages
+                        .into_iter()
+                        .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes))
+                        .collect()
                 }
-                let pages = engine.export_doc_pages(Some(prefs)).await??;
-                pages
-                    .into_iter()
-                    .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes))
-                    .collect()
             } else {
                 let data = send_ipc(McpIpcRequest::RenderTabPng {
                     tab_index,
@@ -534,18 +556,21 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
             Ok(content)
         }
         "rnote_render_page" => {
-            let page_index = args
+            let page_index_u64 = args
                 .get("page_index")
                 .and_then(Value::as_u64)
-                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?
-                as usize;
+                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?;
+            let page_index = usize::try_from(page_index_u64)
+                .map_err(|_| anyhow::anyhow!("'page_index' out of range"))?;
             let file_path = args.get("file_path").and_then(Value::as_str);
             let tab_index = parse_tab_index(&args)?;
             let scale = args
                 .get("bitmap_scalefactor")
                 .or_else(|| args.get("scale"))
                 .and_then(Value::as_f64)
-                .unwrap_or(0.5);
+                .filter(|s| s.is_finite())
+                .unwrap_or(0.5)
+                .clamp(0.1, 3.0);
 
             let png_b64: String = if let Some(path) = file_path {
                 if let Some(open_tab) = find_open_tab_for_file(path)? {
@@ -790,9 +815,11 @@ fn find_open_tab_for_file(file_path: &str) -> anyhow::Result<Option<usize>> {
         match send_ipc(McpIpcRequest::ListOpenTabs) {
             Ok(v) => v,
             Err(e) => {
-                // Only treat as "not running" if the socket cannot be connected to at all;
+                // Only treat as "not running" if connecting to the socket failed;
                 // if Rnote is running and IPC failed, abort rather than touching an open file on disk.
-                if std::os::unix::net::UnixStream::connect(&sock_path).is_err() {
+                if e.to_string()
+                    .starts_with("Could not connect to running Rnote GUI")
+                {
                     return Ok(None);
                 }
                 return Err(e);
@@ -910,13 +937,15 @@ async fn save_engine_to_file(engine: &Engine, path: &Path) -> anyhow::Result<()>
         .unwrap_or("document.rnote")
         .to_string();
     let bytes = engine.save_as_rnote_bytes(file_name).await??;
-    smol::fs::write(path, bytes).await?;
+    let path_buf = path.to_path_buf();
+    smol::unblock(move || rnote_engine::utils::atomic_save_to_file(&path_buf, &bytes)).await?;
     Ok(())
 }
 
 #[cfg(unix)]
 fn send_ipc(req: McpIpcRequest) -> anyhow::Result<Value> {
     use std::os::unix::net::UnixStream;
+    use std::time::Duration;
 
     let sock_path = default_ipc_socket_path();
     let mut stream = UnixStream::connect(&sock_path).map_err(|e| {
@@ -925,6 +954,8 @@ fn send_ipc(req: McpIpcRequest) -> anyhow::Result<Value> {
             sock_path.display()
         )
     })?;
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
 
     let payload = serde_json::to_string(&req)?;
     writeln!(stream, "{payload}")?;

@@ -3,17 +3,20 @@
 use crate::Engine;
 use crate::WidgetFlags;
 use crate::html_render::{HtmlArtifactSource, render_html_artifact};
-use crate::mcp::{McpMutation, McpMutationResult, apply_mutation, stroke_key_to_u64};
+use crate::mcp::{McpMutation, McpMutationResult, stroke_key_to_u64};
 use crate::store::StrokeKey;
 use crate::store::chrono_comp::StrokeLayer;
-use crate::strokes::{Content, Stroke};
+use crate::strokes::textstroke::TextStyle;
+use crate::strokes::{Content, Stroke, TextStroke};
 use base64::Engine as _;
 use p2d::bounding_volume::Aabb;
 use p2d::math::Vector2;
+use rnote_compose::Color;
 use rnote_compose::shapes::Shapeable;
 use rnote_compose::splitorder::SplitOrder;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use slotmap::KeyData;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -147,16 +150,26 @@ fn unescape_text(s: &str) -> String {
 /// Summarizes every page in the document.
 pub fn list_pages_summary(engine: &Engine) -> Vec<PageSummary> {
     let pages = page_bounds_list(engine);
+    let mut per_page: Vec<Vec<StrokeKey>> = vec![Vec::new(); pages.len()];
+    for key in engine.store.stroke_keys_as_rendered() {
+        if let Some(stroke) = engine.store.get_stroke_ref(key) {
+            let idx = page_index_for_stroke(stroke.bounds(), &pages);
+            if let Some(bucket) = per_page.get_mut(idx) {
+                bucket.push(key);
+            }
+        }
+    }
+
     let mut summaries = Vec::with_capacity(pages.len());
     for (idx, page) in pages.iter().enumerate() {
-        let keys = strokes_on_page(engine, idx, &pages);
+        let keys = &per_page[idx];
         let mut text_count = 0usize;
         let mut handwriting_count = 0usize;
         let mut shape_count = 0usize;
         let mut artifact_count = 0usize;
         let mut image_count = 0usize;
         let mut preview_parts = Vec::new();
-        for key in &keys {
+        for key in keys {
             let Some(stroke) = engine.store.get_stroke_ref(*key) else {
                 continue;
             };
@@ -418,14 +431,40 @@ enum ParsedElement {
     },
 }
 
+#[derive(Debug, Clone)]
+pub struct TextUpdateSpec {
+    pub stroke_id: u64,
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub font_size: f64,
+    pub color: [f64; 4],
+    pub max_width: Option<f64>,
+    pub markdown: bool,
+}
+
 /// Pre-computed page sync plan separating background HTML rendering from fast engine mutation.
 #[derive(Debug, Clone)]
 pub struct PageSyncPlan {
     pub page_index: usize,
     pub removed_stroke_ids: Vec<u64>,
-    pub text_updates: Vec<(u64, String)>,
+    pub text_updates: Vec<TextUpdateSpec>,
     pub text_adds: Vec<McpMutation>,
+    pub artifact_moves: Vec<(u64, f64, f64)>,
     pub artifact_renders: Vec<(Option<u64>, f64, f64, HtmlArtifactSource)>,
+}
+
+fn u64_to_stroke_key(id: u64) -> StrokeKey {
+    StrokeKey::from(KeyData::from_ffi(id))
+}
+
+fn arr_to_color(c: [f64; 4]) -> Color {
+    Color::new(
+        c[0].clamp(0.0, 1.0),
+        c[1].clamp(0.0, 1.0),
+        c[2].clamp(0.0, 1.0),
+        c[3].clamp(0.0, 1.0),
+    )
 }
 
 fn extract_attr(attrs: &str, name: &str) -> Option<String> {
@@ -451,11 +490,29 @@ fn find_matching_close_div(s: &str, open_end: usize) -> Option<(usize, usize)> {
     let mut depth = 1usize;
     let mut pos = open_end;
     while pos < s.len() {
-        let next_open = s[pos..].find("<div").map(|i| pos + i);
-        let next_close = s[pos..].find("</div>").map(|i| pos + i);
+        let rest = &s[pos..];
+        let next_tpl = rest.find("<template").map(|i| pos + i);
+        let next_open = rest.find("<div").map(|i| pos + i);
+        let next_close = rest.find("</div>").map(|i| pos + i);
+
+        // Skip <template>...</template> contents so raw HTML/JS inside artifacts
+        // cannot unbalance outer <div> nesting.
+        if let Some(tpl) = next_tpl
+            && next_close.is_none_or(|c| tpl < c)
+            && next_open.is_none_or(|o| tpl <= o)
+        {
+            if let Some(tpl_end_rel) = s[tpl..].find("</template>") {
+                pos = tpl + tpl_end_rel + "</template>".len();
+                continue;
+            }
+        }
+
         match (next_open, next_close) {
             (Some(o), Some(c)) if o < c => {
-                depth += 1;
+                let after = s.as_bytes().get(o + 4).copied();
+                if matches!(after, Some(b' ' | b'\t' | b'\n' | b'\r' | b'>')) {
+                    depth += 1;
+                }
                 pos = o + 4;
             }
             (_, Some(c)) => {
@@ -471,7 +528,7 @@ fn find_matching_close_div(s: &str, open_end: usize) -> Option<(usize, usize)> {
     None
 }
 
-fn parse_page_elements(html: &str, page_origin: Vector2) -> Vec<ParsedElement> {
+fn parse_page_elements(html: &str, page_origin: Vector2) -> anyhow::Result<Vec<ParsedElement>> {
     let mut elements = Vec::new();
     let mut pos = 0usize;
     while let Some(rel) = html[pos..].find("data-rnote-type=\"") {
@@ -481,7 +538,7 @@ fn parse_page_elements(html: &str, page_origin: Vector2) -> Vec<ParsedElement> {
             continue;
         };
         let Some(tag_end_rel) = html[tag_start..].find('>') else {
-            break;
+            anyhow::bail!("Malformed unclosed HTML tag near byte offset {tag_start}");
         };
         let tag_end = tag_start + tag_end_rel + 1;
         let tag_header = &html[tag_start..tag_end];
@@ -490,8 +547,7 @@ fn parse_page_elements(html: &str, page_origin: Vector2) -> Vec<ParsedElement> {
 
         if tag_header.starts_with("<div") {
             let Some((inner_end, full_end)) = find_matching_close_div(html, tag_end) else {
-                pos = tag_end;
-                continue;
+                anyhow::bail!("Unclosed <div data-rnote-type=\"{kind}\"> element in page HTML");
             };
             let inner = &html[tag_end..inner_end];
             match kind.as_str() {
@@ -584,7 +640,7 @@ fn parse_page_elements(html: &str, page_origin: Vector2) -> Vec<ParsedElement> {
             pos = tag_end;
         }
     }
-    elements
+    Ok(elements)
 }
 
 /// Computes the diff between `new_html` and the existing strokes on `page_index`.
@@ -598,18 +654,22 @@ pub fn prepare_page_html_sync(
         .get(page_index)
         .ok_or_else(|| anyhow::anyhow!("page_index {page_index} out of bounds (0..{})", pages.len()))?;
     let existing_keys = strokes_on_page(engine, page_index, &pages);
-    let existing_ids: HashSet<u64> = existing_keys.iter().map(|&k| stroke_key_to_u64(k)).collect();
+    let existing_map: HashMap<u64, StrokeKey> = existing_keys
+        .iter()
+        .map(|&k| (stroke_key_to_u64(k), k))
+        .collect();
 
-    let parsed = parse_page_elements(new_html, page.mins);
+    let parsed = parse_page_elements(new_html, page.mins)?;
     let mut kept_ids = HashSet::new();
     let mut text_updates = Vec::new();
     let mut text_adds = Vec::new();
+    let mut artifact_moves = Vec::new();
     let mut artifact_renders = Vec::new();
 
     for elem in parsed {
         match elem {
             ParsedElement::Preserve { stroke_id } => {
-                if existing_ids.contains(&stroke_id) {
+                if existing_map.contains_key(&stroke_id) {
                     kept_ids.insert(stroke_id);
                 }
             }
@@ -624,21 +684,42 @@ pub fn prepare_page_html_sync(
                 text,
             } => {
                 if let Some(id) = stroke_id
-                    && existing_ids.contains(&id)
+                    && let Some(&key) = existing_map.get(&id)
                 {
                     kept_ids.insert(id);
-                    let key = existing_keys
-                        .iter()
-                        .copied()
-                        .find(|&k| stroke_key_to_u64(k) == id);
-                    let changed = key
-                        .and_then(|k| engine.store.get_stroke_ref(k))
+                    let changed = engine
+                        .store
+                        .get_stroke_ref(key)
                         .is_some_and(|s| match s {
-                            Stroke::TextStroke(ts) => ts.text != text,
+                            Stroke::TextStroke(ts) => {
+                                let pos = ts.affine.translation;
+                                let max_w_changed = match (ts.text_style.max_width(), max_width) {
+                                    (Some(a), Some(b)) => (a - b).abs() > 0.02,
+                                    (None, None) => false,
+                                    _ => true,
+                                };
+                                ts.text != text
+                                    || (pos[0] - x).abs() > 0.02
+                                    || (pos[1] - y).abs() > 0.02
+                                    || (ts.text_style.font_size - font_size).abs() > 0.02
+                                    || color_to_hex(ts.text_style.color)
+                                        != color_to_hex(arr_to_color(color))
+                                    || max_w_changed
+                                    || ts.text_style.markdown_enabled != markdown
+                            }
                             _ => false,
                         });
                     if changed {
-                        text_updates.push((id, text));
+                        text_updates.push(TextUpdateSpec {
+                            stroke_id: id,
+                            text,
+                            x,
+                            y,
+                            font_size,
+                            color,
+                            max_width,
+                            markdown,
+                        });
                     }
                 } else {
                     text_adds.push(McpMutation::AddText {
@@ -659,19 +740,21 @@ pub fn prepare_page_html_sync(
                 source,
             } => {
                 if let Some(id) = stroke_id
-                    && existing_ids.contains(&id)
+                    && let Some(&key) = existing_map.get(&id)
                 {
                     kept_ids.insert(id);
-                    let key = existing_keys
-                        .iter()
-                        .copied()
-                        .find(|&k| stroke_key_to_u64(k) == id);
-                    let changed = key
-                        .and_then(|k| engine.store.get_stroke_ref(k))
-                        .and_then(|s| s.html_source())
-                        .is_some_and(|old| old != &source);
-                    if changed {
-                        artifact_renders.push((Some(id), x, y, source));
+                    if let Some(stroke) = engine.store.get_stroke_ref(key) {
+                        let source_changed = stroke
+                            .html_source()
+                            .is_some_and(|old| old != &source);
+                        if source_changed {
+                            artifact_renders.push((Some(id), x, y, source));
+                        } else {
+                            let b = stroke.bounds();
+                            if (b.mins[0] - x).abs() > 0.02 || (b.mins[1] - y).abs() > 0.02 {
+                                artifact_moves.push((id, x - b.mins[0], y - b.mins[1]));
+                            }
+                        }
                     }
                 } else if !source.html.trim().is_empty() {
                     artifact_renders.push((None, x, y, source));
@@ -680,8 +763,8 @@ pub fn prepare_page_html_sync(
         }
     }
 
-    let removed_stroke_ids = existing_ids
-        .into_iter()
+    let removed_stroke_ids = existing_map
+        .into_keys()
         .filter(|id| !kept_ids.contains(id))
         .collect();
 
@@ -690,6 +773,7 @@ pub fn prepare_page_html_sync(
         removed_stroke_ids,
         text_updates,
         text_adds,
+        artifact_moves,
         artifact_renders,
     })
 }
@@ -722,49 +806,145 @@ pub fn commit_page_html_sync(
 ) -> anyhow::Result<(McpMutationResult, WidgetFlags)> {
     let mut widget_flags = WidgetFlags::default();
     let mut affected = Vec::new();
+    let tasks_tx = engine.engine_tasks_tx();
+    let viewport = engine.camera.viewport();
+    let image_scale = engine.camera.image_scale();
 
     if !plan.removed_stroke_ids.is_empty() {
-        let (_, flags) = apply_mutation(
-            engine,
-            McpMutation::DeleteStrokes {
-                stroke_ids: plan.removed_stroke_ids,
-            },
-        )?;
-        widget_flags |= flags;
+        let mut seen = HashSet::with_capacity(plan.removed_stroke_ids.len());
+        let del_keys: Vec<StrokeKey> = plan
+            .removed_stroke_ids
+            .iter()
+            .copied()
+            .filter(|id| seen.insert(*id))
+            .map(u64_to_stroke_key)
+            .filter(|k| {
+                engine.store.trashed(*k) == Some(false)
+                    && engine.store.get_stroke_ref(*k).is_some()
+            })
+            .collect();
+        if !del_keys.is_empty() {
+            engine.store.set_trashed_keys(&del_keys, true);
+        }
     }
 
-    for (stroke_id, text) in plan.text_updates {
-        let (res, flags) = apply_mutation(
-            engine,
-            McpMutation::UpdateText { stroke_id, text },
-        )?;
-        affected.extend(res.affected_stroke_ids);
-        widget_flags |= flags;
+    for upd in plan.text_updates {
+        let key = u64_to_stroke_key(upd.stroke_id);
+        if engine.store.trashed(key) != Some(false) {
+            continue;
+        }
+        if let Some(Stroke::TextStroke(ts)) = engine.store.get_stroke_mut(key) {
+            if ts.text != upd.text {
+                ts.text = upd.text;
+                ts.text_style.ranged_text_attributes.clear();
+            }
+            if upd.x.is_finite() && upd.y.is_finite() {
+                ts.affine.translation = Vector2::new(upd.x, upd.y);
+            }
+            if upd.font_size.is_finite() {
+                ts.text_style.font_size = upd
+                    .font_size
+                    .clamp(TextStyle::FONT_SIZE_MIN, TextStyle::FONT_SIZE_MAX);
+            }
+            ts.text_style.color = arr_to_color(upd.color);
+            ts.text_style
+                .set_max_width(upd.max_width.filter(|w| w.is_finite()).map(|w| w.max(50.0)));
+            ts.text_style.markdown_enabled = upd.markdown;
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.set_rendering_dirty(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                tasks_tx.clone(),
+                key,
+                viewport,
+                image_scale,
+            );
+            affected.push(upd.stroke_id);
+        }
     }
 
     for add_mut in plan.text_adds {
-        let (res, flags) = apply_mutation(engine, add_mut)?;
-        affected.extend(res.affected_stroke_ids);
-        widget_flags |= flags;
+        if let McpMutation::AddText {
+            text,
+            x,
+            y,
+            font_size,
+            color,
+            max_width,
+            markdown_enabled,
+        } = add_mut
+        {
+            if !x.is_finite() || !y.is_finite() {
+                continue;
+            }
+            let mut style = TextStyle::default();
+            if let Some(fs) = font_size
+                && fs.is_finite()
+            {
+                style.font_size = fs.clamp(TextStyle::FONT_SIZE_MIN, TextStyle::FONT_SIZE_MAX);
+            }
+            if let Some(c) = color {
+                style.color = arr_to_color(c);
+            }
+            if let Some(mw) = max_width
+                && mw.is_finite()
+            {
+                style.set_max_width(Some(mw.max(50.0)));
+            }
+            style.markdown_enabled = markdown_enabled.unwrap_or(true);
+            let key = engine.store.insert_stroke(
+                Stroke::TextStroke(TextStroke::new(text, Vector2::new(x, y), style)),
+                Some(StrokeLayer::UserLayer(0)),
+            );
+            engine.store.update_geometry_for_stroke(key);
+            engine.store.regenerate_rendering_for_stroke_threaded(
+                tasks_tx.clone(),
+                key,
+                viewport,
+                image_scale,
+            );
+            affected.push(stroke_key_to_u64(key));
+        }
+    }
+
+    for (stroke_id, dx, dy) in plan.artifact_moves {
+        if !dx.is_finite() || !dy.is_finite() {
+            continue;
+        }
+        let key = u64_to_stroke_key(stroke_id);
+        if engine.store.trashed(key) != Some(false) {
+            continue;
+        }
+        let offset = Vector2::new(dx, dy);
+        engine.store.translate_strokes(&[key], offset);
+        engine.store.translate_strokes_images(&[key], offset);
+        engine.store.update_geometry_for_stroke(key);
+        engine.store.set_rendering_dirty(key);
+        engine.store.regenerate_rendering_for_stroke_threaded(
+            tasks_tx.clone(),
+            key,
+            viewport,
+            image_scale,
+        );
+        affected.push(stroke_id);
     }
 
     for (old_id, stroke) in rendered_artifacts {
         if let Some(old_id) = old_id {
-            let (res, flags) = crate::mcp::replace_rendered_stroke(engine, old_id, stroke)?;
-            affected.extend(res.affected_stroke_ids);
-            widget_flags |= flags;
-        } else {
-            let key = engine
-                .store
-                .insert_stroke(stroke, Some(StrokeLayer::Image));
-            engine.store.regenerate_rendering_for_stroke_threaded(
-                engine.engine_tasks_tx(),
-                key,
-                engine.camera.viewport(),
-                engine.camera.image_scale(),
-            );
-            affected.push(stroke_key_to_u64(key));
+            let old_key = u64_to_stroke_key(old_id);
+            if engine.store.trashed(old_key) == Some(false) {
+                engine.store.set_trashed(old_key, true);
+            }
         }
+        let key = engine
+            .store
+            .insert_stroke(stroke, Some(StrokeLayer::Image));
+        engine.store.regenerate_rendering_for_stroke_threaded(
+            tasks_tx.clone(),
+            key,
+            viewport,
+            image_scale,
+        );
+        affected.push(stroke_key_to_u64(key));
     }
 
     widget_flags |= engine.current_pen_update_state();

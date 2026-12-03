@@ -25,14 +25,20 @@ impl Engine {
             let mut rendernodes: Vec<gsk::RenderNode> = vec![];
 
             if let Some(image) = &self.background_tile_image {
-                // Only create the texture once, it is expensive
-                let new_texture = match image.to_memtexture() {
-                    Ok(t) => t,
-                    Err(e) => {
-                        error!(
-                            "Failed to generate memory-texture of background tile image, Err: {e:?}"
-                        );
-                        return widget_flags;
+                let texture = if let Some(cached) = &self.background_tile_texture {
+                    cached.clone()
+                } else {
+                    match image.to_memtexture() {
+                        Ok(t) => {
+                            self.background_tile_texture = Some(t.clone());
+                            t
+                        }
+                        Err(e) => {
+                            error!(
+                                "Failed to generate memory-texture of background tile image, Err: {e:?}"
+                            );
+                            return widget_flags;
+                        }
                     }
                 };
 
@@ -42,7 +48,7 @@ impl Engine {
                 ) {
                     rendernodes.push(
                         gsk::TextureNode::new(
-                            &new_texture,
+                            &texture,
                             &graphene::Rect::from_p2d_aabb(split_bounds),
                         )
                         .upcast(),
@@ -61,20 +67,26 @@ impl Engine {
             let total_zoom = self.camera.total_zoom();
 
             if let Some(image) = &self.origin_indicator_image {
-                // Only create the texture once, it is expensive
-                let new_texture = match image.to_memtexture() {
-                    Ok(t) => t,
-                    Err(e) => {
-                        error!(
-                            "Failed to generate memory-texture of origin indicator image, Err: {e:?}"
-                        );
-                        return widget_flags;
+                let texture = if let Some(cached) = &self.origin_indicator_texture {
+                    cached.clone()
+                } else {
+                    match image.to_memtexture() {
+                        Ok(t) => {
+                            self.origin_indicator_texture = Some(t.clone());
+                            t
+                        }
+                        Err(e) => {
+                            error!(
+                                "Failed to generate memory-texture of origin indicator image, Err: {e:?}"
+                            );
+                            return widget_flags;
+                        }
                     }
                 };
 
                 self.origin_indicator_rendernode = Some(
                     gsk::TextureNode::new(
-                        &new_texture,
+                        &texture,
                         &graphene::Rect::from_p2d_aabb(
                             origin_indicator_bounds().scaled(Vector2::splat(1.0 / total_zoom)),
                         ),
@@ -117,6 +129,8 @@ impl Engine {
         self.origin_indicator_image.take();
         #[cfg(feature = "ui")]
         {
+            self.background_tile_texture.take();
+            self.origin_indicator_texture.take();
             self.background_rendernodes.clear();
             self.origin_indicator_rendernode.take();
         }
@@ -132,6 +146,10 @@ impl Engine {
 
         match self.document.config.background.gen_tile_image(image_scale) {
             Ok(image) => {
+                #[cfg(feature = "ui")]
+                {
+                    self.background_tile_texture = image.to_memtexture().ok();
+                }
                 self.background_tile_image = Some(image);
             }
             Err(e) => {
@@ -142,6 +160,10 @@ impl Engine {
 
         match gen_origin_indicator_image(scale_factor) {
             Ok(image) => {
+                #[cfg(feature = "ui")]
+                {
+                    self.origin_indicator_texture = image.to_memtexture().ok();
+                }
                 self.origin_indicator_image = Some(image);
             }
             Err(e) => {

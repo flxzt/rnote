@@ -85,12 +85,14 @@ mod imp {
         pub(crate) engine: RefCell<Engine>,
         pub(crate) engine_task_handler_handle: RefCell<Option<glib::JoinHandle<()>>>,
         pub(crate) animation_callback_id: RefCell<Option<gtk4::TickCallbackId>>,
+        pub(crate) animation_stroke_timer_id: RefCell<Option<glib::SourceId>>,
 
         pub(crate) output_file: RefCell<Option<gio::File>>,
         pub(crate) output_file_watcher_task: RefCell<Option<glib::JoinHandle<()>>>,
         pub(crate) output_file_modified_toast_singleton: glib::WeakRef<adw::Toast>,
         pub(crate) locked_tool_toast_singleton: glib::WeakRef<adw::Toast>,
         pub(crate) output_file_expect_write: Cell<bool>,
+        pub(crate) output_file_expect_write_gen: Cell<u64>,
         pub(crate) save_in_progress: Cell<bool>,
         pub(crate) unsaved_changes: Cell<bool>,
         pub(crate) empty: Cell<bool>,
@@ -190,6 +192,7 @@ mod imp {
                 engine: RefCell::new(engine),
                 engine_task_handler_handle: RefCell::new(None),
                 animation_callback_id: RefCell::new(None),
+                animation_stroke_timer_id: RefCell::new(None),
 
                 output_file: RefCell::new(None),
                 output_file_watcher_task: RefCell::new(None),
@@ -197,6 +200,7 @@ mod imp {
                 output_file_modified_toast_singleton: glib::WeakRef::new(),
                 locked_tool_toast_singleton: glib::WeakRef::new(),
                 output_file_expect_write: Cell::new(false),
+                output_file_expect_write_gen: Cell::new(0),
                 save_in_progress: Cell::new(false),
                 unsaved_changes: Cell::new(false),
                 empty: Cell::new(true),
@@ -245,29 +249,33 @@ mod imp {
             obj.add_controller(self.drop_target.clone());
 
             // receive and handle engine tasks
-            let engine_task_handler_handle = glib::spawn_future_local(clone!(
-                #[weak(rename_to=canvas)]
-                obj,
-                async move {
-                    let Some(mut task_rx) = canvas.engine_mut().take_engine_tasks_rx() else {
+            let obj_weak = obj.downgrade();
+            let engine_task_handler_handle = glib::spawn_future_local(async move {
+                let mut task_rx = {
+                    let Some(canvas) = obj_weak.upgrade() else {
+                        return;
+                    };
+                    let Some(task_rx) = canvas.engine_mut().take_engine_tasks_rx() else {
                         error!(
                             "Installing the engine task handler failed, taken tasks_rx is None."
                         );
                         return;
                     };
+                    task_rx
+                };
 
-                    loop {
-                        if let Some(task) = task_rx.recv().await {
-                            let (widget_flags, quit) = canvas.engine_mut().handle_engine_task(task);
-                            canvas.emit_handle_widget_flags(widget_flags);
+                while let Some(task) = task_rx.recv().await {
+                    let Some(canvas) = obj_weak.upgrade() else {
+                        break;
+                    };
+                    let (widget_flags, quit) = canvas.engine_mut().handle_engine_task(task);
+                    canvas.emit_handle_widget_flags(widget_flags);
 
-                            if quit {
-                                break;
-                            }
-                        }
+                    if quit {
+                        break;
                     }
                 }
-            ));
+            });
 
             *self.engine_task_handler_handle.borrow_mut() = Some(engine_task_handler_handle);
 
@@ -276,6 +284,9 @@ mod imp {
 
         fn dispose(&self) {
             if let Some(id) = self.animation_callback_id.borrow_mut().take() {
+                id.remove();
+            }
+            if let Some(id) = self.animation_stroke_timer_id.borrow_mut().take() {
                 id.remove();
             }
             self.obj().disconnect_connections();
@@ -470,11 +481,12 @@ mod imp {
 
             if let Err(e) = || -> anyhow::Result<()> {
                 let clip_bounds = if let Some(parent) = obj.parent() {
+                    let top_left = parent
+                        .compute_point(&*obj, &graphene::Point::zero())
+                        .unwrap_or_else(graphene::Point::zero)
+                        .to_p2d_vec();
                     Aabb::new_positive(
-                        parent
-                            .compute_point(&*obj, &graphene::Point::zero())
-                            .unwrap()
-                            .to_p2d_vec(),
+                        top_left,
                         Vector2::new(parent.width() as f64, parent.height() as f64),
                     )
                 } else {
@@ -484,9 +496,9 @@ mod imp {
                 snapshot.push_clip(&graphene::Rect::from_p2d_aabb(clip_bounds));
 
                 // Draw the entire engine
-                self.engine
-                    .borrow()
-                    .draw_to_gtk_snapshot(snapshot, obj.bounds())?;
+                if let Ok(engine) = self.engine.try_borrow() {
+                    engine.draw_to_gtk_snapshot(snapshot, obj.bounds())?;
+                }
 
                 // pop the clip
                 snapshot.pop();
@@ -593,12 +605,14 @@ mod imp {
                 super::RnCanvas::surface_to_adjustment(surface_maxs, surface_mins);
             let adjustment_value = super::RnCanvas::surface_to_adjustment(offset, surface_mins);
 
-            if let Some(signal_id) = self.connections.borrow_mut().hadjustment.take() {
-                let old_adj = self.hadjustment.borrow().as_ref().unwrap().clone();
+            if let Some(signal_id) = self.connections.borrow_mut().hadjustment.take()
+                && let Some(old_adj) = self.hadjustment.borrow().as_ref()
+            {
                 old_adj.disconnect(signal_id);
             }
-            if let Some(signal_id) = self.connections.borrow_mut().hadjustment_upper.take() {
-                let old_adj = self.hadjustment.borrow().as_ref().unwrap().clone();
+            if let Some(signal_id) = self.connections.borrow_mut().hadjustment_upper.take()
+                && let Some(old_adj) = self.hadjustment.borrow().as_ref()
+            {
                 old_adj.disconnect(signal_id);
             }
 
@@ -624,8 +638,12 @@ mod imp {
                     obj,
                     move |hadj_signal| {
                         // Apply scroll input from adjustment to camera
-                        let (surface_mins, _) = canvas.engine_ref().camera_surface_mins_maxs();
-                        let offset = canvas.engine_ref().camera.offset();
+                        let (surface_mins, offset) = {
+                            let Ok(engine) = canvas.try_engine_ref() else {
+                                return;
+                            };
+                            (engine.camera_surface_mins_maxs().0, engine.camera.offset())
+                        };
 
                         let new_offset = Vector2::new(
                             super::RnCanvas::adjustment_to_surface(
@@ -635,7 +653,11 @@ mod imp {
                             offset.y,
                         );
 
-                        let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
+                        let Ok(mut engine) = canvas.try_engine_mut() else {
+                            return;
+                        };
+                        let widget_flags = engine.camera_set_offset_expand(new_offset);
+                        drop(engine);
 
                         if widget_flags.resize {
                             let scroller = scroller_weak.as_ref().and_then(|s| s.upgrade());
@@ -673,12 +695,14 @@ mod imp {
                 super::RnCanvas::surface_to_adjustment(surface_maxs, surface_mins);
             let adjustment_value = super::RnCanvas::surface_to_adjustment(offset, surface_mins);
 
-            if let Some(signal_id) = self.connections.borrow_mut().vadjustment.take() {
-                let old_adj = self.vadjustment.borrow().as_ref().unwrap().clone();
+            if let Some(signal_id) = self.connections.borrow_mut().vadjustment.take()
+                && let Some(old_adj) = self.vadjustment.borrow().as_ref()
+            {
                 old_adj.disconnect(signal_id);
             }
-            if let Some(signal_id) = self.connections.borrow_mut().vadjustment_upper.take() {
-                let old_adj = self.vadjustment.borrow().as_ref().unwrap().clone();
+            if let Some(signal_id) = self.connections.borrow_mut().vadjustment_upper.take()
+                && let Some(old_adj) = self.vadjustment.borrow().as_ref()
+            {
                 old_adj.disconnect(signal_id);
             }
 
@@ -704,8 +728,12 @@ mod imp {
                     obj,
                     move |vadj_signal| {
                         // Apply scroll input from adjustment to camera
-                        let (surface_mins, _) = canvas.engine_ref().camera_surface_mins_maxs();
-                        let offset = canvas.engine_ref().camera.offset();
+                        let (surface_mins, offset) = {
+                            let Ok(engine) = canvas.try_engine_ref() else {
+                                return;
+                            };
+                            (engine.camera_surface_mins_maxs().0, engine.camera.offset())
+                        };
 
                         let new_offset = Vector2::new(
                             offset.x,
@@ -715,7 +743,11 @@ mod imp {
                             ),
                         );
 
-                        let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
+                        let Ok(mut engine) = canvas.try_engine_mut() else {
+                            return;
+                        };
+                        let widget_flags = engine.camera_set_offset_expand(new_offset);
+                        drop(engine);
 
                         if widget_flags.resize {
                             let scroller = scroller_weak.as_ref().and_then(|s| s.upgrade());
@@ -876,51 +908,75 @@ impl RnCanvas {
     }
 
     pub(crate) fn ensure_animation_tick(&self) {
-        let has_anim_strokes = self.engine_ref().store.has_animated_strokes();
-        if self.imp().animation_callback_id.borrow().is_some()
-            || (!self.engine_ref().animation.frame_in_flight() && !has_anim_strokes)
-        {
+        let Ok((frame_in_flight, has_anim_strokes)) = self
+            .try_engine_ref()
+            .map(|e| (e.animation.frame_in_flight(), e.store.has_animated_strokes()))
+        else {
             return;
-        }
-        let last_animated_draw = std::cell::Cell::new(std::time::Instant::now());
-        let id = self.add_tick_callback(clone!(
-            #[weak(rename_to=canvas)]
-            self,
-            #[upgrade_or]
-            glib::ControlFlow::Break,
-            move |_widget, _frame_clock| {
-                let mut queued = false;
-                if canvas.engine_mut().animation.process_frame() {
-                    let optimize_epd = canvas.engine_ref().optimize_epd();
-                    canvas.engine_mut().handle_animation_frame();
-                    let needs_redraw = canvas.engine_mut().animation.take_redraw_request();
+        };
 
-                    if needs_redraw
-                        && (!optimize_epd || !canvas.engine_ref().animation.frame_in_flight())
-                    {
-                        canvas.queue_draw();
-                        queued = true;
+        if frame_in_flight && self.imp().animation_callback_id.borrow().is_none() {
+            let id = self.add_tick_callback(clone!(
+                #[weak(rename_to=canvas)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move |_widget, _frame_clock| {
+                    let Ok(mut engine) = canvas.try_engine_mut() else {
+                        return glib::ControlFlow::Continue;
+                    };
+                    if engine.animation.process_frame() {
+                        let optimize_epd = engine.optimize_epd();
+                        engine.handle_animation_frame();
+                        let needs_redraw = engine.animation.take_redraw_request();
+                        let still_in_flight = engine.animation.frame_in_flight();
+                        drop(engine);
+
+                        if needs_redraw && (!optimize_epd || !still_in_flight) {
+                            canvas.queue_draw();
+                        }
+                        if still_in_flight {
+                            return glib::ControlFlow::Continue;
+                        }
+                    } else {
+                        let still_in_flight = engine.animation.frame_in_flight();
+                        drop(engine);
+                        if still_in_flight {
+                            return glib::ControlFlow::Continue;
+                        }
                     }
-                }
 
-                let has_anim_strokes = canvas.engine_ref().store.has_animated_strokes();
-                if has_anim_strokes
-                    && !queued
-                    && last_animated_draw.get().elapsed() >= std::time::Duration::from_millis(50)
-                {
-                    last_animated_draw.set(std::time::Instant::now());
-                    canvas.queue_draw();
-                }
-
-                if canvas.engine_ref().animation.frame_in_flight() || has_anim_strokes {
-                    glib::ControlFlow::Continue
-                } else {
                     *canvas.imp().animation_callback_id.borrow_mut() = None;
                     glib::ControlFlow::Break
                 }
-            }
-        ));
-        *self.imp().animation_callback_id.borrow_mut() = Some(id);
+            ));
+            *self.imp().animation_callback_id.borrow_mut() = Some(id);
+        }
+
+        if has_anim_strokes && self.imp().animation_stroke_timer_id.borrow().is_none() {
+            let canvas_weak = self.downgrade();
+            let timer_id = glib::timeout_add_local(
+                std::time::Duration::from_millis(50),
+                move || {
+                    let Some(canvas) = canvas_weak.upgrade() else {
+                        return glib::ControlFlow::Break;
+                    };
+                    let has_anim = match canvas.try_engine_ref() {
+                        Ok(engine) => engine.store.has_animated_strokes(),
+                        Err(_) => return glib::ControlFlow::Continue,
+                    };
+                    if !has_anim {
+                        *canvas.imp().animation_stroke_timer_id.borrow_mut() = None;
+                        return glib::ControlFlow::Break;
+                    }
+                    if canvas.is_mapped() {
+                        canvas.queue_draw();
+                    }
+                    glib::ControlFlow::Continue
+                },
+            );
+            *self.imp().animation_stroke_timer_id.borrow_mut() = Some(timer_id);
+        }
     }
 
     #[allow(unused)]
@@ -1309,64 +1365,64 @@ impl RnCanvas {
             }
         };
 
-        let new_watcher_task = glib::spawn_future_local(glib::clone!(
-            #[strong]
-            file,
-            #[weak(rename_to=canvas)]
-            self,
-            #[weak]
-            appwindow,
-            async move {
-                let (tx, mut rx) = futures::channel::mpsc::unbounded();
-                let Some(file_path) = file.path() else {
-                    warn!("Can't create watcher for file that has no path");
-                    return;
-                };
-                let Some(parent_path) = file_path.parent() else {
-                    warn!("Can't create watcher for file that has no parent directory");
-                    return;
-                };
+        let file = file.clone();
+        let canvas_weak = self.downgrade();
+        let appwindow_weak = appwindow.downgrade();
+        let new_watcher_task = glib::spawn_future_local(async move {
+            let (tx, mut rx) = futures::channel::mpsc::unbounded();
+            let Some(file_path) = file.path() else {
+                warn!("Can't create watcher for file that has no path");
+                return;
+            };
+            let Some(parent_path) = file_path.parent() else {
+                warn!("Can't create watcher for file that has no parent directory");
+                return;
+            };
 
-                let mut debouncer = match notify_debouncer_full::new_debouncer(
-                    Duration::from_millis(1000),
-                    None,
-                    move |res| {
-                        if let Err(e) = tx.unbounded_send(res) {
-                            error!(
-                                "File watcher reported change, but failed to send it through channel. Err: {e:?}"
-                            );
-                        }
-                    },
-                ) {
-                    Ok(w) => w,
-                    Err(e) => {
-                        error!("Failed to create file watcher, Err: {e:?}");
-                        return;
+            let mut debouncer = match notify_debouncer_full::new_debouncer(
+                Duration::from_millis(1000),
+                None,
+                move |res| {
+                    if let Err(e) = tx.unbounded_send(res) {
+                        error!(
+                            "File watcher reported change, but failed to send it through channel. Err: {e:?}"
+                        );
                     }
-                };
-                if let Err(e) = debouncer.watch(parent_path, notify::RecursiveMode::NonRecursive) {
-                    error!(
-                        "Failed to start watching directory '{}', Err: {e:?}",
-                        parent_path.display()
-                    );
+                },
+            ) {
+                Ok(w) => w,
+                Err(e) => {
+                    error!("Failed to create file watcher, Err: {e:?}");
+                    return;
                 }
-                debug!(
-                    "Started watching directory '{}', targetting the file '{:?}'",
-                    parent_path.display(),
-                    file_path.file_name().map(|f| f.display())
+            };
+            if let Err(e) = debouncer.watch(parent_path, notify::RecursiveMode::NonRecursive) {
+                error!(
+                    "Failed to start watching directory '{}', Err: {e:?}",
+                    parent_path.display()
                 );
-                while let Some(res) = rx.next().await {
-                    match res {
-                        Ok(events) => {
-                            for event in events {
-                                event_handler(&appwindow, &canvas, event, &file_path);
-                            }
+            }
+            debug!(
+                "Started watching directory '{}', targetting the file '{:?}'",
+                parent_path.display(),
+                file_path.file_name().map(|f| f.display())
+            );
+            while let Some(res) = rx.next().await {
+                let (Some(canvas), Some(appwindow)) =
+                    (canvas_weak.upgrade(), appwindow_weak.upgrade())
+                else {
+                    break;
+                };
+                match res {
+                    Ok(events) => {
+                        for event in events {
+                            event_handler(&appwindow, &canvas, event, &file_path);
                         }
-                        Err(e) => error!("File watcher sent error message, Err: {e:?}"),
                     }
+                    Err(e) => error!("File watcher sent error message, Err: {e:?}"),
                 }
             }
-        ));
+        });
 
         if let Some(old_watcher_task) = self
             .imp()
@@ -1417,9 +1473,11 @@ impl RnCanvas {
         // and connect
         let appwindow_scalefactor =
             self.connect_notify_local(Some("scale-factor"), move |canvas, _pspec| {
-                let widget_flags = canvas
-                    .engine_mut()
-                    .set_scale_factor(canvas.scale_factor() as f64);
+                let Ok(mut engine) = canvas.try_engine_mut() else {
+                    return;
+                };
+                let widget_flags = engine.set_scale_factor(canvas.scale_factor() as f64);
+                drop(engine);
                 canvas.emit_handle_widget_flags(widget_flags);
             });
 
@@ -1523,17 +1581,25 @@ impl RnCanvas {
                         }
                     };
                 } else if value.is::<String>() {
-                    match canvas.load_in_text(value.get::<String>().unwrap(), Some(pos)) {
-                        Ok(_) => {
-                            accept_drop = true;
-                        }
+                    match value.get::<String>() {
+                        Ok(text) => match canvas.load_in_text(text, Some(pos)) {
+                            Ok(_) => {
+                                accept_drop = true;
+                            }
+                            Err(e) => {
+                                error!("Failed to insert dropped in text, Err: {e:?}");
+                                appwindow
+                                    .overlays()
+                                    .dispatch_toast_error(&gettext("Inserting text failed"));
+                            }
+                        },
                         Err(e) => {
-                            error!("Failed to insert dropped in text, Err: {e:?}");
+                            error!("Failed to get dropped in text, Err: {e:?}");
                             appwindow
                                 .overlays()
                                 .dispatch_toast_error(&gettext("Inserting text failed"));
                         }
-                    };
+                    }
                 }
 
                 accept_drop

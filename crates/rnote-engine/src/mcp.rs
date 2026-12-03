@@ -655,9 +655,11 @@ pub fn apply_mutation(
             affected.push(stroke_id);
         }
         McpMutation::DeleteStrokes { stroke_ids } => {
+            let mut seen = std::collections::HashSet::with_capacity(stroke_ids.len());
             let keys: Vec<StrokeKey> = stroke_ids
                 .iter()
                 .copied()
+                .filter(|id| seen.insert(*id))
                 .map(u64_to_key)
                 .filter(|k| {
                     engine.store.trashed(*k) == Some(false)
@@ -751,9 +753,11 @@ pub fn apply_mutation(
         McpMutation::MoveStrokes { stroke_ids, dx, dy } => {
             ensure_finite(dx, "dx")?;
             ensure_finite(dy, "dy")?;
+            let mut seen = std::collections::HashSet::with_capacity(stroke_ids.len());
             let keys: Vec<StrokeKey> = stroke_ids
                 .iter()
                 .copied()
+                .filter(|id| seen.insert(*id))
                 .map(u64_to_key)
                 .filter(|k| {
                     engine.store.trashed(*k) == Some(false)
@@ -789,23 +793,40 @@ pub fn apply_mutation(
                 anyhow::bail!("Stroke {stroke_id} not found or has been deleted");
             }
             let built_shape = shape.map(build_shape).transpose()?;
+            if let Some(w) = stroke_width {
+                ensure_finite(w, "stroke_width")?;
+            }
             let Some(Stroke::ShapeStroke(ss)) = engine.store.get_stroke_mut(key) else {
                 anyhow::bail!("Stroke {stroke_id} not found or is not a ShapeStroke");
             };
             if let Some(new_shape) = built_shape {
                 ss.shape = new_shape;
             }
-            if stroke_width.is_some() || stroke_color.is_some() || fill_color.is_some() {
-                if let Style::Smooth(opts) = &mut ss.style {
-                    if let Some(w) = stroke_width {
-                        ensure_finite(w, "stroke_width")?;
-                        opts.stroke_width = w.clamp(0.1, 500.0);
+            if let Some(w) = stroke_width {
+                ss.style.set_stroke_width(w.clamp(0.1, 500.0));
+            }
+            if stroke_color.is_some() || fill_color.is_some() {
+                match &mut ss.style {
+                    Style::Smooth(opts) => {
+                        if let Some(c) = stroke_color {
+                            opts.stroke_color = Some(arr_to_color(c));
+                        }
+                        if let Some(f) = fill_color {
+                            opts.fill_color = Some(arr_to_color(f));
+                        }
                     }
-                    if let Some(c) = stroke_color {
-                        opts.stroke_color = Some(arr_to_color(c));
+                    Style::Rough(opts) => {
+                        if let Some(c) = stroke_color {
+                            opts.stroke_color = Some(arr_to_color(c));
+                        }
+                        if let Some(f) = fill_color {
+                            opts.fill_color = Some(arr_to_color(f));
+                        }
                     }
-                    if let Some(f) = fill_color {
-                        opts.fill_color = Some(arr_to_color(f));
+                    Style::Textured(opts) => {
+                        if let Some(c) = stroke_color {
+                            opts.stroke_color = Some(arr_to_color(c));
+                        }
                     }
                 }
             }
@@ -989,9 +1010,12 @@ pub fn replace_rendered_stroke(
     stroke: Stroke,
 ) -> anyhow::Result<(McpMutationResult, WidgetFlags)> {
     let old_key = u64_to_key(old_stroke_id);
-    if engine.store.get_stroke_ref(old_key).is_some() {
-        engine.store.set_trashed(old_key, true);
+    if engine.store.trashed(old_key) != Some(false)
+        || engine.store.get_stroke_ref(old_key).is_none()
+    {
+        anyhow::bail!("Stroke {old_stroke_id} not found or has been deleted");
     }
+    engine.store.set_trashed(old_key, true);
     insert_rendered_stroke(engine, stroke)
 }
 
@@ -1029,7 +1053,25 @@ pub fn openai_tools_schema() -> serde_json::Value {
     use serde_json::json;
     let shape_schema = json!({
         "type": "object",
-        "description": "Shape spec with 'shape_type': 'line' ({start:[x,y],end:[x,y]}), 'arrow' ({start:[x,y],end:[x,y],tip_length?,tip_angle_deg?}), 'rectangle' ({center:[x,y],half_extents:[hw,hh],angle_deg?}), 'ellipse' ({center:[x,y],radii:[rx,ry],angle_deg?}), or 'polygon' ({points:[[x,y],...],closed?})."
+        "description": "Shape spec tagged by 'shape_type': 'line' ({shape_type:'line', x1, y1, x2, y2}), 'arrow' ({shape_type:'arrow', x1, y1, x2, y2}), 'rectangle' ({shape_type:'rectangle', x, y, width, height, angle_rad?}), 'ellipse' ({shape_type:'ellipse', cx, cy, rx, ry, angle_rad?}), or 'polygon' ({shape_type:'polygon', points:[[x,y],...]}).",
+        "required": ["shape_type"],
+        "properties": {
+            "shape_type": { "type": "string", "enum": ["line", "arrow", "rectangle", "ellipse", "polygon"] },
+            "x1": { "type": "number" },
+            "y1": { "type": "number" },
+            "x2": { "type": "number" },
+            "y2": { "type": "number" },
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "width": { "type": "number" },
+            "height": { "type": "number" },
+            "cx": { "type": "number" },
+            "cy": { "type": "number" },
+            "rx": { "type": "number" },
+            "ry": { "type": "number" },
+            "angle_rad": { "type": "number" },
+            "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } }
+        }
     });
     let tools = [
         ("rnote_get_document_context", "Inspect the current note's document dimensions, viewport, and all strokes (IDs, text/Markdown/LaTeX content, shapes, bounds).", json!({ "type": "object", "properties": {} })),
@@ -1078,9 +1120,10 @@ pub fn execute_engine_tool_ref(
     args: &serde_json::Value,
 ) -> Option<anyhow::Result<(serde_json::Value, WidgetFlags)>> {
     let res = match name {
-        "rnote_get_document_context" => {
-            Ok((serde_json::to_value(inspect_engine(engine)).ok()?, WidgetFlags::default()))
-        }
+        "rnote_get_document_context" => match serde_json::to_value(inspect_engine(engine)) {
+            Ok(v) => Ok((v, WidgetFlags::default())),
+            Err(e) => Err(e.into()),
+        },
         "rnote_search_text" => {
             let query = match args.get("query").and_then(|v| v.as_str()) {
                 Some(q) => q,
@@ -1614,5 +1657,88 @@ mod tests {
                 .build_text_layout(&mut piet_cairo::CairoText::new(), ts.text.clone())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn mcp_schema_shape_properties_match_deserializer() {
+        let tools = openai_tools_schema();
+        let add_shape = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["function"]["name"] == "rnote_add_shape")
+            .unwrap();
+        let shape_props = &add_shape["function"]["parameters"]["properties"]["shape"]["properties"];
+        assert!(shape_props.get("x").is_some());
+        assert!(shape_props.get("width").is_some());
+        assert!(shape_props.get("cx").is_some());
+        assert!(shape_props.get("x1").is_some());
+    }
+
+    #[test]
+    fn page_html_sync_updates_text_attributes_and_rejects_unclosed_div() {
+        let mut engine = Engine::default();
+        let (t_res, _) = execute_engine_tool(
+            &mut engine,
+            "rnote_add_text",
+            &serde_json::json!({ "text": "CustomHeading", "x": 50.0, "y": 60.0, "font_size": 20.0 }),
+        )
+        .unwrap();
+        let tid = t_res["affected_stroke_ids"][0].as_u64().unwrap();
+        let grep = crate::page_html::grep_pages(&engine, "CustomHeading").unwrap();
+        let page_idx = grep[0].page_index;
+
+        let html = crate::page_html::export_page_html(&engine, page_idx, false).unwrap();
+        // Change font size and x position in the exported HTML
+        let edited = html
+            .replace("data-font-size=\"20.00\"", "data-font-size=\"36.00\"")
+            .replace("data-x=\"50.00\"", "data-x=\"150.00\"");
+        let _ = crate::page_html::sync_page_html(&mut engine, page_idx, &edited).unwrap();
+
+        let key = u64_to_key(tid);
+        let Stroke::TextStroke(ts) = engine.store.get_stroke_ref(key).unwrap() else {
+            panic!("expected TextStroke");
+        };
+        assert!((ts.text_style.font_size - 36.0).abs() < 0.01);
+        assert!((ts.affine.translation[0] - 150.0).abs() < 0.01);
+
+        // Unclosed <div data-rnote-type="text"> must fail rather than deleting the stroke.
+        let broken = format!("<div data-rnote-type=\"text\" data-stroke-id=\"{tid}\">CustomHeading");
+        assert!(crate::page_html::sync_page_html(&mut engine, page_idx, &broken).is_err());
+        assert_eq!(engine.store.trashed(key), Some(false));
+    }
+
+    #[test]
+    fn page_html_sync_handles_unbalanced_div_inside_artifact_template() {
+        let mut engine = Engine::default();
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_add_html_graphic",
+            &serde_json::json!({
+                "html": "<svg width=\"80\" height=\"40\"><rect width=\"80\" height=\"40\" fill=\"green\"/></svg>",
+                "x": 20.0,
+                "y": 20.0,
+                "width": 80.0,
+                "height": 40.0
+            }),
+        )
+        .unwrap();
+        let _ = execute_engine_tool(
+            &mut engine,
+            "rnote_add_text",
+            &serde_json::json!({ "text": "Keep me", "x": 20.0, "y": 100.0 }),
+        )
+        .unwrap();
+
+        let grep = crate::page_html::grep_pages(&engine, "Keep me").unwrap();
+        let page_idx = grep[0].page_index;
+        let html = crate::page_html::export_page_html(&engine, page_idx, false).unwrap();
+        // Inject an unbalanced <div> inside <template data-css> (comment/string) and ensure Keep me is not lost.
+        let edited = html.replace(
+            "<template data-html>",
+            "<template data-css>/* <div> */</template><template data-html>",
+        );
+        let plan = crate::page_html::prepare_page_html_sync(&engine, page_idx, &edited).unwrap();
+        assert!(plan.removed_stroke_ids.is_empty());
     }
 }

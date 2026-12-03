@@ -37,24 +37,29 @@ pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<IpcJob>();
     glib::MainContext::default().spawn_local(async move {
         while let Some(job) = rx.next().await {
-            let resp = match std::panic::AssertUnwindSafe(handle_request_on_main(job.req, &app_weak))
+            let app_weak = app_weak.clone();
+            glib::MainContext::default().spawn_local(async move {
+                let resp = match std::panic::AssertUnwindSafe(handle_request_on_main(
+                    job.req, &app_weak,
+                ))
                 .catch_unwind()
                 .await
-            {
-                Ok(resp) => resp,
-                Err(panic_payload) => {
-                    let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
-                        (*s).to_string()
-                    } else if let Some(s) = panic_payload.downcast_ref::<String>() {
-                        s.clone()
-                    } else {
-                        "unknown panic".to_string()
-                    };
-                    error!("MCP main-thread handler panicked: {msg}");
-                    McpIpcResponse::err(format!("Internal Rnote IPC panic: {msg}"))
-                }
-            };
-            let _ = job.resp.send(resp);
+                {
+                    Ok(resp) => resp,
+                    Err(panic_payload) => {
+                        let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                            (*s).to_string()
+                        } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                            s.clone()
+                        } else {
+                            "unknown panic".to_string()
+                        };
+                        error!("MCP main-thread handler panicked: {msg}");
+                        McpIpcResponse::err(format!("Internal Rnote IPC panic: {msg}"))
+                    }
+                };
+                let _ = job.resp.send(resp);
+            });
         }
     });
 
@@ -207,7 +212,7 @@ async fn handle_request_on_main(
                         .map(|p| p.display().to_string());
                     let stroke_count = canvas
                         .try_engine_ref()
-                        .map(|e| e.store.stroke_keys_as_rendered().len())
+                        .map(|e| e.store.n_strokes())
                         .unwrap_or(0);
                     McpOpenTabInfo {
                         window_index: win_idx,
@@ -302,8 +307,8 @@ async fn handle_request_on_main(
             tab_index,
             mutation,
         } => {
-            let canvas = match resolve_tab(&app, tab_index) {
-                Ok(c) => c,
+            let canvas_weak = match resolve_tab(&app, tab_index) {
+                Ok(c) => c.downgrade(),
                 Err(e) => return McpIpcResponse::err(e),
             };
             let outcome = match mutation {
@@ -342,9 +347,20 @@ async fn handle_request_on_main(
                         })
                         .await;
                         match rendered {
-                            Ok(stroke) => {
-                                rnote_engine::mcp::insert_rendered_stroke(&mut canvas.engine_mut(), stroke)
-                            }
+                            Ok(stroke) => match canvas_weak.upgrade() {
+                                Some(canvas) => match canvas.try_engine_mut() {
+                                    Ok(mut engine) => {
+                                        rnote_engine::mcp::insert_rendered_stroke(
+                                            &mut engine,
+                                            stroke,
+                                        )
+                                    }
+                                    Err(_) => {
+                                        Err(anyhow::anyhow!("Canvas engine is currently busy"))
+                                    }
+                                },
+                                None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                            },
                             Err(e) => Err(e),
                         }
                     }
@@ -360,18 +376,24 @@ async fn handle_request_on_main(
                     fps,
                     duration_ms,
                 } => {
-                    let spec = rnote_engine::mcp::prepare_update_html_graphic(
-                        &canvas.engine_ref(),
-                        stroke_id,
-                        html,
-                        css,
-                        js,
-                        width,
-                        height,
-                        animated,
-                        fps,
-                        duration_ms,
-                    );
+                    let spec = match canvas_weak.upgrade() {
+                        Some(canvas) => match canvas.try_engine_ref() {
+                            Ok(engine) => rnote_engine::mcp::prepare_update_html_graphic(
+                                &engine,
+                                stroke_id,
+                                html,
+                                css,
+                                js,
+                                width,
+                                height,
+                                animated,
+                                fps,
+                                duration_ms,
+                            ),
+                            Err(_) => Err(anyhow::anyhow!("Canvas engine is currently busy")),
+                        },
+                        None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                    };
                     match spec {
                         Ok(spec) => {
                             let rendered = blocking::unblock(move || {
@@ -390,11 +412,21 @@ async fn handle_request_on_main(
                             })
                             .await;
                             match rendered {
-                                Ok(stroke) => rnote_engine::mcp::replace_rendered_stroke(
-                                    &mut canvas.engine_mut(),
-                                    stroke_id,
-                                    stroke,
-                                ),
+                                Ok(stroke) => match canvas_weak.upgrade() {
+                                    Some(canvas) => match canvas.try_engine_mut() {
+                                        Ok(mut engine) => {
+                                            rnote_engine::mcp::replace_rendered_stroke(
+                                                &mut engine,
+                                                stroke_id,
+                                                stroke,
+                                            )
+                                        }
+                                        Err(_) => Err(anyhow::anyhow!(
+                                            "Canvas engine is currently busy"
+                                        )),
+                                    },
+                                    None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                                },
                                 Err(e) => Err(e),
                             }
                         }
@@ -406,19 +438,25 @@ async fn handle_request_on_main(
                     target,
                     replacement,
                 } => {
-                    let plan_res = rnote_engine::mcp::apply_edit_page_target(
-                        &canvas.engine_ref(),
-                        page_index,
-                        &target,
-                        &replacement,
-                    )
-                    .and_then(|new_html| {
-                        rnote_engine::page_html::prepare_page_html_sync(
-                            &canvas.engine_ref(),
-                            page_index,
-                            &new_html,
-                        )
-                    });
+                    let plan_res = match canvas_weak.upgrade() {
+                        Some(canvas) => match canvas.try_engine_ref() {
+                            Ok(engine) => rnote_engine::mcp::apply_edit_page_target(
+                                &engine,
+                                page_index,
+                                &target,
+                                &replacement,
+                            )
+                            .and_then(|new_html| {
+                                rnote_engine::page_html::prepare_page_html_sync(
+                                    &engine,
+                                    page_index,
+                                    &new_html,
+                                )
+                            }),
+                            Err(_) => Err(anyhow::anyhow!("Canvas engine is currently busy")),
+                        },
+                        None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                    };
                     match plan_res {
                         Ok(plan) => {
                             let rendered = blocking::unblock(move || {
@@ -427,11 +465,21 @@ async fn handle_request_on_main(
                             })
                             .await;
                             match rendered {
-                                Ok((plan, arts)) => rnote_engine::page_html::commit_page_html_sync(
-                                    &mut canvas.engine_mut(),
-                                    plan,
-                                    arts,
-                                ),
+                                Ok((plan, arts)) => match canvas_weak.upgrade() {
+                                    Some(canvas) => match canvas.try_engine_mut() {
+                                        Ok(mut engine) => {
+                                            rnote_engine::page_html::commit_page_html_sync(
+                                                &mut engine,
+                                                plan,
+                                                arts,
+                                            )
+                                        }
+                                        Err(_) => Err(anyhow::anyhow!(
+                                            "Canvas engine is currently busy"
+                                        )),
+                                    },
+                                    None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                                },
                                 Err(e) => Err(e),
                             }
                         }
@@ -439,11 +487,17 @@ async fn handle_request_on_main(
                     }
                 }
                 rnote_engine::mcp::McpMutation::WritePage { page_index, html } => {
-                    let plan_res = rnote_engine::page_html::prepare_page_html_sync(
-                        &canvas.engine_ref(),
-                        page_index,
-                        &html,
-                    );
+                    let plan_res = match canvas_weak.upgrade() {
+                        Some(canvas) => match canvas.try_engine_ref() {
+                            Ok(engine) => rnote_engine::page_html::prepare_page_html_sync(
+                                &engine,
+                                page_index,
+                                &html,
+                            ),
+                            Err(_) => Err(anyhow::anyhow!("Canvas engine is currently busy")),
+                        },
+                        None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                    };
                     match plan_res {
                         Ok(plan) => {
                             let rendered = blocking::unblock(move || {
@@ -452,23 +506,41 @@ async fn handle_request_on_main(
                             })
                             .await;
                             match rendered {
-                                Ok((plan, arts)) => rnote_engine::page_html::commit_page_html_sync(
-                                    &mut canvas.engine_mut(),
-                                    plan,
-                                    arts,
-                                ),
+                                Ok((plan, arts)) => match canvas_weak.upgrade() {
+                                    Some(canvas) => match canvas.try_engine_mut() {
+                                        Ok(mut engine) => {
+                                            rnote_engine::page_html::commit_page_html_sync(
+                                                &mut engine,
+                                                plan,
+                                                arts,
+                                            )
+                                        }
+                                        Err(_) => Err(anyhow::anyhow!(
+                                            "Canvas engine is currently busy"
+                                        )),
+                                    },
+                                    None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                                },
                                 Err(e) => Err(e),
                             }
                         }
                         Err(e) => Err(e),
                     }
                 }
-                other => apply_mutation(&mut canvas.engine_mut(), other),
+                other => match canvas_weak.upgrade() {
+                    Some(canvas) => match canvas.try_engine_mut() {
+                        Ok(mut engine) => apply_mutation(&mut engine, other),
+                        Err(_) => Err(anyhow::anyhow!("Canvas engine is currently busy")),
+                    },
+                    None => Err(anyhow::anyhow!("Target canvas tab was closed")),
+                },
             };
             match outcome {
                 Ok((res, widget_flags)) => {
-                    canvas.emit_handle_widget_flags(widget_flags);
-                    canvas.queue_draw();
+                    if let Some(canvas) = canvas_weak.upgrade() {
+                        canvas.emit_handle_widget_flags(widget_flags);
+                        canvas.queue_draw();
+                    }
                     McpIpcResponse::ok(res)
                 }
                 Err(e) => McpIpcResponse::err(format!("Mutation failed: {e}")),

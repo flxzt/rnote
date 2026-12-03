@@ -3,7 +3,7 @@ use crate::canvas::RnCanvas;
 use adw::prelude::*;
 use gettextrs::gettext;
 use gtk4::{
-    Align, Box as GtkBox, Button, CheckButton, Label, Notebook, Orientation, PolicyType,
+    Box as GtkBox, Button, CheckButton, Label, Notebook, Orientation, PolicyType,
     ScrolledWindow, SpinButton, TextView, WrapMode, glib, glib::clone,
 };
 use p2d::math::Vector2;
@@ -58,7 +58,9 @@ pub(crate) fn open_artifact_editor(
         }
     });
     let (initial_source, target_pos) = {
-        let engine = canvas.engine_ref();
+        let Ok(engine) = canvas.try_engine_ref() else {
+            return;
+        };
         if let Some(key) = stroke_key
             && let Ok(spec) = prepare_update_html_graphic(
                 &engine,
@@ -219,36 +221,42 @@ pub(crate) fn open_artifact_editor(
             apply_btn.set_sensitive(false);
             status_label.set_text(&gettext("Rendering..."));
 
-            glib::spawn_future_local(clone!(
-                #[weak]
-                window,
-                #[weak]
-                canvas,
-                #[weak]
-                apply_btn,
-                #[weak]
-                status_label,
-                async move {
-                    let res = blocking::unblock(move || {
-                        render_html_artifact(
-                            &html,
-                            &css,
-                            &js,
-                            Vector2::new(target_pos[0], target_pos[1]),
-                            width,
-                            height,
-                            Some(animated),
-                            fps,
-                            duration_ms,
-                        )
-                    })
-                    .await;
+            let window_weak = window.downgrade();
+            let canvas_weak = canvas.downgrade();
+            let apply_btn_weak = apply_btn.downgrade();
+            let status_label_weak = status_label.downgrade();
+            glib::spawn_future_local(async move {
+                let res = blocking::unblock(move || {
+                    render_html_artifact(
+                        &html,
+                        &css,
+                        &js,
+                        Vector2::new(target_pos[0], target_pos[1]),
+                        width,
+                        height,
+                        Some(animated),
+                        fps,
+                        duration_ms,
+                    )
+                })
+                .await;
 
-                    apply_btn.set_sensitive(true);
-                    match res {
-                        Ok(stroke) => {
-                            let res = {
-                                let mut engine = canvas.engine_mut();
+                if let Some(btn) = apply_btn_weak.upgrade() {
+                    btn.set_sensitive(true);
+                }
+                let Some(window) = window_weak.upgrade() else {
+                    return;
+                };
+                let Some(canvas) = canvas_weak.upgrade() else {
+                    if let Some(lbl) = status_label_weak.upgrade() {
+                        lbl.set_text("Error: canvas tab was closed");
+                    }
+                    return;
+                };
+                match res {
+                    Ok(stroke) => {
+                        let res = match canvas.try_engine_mut() {
+                            Ok(mut engine) => {
                                 if let Some(old_key) = stroke_key {
                                     replace_rendered_stroke(
                                         &mut engine,
@@ -258,27 +266,31 @@ pub(crate) fn open_artifact_editor(
                                 } else {
                                     insert_rendered_stroke(&mut engine, stroke)
                                 }
-                            };
-                            match res {
-                                Ok((_, widget_flags)) => {
-                                    canvas.emit_handle_widget_flags(widget_flags);
-                                    window.close();
-                                }
-                                Err(e) => {
-                                    status_label.set_text(&format!("Error: {e}"));
+                            }
+                            Err(_) => Err(anyhow::anyhow!("Canvas engine is currently busy")),
+                        };
+                        match res {
+                            Ok((_, widget_flags)) => {
+                                canvas.emit_handle_widget_flags(widget_flags);
+                                window.close();
+                            }
+                            Err(e) => {
+                                if let Some(lbl) = status_label_weak.upgrade() {
+                                    lbl.set_text(&format!("Error: {e}"));
                                 }
                             }
                         }
-                        Err(e) => {
-                            status_label.set_text(&format!("Error: {e}"));
+                    }
+                    Err(e) => {
+                        if let Some(lbl) = status_label_weak.upgrade() {
+                            lbl.set_text(&format!("Error: {e}"));
                         }
                     }
                 }
-            ));
+            });
         }
     ));
 
-    let _ = Align::Fill;
     ACTIVE_EDITOR.with(|slot| {
         *slot.borrow_mut() = Some(window.downgrade());
     });

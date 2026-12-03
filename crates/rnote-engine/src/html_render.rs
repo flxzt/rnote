@@ -135,6 +135,10 @@ fn ensure_svg_xmlns(svg: &str) -> Cow<'_, str> {
 }
 
 fn find_headless_browser() -> Option<&'static str> {
+    static CACHED_BROWSER: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    if let Some(&bin) = CACHED_BROWSER.get() {
+        return Some(bin);
+    }
     const CANDIDATES: &[&str] = &[
         "chromium",
         "chromium-browser",
@@ -148,6 +152,7 @@ fn find_headless_browser() -> Option<&'static str> {
             .output()
             .is_ok_and(|out| out.status.success())
         {
+            let _ = CACHED_BROWSER.set(*bin);
             return Some(*bin);
         }
     }
@@ -587,6 +592,10 @@ fn ws_read_text(stream: &mut TcpStream) -> anyhow::Result<String> {
         } else {
             None
         };
+        const MAX_WS_FRAME_BYTES: u64 = 128 * 1024 * 1024;
+        if len > MAX_WS_FRAME_BYTES {
+            anyhow::bail!("CDP WebSocket frame exceeds size limit ({len} bytes)");
+        }
         let mut payload = vec![0u8; len as usize];
         stream.read_exact(&mut payload)?;
         if let Some(k) = mask_key {
@@ -596,8 +605,8 @@ fn ws_read_text(stream: &mut TcpStream) -> anyhow::Result<String> {
         }
         if opcode == 0x8 {
             anyhow::bail!("CDP WebSocket closed");
-        } else if opcode == 0x9 {
-            // Ignore ping or continue
+        } else if opcode == 0x9 || opcode == 0xA {
+            // Ignore ping/pong control frames
             continue;
         }
         msg.extend_from_slice(&payload);
@@ -621,7 +630,11 @@ fn cdp_call(
         "params": params,
     });
     ws_send_text(stream, &msg.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
+        if Instant::now() >= deadline {
+            anyhow::bail!("Timed out waiting for CDP response to '{method}'");
+        }
         let raw = ws_read_text(stream)?;
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
             && val.get("id").and_then(|v| v.as_u64()) == Some(id)

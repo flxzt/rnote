@@ -217,10 +217,16 @@ pub struct Engine {
     background_tile_image: Option<Image>,
     #[cfg(feature = "ui")]
     #[serde(skip)]
+    background_tile_texture: Option<gtk4::gdk::MemoryTexture>,
+    #[cfg(feature = "ui")]
+    #[serde(skip)]
     background_rendernodes: Vec<gtk4::gsk::RenderNode>,
     // Origin indicator rendering
     #[serde(skip)]
     origin_indicator_image: Option<Image>,
+    #[cfg(feature = "ui")]
+    #[serde(skip)]
+    origin_indicator_texture: Option<gtk4::gdk::MemoryTexture>,
     #[cfg(feature = "ui")]
     #[serde(skip)]
     origin_indicator_rendernode: Option<gtk4::gsk::RenderNode>,
@@ -244,8 +250,12 @@ impl Default for Engine {
             tasks_rx: Some(EngineTaskReceiver(tasks_rx)),
             background_tile_image: None,
             #[cfg(feature = "ui")]
+            background_tile_texture: None,
+            #[cfg(feature = "ui")]
             background_rendernodes: Vec::default(),
             origin_indicator_image: None,
+            #[cfg(feature = "ui")]
+            origin_indicator_texture: None,
             #[cfg(feature = "ui")]
             origin_indicator_rendernode: None,
         }
@@ -447,17 +457,27 @@ impl Engine {
                             // so we just discard the render task result
                         }
                         RenderCompState::BusyRenderingInTask => {
-                            if (self.camera.image_scale()
+                            let scale_matches = (self.camera.image_scale()
                                 - render_comp::RENDER_IMAGE_SCALE_TOLERANCE
                                 ..self.camera.image_scale()
                                     + render_comp::RENDER_IMAGE_SCALE_TOLERANCE)
-                                .contains(&image_scale)
-                            {
+                                .contains(&image_scale);
+                            let needs_rerender = self.store.take_needs_rerender(key);
+                            if scale_matches {
                                 // Only when the image scale is roughly the same as when the render task was started,
                                 // the new images are considered valid and can replace the old.
                                 self.store.replace_rendering_with_images(key, images);
                             } else {
                                 self.store.set_rendering_dirty(key);
+                            }
+                            if needs_rerender || !scale_matches {
+                                self.store.set_rendering_dirty(key);
+                                self.store.regenerate_rendering_for_stroke_threaded(
+                                    self.engine_tasks_tx(),
+                                    key,
+                                    self.camera.viewport(),
+                                    self.camera.image_scale(),
+                                );
                             }
                             widget_flags.redraw = true;
                         }
@@ -470,6 +490,14 @@ impl Engine {
             }
             EngineTask::RenderStrokeFailed { key, generation } => {
                 self.store.handle_render_failed(key, generation);
+                if self.store.take_needs_rerender(key) {
+                    self.store.regenerate_rendering_for_stroke_threaded(
+                        self.engine_tasks_tx(),
+                        key,
+                        self.camera.viewport(),
+                        self.camera.image_scale(),
+                    );
+                }
                 widget_flags.redraw = true;
             }
             EngineTask::AppendImagesToStroke { key, images } => {
@@ -628,7 +656,11 @@ impl Engine {
         let widget_flags = self
             .document
             .resize_to_fit_content(&self.store, &self.camera);
-        widget_flags | self.update_rendering_current_viewport()
+        if widget_flags.resize {
+            widget_flags | self.update_rendering_current_viewport()
+        } else {
+            widget_flags
+        }
     }
 
     pub fn return_to_origin(&mut self, parent_width: Option<f64>) -> WidgetFlags {
@@ -660,7 +692,11 @@ impl Engine {
     /// Background rendering then needs to be updated.
     pub fn doc_resize_autoexpand(&mut self) -> WidgetFlags {
         let widget_flags = self.document.resize_autoexpand(&self.store, &self.camera);
-        widget_flags | self.update_rendering_current_viewport()
+        if widget_flags.resize {
+            widget_flags | self.update_rendering_current_viewport()
+        } else {
+            widget_flags
+        }
     }
 
     /// Expand the doc to the camera when in autoexpanding layouts. called e.g. when dragging with touch.

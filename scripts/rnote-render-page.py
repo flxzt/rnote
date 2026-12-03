@@ -45,17 +45,36 @@ def call_mcp(rnote_cli: str, calls: list[tuple[str, dict]], timeout: int = 60) -
     )
     if proc.returncode != 0:
         raise RuntimeError(f"rnote-cli mcp exited with {proc.returncode}: {proc.stderr.strip()}")
-    responses = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    responses = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            responses.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"Invalid JSON from rnote-cli mcp: {line[:200]}") from exc
     if len(responses) < len(reqs):
         raise RuntimeError(f"Unexpected MCP response count ({len(responses)}/{len(reqs)})")
-    for resp in responses[1:]:
+    by_id = {resp.get("id"): resp for resp in responses}
+    init_resp = by_id.get(1)
+    if not init_resp:
+        raise RuntimeError("Missing MCP initialize response")
+    if init_resp.get("error"):
+        raise RuntimeError(f"MCP initialize error: {init_resp['error']}")
+    ordered = []
+    for req in reqs[1:]:
+        resp = by_id.get(req["id"])
+        if not resp:
+            raise RuntimeError(f"Missing MCP response for request id {req['id']}")
         if resp.get("error"):
             raise RuntimeError(f"MCP error: {resp['error']}")
         res = resp.get("result", {})
         if res.get("isError"):
             text = "\n".join(c.get("text", "") for c in res.get("content", []))
             raise RuntimeError(text or "Unknown MCP tool error")
-    return responses[1:]
+        ordered.append(resp)
+    return ordered
 
 
 def main() -> int:

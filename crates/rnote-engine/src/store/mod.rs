@@ -37,6 +37,14 @@ impl StrokeStore {
             !self.trashed(key).unwrap_or(true) && stroke.is_animated()
         })
     }
+
+    /// Returns the number of active (non-trashed) strokes in the store without allocating.
+    pub fn n_strokes(&self) -> usize {
+        self.stroke_components
+            .keys()
+            .filter(|&key| self.trashed(key) == Some(false))
+            .count()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,7 +339,7 @@ impl StrokeStore {
     }
 
     pub(crate) fn can_redo(&self) -> bool {
-        self.live_index < self.history.len() - 1
+        self.live_index + 1 < self.history.len()
     }
 
     /// Clear the history.

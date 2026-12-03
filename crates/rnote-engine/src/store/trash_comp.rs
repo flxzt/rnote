@@ -53,9 +53,11 @@ impl StrokeStore {
                 if let Some(render_comp) = self.render_components.get_mut(key) {
                     #[cfg(feature = "ui")]
                     {
-                        render_comp.rendernodes = vec![];
+                        render_comp.rendernodes.clear();
+                        render_comp.animation_rendernodes.clear();
                     }
-                    render_comp.images = vec![];
+                    render_comp.images.clear();
+                    render_comp.needs_rerender = false;
                     render_comp.state = super::render_comp::RenderCompState::Dirty;
                 }
             }

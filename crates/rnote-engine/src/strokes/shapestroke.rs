@@ -77,6 +77,13 @@ impl Shapeable for ShapeStroke {
     }
 
     fn hitboxes(&self) -> Vec<Aabb> {
+        // Hitboxes are skipped during serialization. On some load paths a
+        // deserialized shape is inserted without update_geometry(), so derive
+        // them lazily instead of returning an empty list - otherwise the
+        // eraser silently ignores the stroke until it is selected once.
+        if self.hitboxes.is_empty() {
+            return self.gen_hitboxes_int();
+        }
         self.hitboxes.clone()
     }
 

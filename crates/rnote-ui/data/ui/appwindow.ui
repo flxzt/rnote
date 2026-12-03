@@ -46,20 +46,20 @@
                         <property name="hexpand">true</property>
                         <property name="vexpand">true</property>
                         <child>
-                          <object class="RnOverlays" id="overlays">
-                            <property name="hexpand">true</property>
-                            <property name="vexpand">true</property>
-                          </object>
-                        </child>
-                        <child>
                           <object class="GtkRevealer" id="ai_chat_revealer">
-                            <property name="transition-type">slide-left</property>
+                            <property name="transition-type">slide-right</property>
                             <property name="reveal-child">false</property>
                             <property name="visible">false</property>
                             <child>
                               <object class="RnAiChatPanel" id="ai_chat_panel">
                               </object>
                             </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="RnOverlays" id="overlays">
+                            <property name="hexpand">true</property>
+                            <property name="vexpand">true</property>
                           </object>
                         </child>
                       </object>

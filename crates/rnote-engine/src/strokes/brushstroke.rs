@@ -240,6 +240,10 @@ impl Shapeable for BrushStroke {
     }
 
     fn hitboxes(&self) -> Vec<Aabb> {
+        // Lazy fallback for deserialized strokes without cached hitboxes.
+        if self.hitboxes.is_empty() && !self.path.segments.is_empty() {
+            return self.gen_hitboxes_int();
+        }
         self.hitboxes.clone()
     }
 

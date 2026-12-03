@@ -92,6 +92,39 @@ pub(crate) async fn dialog_save_doc_as(appwindow: &RnAppWindow, canvas: &RnCanva
     }
 }
 
+/// The PDF folder remembered from a previous session (if it still exists).
+fn stored_pdf_export_dir(appwindow: &RnAppWindow) -> Option<gio::File> {
+    let settings = appwindow.app().app_settings()?;
+    if !settings
+        .settings_schema()
+        .is_some_and(|schema| schema.has_key("export-pdf-folder"))
+    {
+        return None;
+    }
+    let path = settings.string("export-pdf-folder");
+    if path.is_empty() || !std::path::Path::new(path.as_str()).is_dir() {
+        return None;
+    }
+    Some(gio::File::for_path(path.as_str()))
+}
+
+fn remember_pdf_export_dir(appwindow: &RnAppWindow, dir: &gio::File) {
+    let Some(settings) = appwindow.app().app_settings() else {
+        return;
+    };
+    if !settings
+        .settings_schema()
+        .is_some_and(|schema| schema.has_key("export-pdf-folder"))
+    {
+        return;
+    }
+    if let Some(path) = dir.path() {
+        if let Err(e) = settings.set_string("export-pdf-folder", &path.to_string_lossy()) {
+            error!("Failed to remember PDF export folder, Err: {e:?}");
+        }
+    }
+}
+
 pub(crate) async fn dialog_export_doc_pdf_quick(appwindow: &RnAppWindow, canvas: &RnCanvas) {
     thread_local! {
         static IN_PROGRESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -123,7 +156,10 @@ pub(crate) async fn dialog_export_doc_pdf_quick(appwindow: &RnAppWindow, canvas:
 
     // Ask for a folder on the first export only. Later presses export into the
     // same folder and overwrite the PDF, so the document stays in sync there.
-    let dir = if let Some(dir) = canvas.last_export_pdf_dir() {
+    let dir = if let Some(dir) = canvas
+        .last_export_pdf_dir()
+        .or_else(|| stored_pdf_export_dir(appwindow))
+    {
         dir
     } else {
         let filedialog = FileDialog::builder()
@@ -138,6 +174,7 @@ pub(crate) async fn dialog_export_doc_pdf_quick(appwindow: &RnAppWindow, canvas:
             return;
         };
         canvas.set_last_export_pdf_dir(Some(dir.clone()));
+        remember_pdf_export_dir(appwindow, &dir);
         dir
     };
 

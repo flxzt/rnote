@@ -271,6 +271,30 @@ impl RnAppWindow {
         self.setup_actions();
         self.setup_action_accels();
 
+        // Ctrl+Shift+I opens the file import dialog. Use GTK's shortcut
+        // manager (instead of an application accelerator or a raw key
+        // controller) so it works regardless of focus and keyval case.
+        let import_trigger = gtk4::ShortcutTrigger::parse_string("<Control><Shift>i")
+            .expect("valid import shortcut trigger");
+        let import_action = gtk4::CallbackAction::new(clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, _| {
+                let appwindow = window.clone();
+                glib::spawn_future_local(async move {
+                    dialogs::import::filedialog_import_file(&appwindow).await;
+                });
+                glib::Propagation::Stop
+            }
+        ));
+        let import_shortcut = gtk4::Shortcut::new(Some(import_trigger), Some(import_action));
+        let import_controller = gtk4::ShortcutController::new();
+        import_controller.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        import_controller.add_shortcut(import_shortcut);
+        self.add_controller(import_controller);
+
         if !self.app().settings_schema_found() {
             // Display an error toast if settings schema could not be found
             self.overlays().dispatch_toast_error(&gettext(

@@ -1021,3 +1021,45 @@ impl Engine {
         matches
     }
 }
+
+#[cfg(test)]
+mod shape_hitbox_tests {
+    use super::*;
+    use crate::pens::PenStyle;
+    use crate::strokes::ShapeStroke;
+    use p2d::math::Vector2;
+    use rnote_compose::PenEvent;
+    use rnote_compose::penpath::Element;
+    use rnote_compose::shapes::Line;
+    use rnote_compose::shapes::Shape as ComposeShape;
+    use std::collections::HashSet;
+    use std::time::Instant;
+
+    #[test]
+    fn deserialized_shape_stroke_is_erasable_without_geometry_update() {
+        let shape = ComposeShape::Line(Line {
+            start: Vector2::new(100.0, 100.0),
+            end: Vector2::new(300.0, 100.0),
+        });
+        let stroke = Stroke::ShapeStroke(ShapeStroke::new(shape, rnote_compose::Style::default()));
+        // Serde drops the cached hitboxes.
+        let value = ijson::to_value(&stroke).expect("serialize");
+        let stroke: Stroke = ijson::from_value(&value).expect("deserialize");
+
+        let mut engine = Engine::default();
+        let key = engine.store.insert_stroke(stroke, None);
+        let _ = engine.change_pen_style(PenStyle::Eraser);
+        let _ = engine.handle_pen_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(200.0, 100.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            Instant::now(),
+        );
+        assert!(
+            engine.store.trashed(key).unwrap_or(false),
+            "reloaded shape stroke was not erased"
+        );
+    }
+}

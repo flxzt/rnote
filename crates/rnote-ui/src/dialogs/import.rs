@@ -57,6 +57,19 @@ pub(crate) async fn filedialog_open_doc(appwindow: &RnAppWindow) {
     }
 }
 
+/// Start in Downloads (if it exists), otherwise fall back to the workspace.
+fn initial_import_folder(appwindow: &RnAppWindow) -> Option<gio::File> {
+    let downloads = glib::home_dir().join("Downloads");
+    if downloads.is_dir() {
+        return Some(gio::File::for_path(downloads));
+    }
+    appwindow
+        .sidebar()
+        .workspacebrowser()
+        .dir_list_dir()
+        .map(gio::File::for_path)
+}
+
 pub(crate) async fn filedialog_import_file(appwindow: &RnAppWindow) {
     let filter = FileFilter::new();
     // note : mimetypes are not supported with the native file picker on windows
@@ -97,18 +110,27 @@ pub(crate) async fn filedialog_import_file(appwindow: &RnAppWindow) {
         .default_filter(&filter)
         .build();
 
-    if let Some(current_workspace_dir) = appwindow.sidebar().workspacebrowser().dir_list_dir() {
-        dialog.set_initial_folder(Some(&gio::File::for_path(current_workspace_dir)));
+    if let Some(initial_folder) = initial_import_folder(appwindow) {
+        dialog.set_initial_folder(Some(&initial_folder));
     }
 
-    match dialog.open_future(Some(appwindow)).await {
-        Ok(selected_file) => {
-            appwindow
-                .open_file_w_dialogs(selected_file, None, true)
-                .await;
+    // `open_multiple` lets the user pick several files at once.
+    match dialog.open_multiple_future(Some(appwindow)).await {
+        Ok(files) => {
+            let selected: Vec<gio::File> = (0..files.n_items())
+                .filter_map(|index| {
+                    files
+                        .item(index)
+                        .and_then(|object| object.downcast::<gio::File>().ok())
+                })
+                .collect();
+
+            for file in selected {
+                appwindow.open_file_w_dialogs(file, None, true).await;
+            }
         }
         Err(e) => {
-            debug!("Did not import file (Error or dialog dismissed by user), Err: {e:?}");
+            debug!("Did not import files (Error or dialog dismissed by user), Err: {e:?}");
         }
     }
 }

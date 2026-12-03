@@ -452,6 +452,20 @@ fn tools_schema() -> Value {
                     "duration_ms": { "type": "integer" }
                 }
             }
+        },
+        {
+            "name": "rnote_render_page",
+            "description": "Render a single page (0-based page_index) as PNG for visual inspection (defaults to bitmap_scalefactor=0.5 for speed). Optional file_path targets a closed .rnote file or matching open tab.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_index"],
+                "properties": {
+                    "file_path": { "type": "string" },
+                    "tab_index": { "type": "integer" },
+                    "page_index": { "type": "integer" },
+                    "bitmap_scalefactor": { "type": "number", "default": 0.5 }
+                }
+            }
         }
     ])
 }
@@ -518,6 +532,60 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
                 }));
             }
             Ok(content)
+        }
+        "rnote_render_page" => {
+            let page_index = args
+                .get("page_index")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?
+                as usize;
+            let file_path = args.get("file_path").and_then(Value::as_str);
+            let tab_index = parse_tab_index(&args)?;
+            let scale = args
+                .get("bitmap_scalefactor")
+                .or_else(|| args.get("scale"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.5);
+
+            let png_b64: String = if let Some(path) = file_path {
+                if let Some(open_tab) = find_open_tab_for_file(path)? {
+                    let data = send_ipc(McpIpcRequest::RenderTabPagePng {
+                        tab_index: Some(open_tab),
+                        page_index,
+                        bitmap_scalefactor: Some(scale),
+                    })?;
+                    data.get("png_base64")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| anyhow::anyhow!("Missing 'png_base64' in IPC response"))?
+                        .to_string()
+                } else {
+                    let engine = load_engine_from_file(Path::new(path)).await?;
+                    let bytes = engine.export_doc_page_png(page_index, scale).await??;
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                }
+            } else {
+                let data = send_ipc(McpIpcRequest::RenderTabPagePng {
+                    tab_index,
+                    page_index,
+                    bitmap_scalefactor: Some(scale),
+                })?;
+                data.get("png_base64")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("Missing 'png_base64' in IPC response"))?
+                    .to_string()
+            };
+
+            Ok(vec![
+                json!({
+                    "type": "text",
+                    "text": format!("Rendered page_index {page_index} at scale {scale}.")
+                }),
+                json!({
+                    "type": "image",
+                    "data": png_b64,
+                    "mimeType": "image/png"
+                }),
+            ])
         }
         "rnote_add_text" => {
             let mutation = McpMutation::AddText {
@@ -708,22 +776,56 @@ async fn call_tool(name: &str, args: Value) -> anyhow::Result<Vec<Value>> {
     }
 }
 
-fn find_open_tab_for_file(file_path: &str) -> Option<usize> {
-    let target = std::fs::canonicalize(Path::new(file_path)).ok()?;
-    let tabs_val = send_ipc(McpIpcRequest::ListOpenTabs).ok()?;
-    let tabs = tabs_val.get("tabs")?.as_array()?;
+fn find_open_tab_for_file(file_path: &str) -> anyhow::Result<Option<usize>> {
+    let target = match std::fs::canonicalize(Path::new(file_path)) {
+        Ok(p) => p,
+        Err(_) => return Ok(None),
+    };
+    #[cfg(unix)]
+    let tabs_val = {
+        let sock_path = default_ipc_socket_path();
+        if !sock_path.exists() {
+            return Ok(None);
+        }
+        match send_ipc(McpIpcRequest::ListOpenTabs) {
+            Ok(v) => v,
+            Err(e) => {
+                // Only treat as "not running" if the socket cannot be connected to at all;
+                // if Rnote is running and IPC failed, abort rather than touching an open file on disk.
+                if std::os::unix::net::UnixStream::connect(&sock_path).is_err() {
+                    return Ok(None);
+                }
+                return Err(e);
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let tabs_val = match send_ipc(McpIpcRequest::ListOpenTabs) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+
+    let Some(tabs) = tabs_val
+        .as_array()
+        .or_else(|| tabs_val.get("tabs").and_then(Value::as_array))
+    else {
+        return Ok(None);
+    };
     for tab in tabs {
-        if let Some(tab_file) = tab.get("file").and_then(Value::as_str)
+        if let Some(tab_file) = tab
+            .get("file_path")
+            .or_else(|| tab.get("file"))
+            .and_then(Value::as_str)
             && let Ok(canon) = std::fs::canonicalize(Path::new(tab_file))
             && canon == target
         {
-            return tab
+            return Ok(tab
                 .get("tab_index")
                 .and_then(Value::as_u64)
-                .and_then(|n| usize::try_from(n).ok());
+                .and_then(|n| usize::try_from(n).ok()));
         }
     }
-    None
+    Ok(None)
 }
 
 async fn execute_engine_query(name: &str, args: &Value) -> anyhow::Result<Vec<Value>> {
@@ -731,7 +833,7 @@ async fn execute_engine_query(name: &str, args: &Value) -> anyhow::Result<Vec<Va
     let tab_index = parse_tab_index(args)?;
 
     let data = if let Some(path_str) = file_path {
-        if let Some(open_tab) = find_open_tab_for_file(path_str) {
+        if let Some(open_tab) = find_open_tab_for_file(path_str)? {
             send_ipc(McpIpcRequest::ExecuteTool {
                 tab_index: Some(open_tab),
                 name: name.to_string(),
@@ -770,7 +872,7 @@ async fn execute_mutation(args: &Value, mutation: McpMutation) -> anyhow::Result
     let tab_index = parse_tab_index(args)?;
 
     let data = if let Some(path_str) = file_path {
-        if let Some(open_tab) = find_open_tab_for_file(path_str) {
+        if let Some(open_tab) = find_open_tab_for_file(path_str)? {
             send_ipc(McpIpcRequest::MutateTab {
                 tab_index: Some(open_tab),
                 mutation,
@@ -896,7 +998,7 @@ mod tests {
             .unwrap();
             assert!(list.error.is_none());
             let tools = list.result.unwrap()["tools"].as_array().unwrap().len();
-            assert_eq!(tools, 20);
+            assert_eq!(tools, 21);
         });
     }
 

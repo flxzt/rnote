@@ -850,7 +850,7 @@ impl RnAiChatPanel {
                 }
                 let mut msgs = Vec::new();
                 let mut sys_prompt = String::from(
-                    "You are HyprNote's built-in agentic AI assistant. Each notebook page is represented as inspectable, editable HTML containing embedded handwriting SVGs, Markdown/LaTeX text blocks, shapes, images, and HTML/CSS/JS artifacts.\n\nUse coding-agent tools to inspect and edit notebooks:\n- `rnote_list_pages` / `rnote_read_page` / `rnote_grep_pages`: inspect pages line-by-line (including handwriting SVGs, text, shapes, images, and artifact code).\n- `rnote_edit_page` / `rnote_write_page`: edit or rewrite a page's HTML and sync changes live to the open document (or directly into a closed `.rnote` file if `file_path` is provided).\n- `rnote_add_html_graphic` / `rnote_list_html_graphics` / `rnote_get_html_graphic` / `rnote_update_html_graphic`: create and edit rich (including animated CSS/JS) HTML artifacts.\n- `rnote_add_text` / `rnote_update_text` / `rnote_add_shape` / `rnote_edit_shape` / `rnote_move_strokes` / `rnote_delete_strokes` / `rnote_set_background`.\n\nAlways inspect the relevant page(s) with `rnote_list_pages` and `rnote_read_page` (or `rnote_grep_pages`) before making edits so you see everything on the page and avoid overlapping existing handwriting or elements.",
+                    "You are HyprNote's built-in agentic AI assistant. Each notebook page is represented as inspectable, editable HTML containing embedded handwriting SVGs, Markdown/LaTeX text blocks, shapes, images, and HTML/CSS/JS artifacts.\n\nUse coding-agent tools to inspect and edit notebooks:\n- `rnote_list_pages` / `rnote_read_page` / `rnote_grep_pages`: inspect pages line-by-line (including handwriting SVGs, text, shapes, images, and artifact code).\n- `rnote_render_page`: render a single page (`page_index`, default `bitmap_scalefactor: 0.5`) as a PNG image so you can visually read handwriting, diagrams, and layout quickly.\n- `rnote_edit_page` / `rnote_write_page`: edit or rewrite a page's HTML and sync changes live to the open document (or directly into a closed `.rnote` file if `file_path` is provided).\n- `rnote_add_html_graphic` / `rnote_list_html_graphics` / `rnote_get_html_graphic` / `rnote_update_html_graphic`: create and edit rich (including animated CSS/JS) HTML artifacts.\n- `rnote_add_text` / `rnote_update_text` / `rnote_add_shape` / `rnote_edit_shape` / `rnote_move_strokes` / `rnote_delete_strokes` / `rnote_set_background`.\n\nAlways inspect the relevant page(s) with `rnote_list_pages` and `rnote_read_page` (and `rnote_render_page` when you need to visually see handwriting/drawings) before making edits so you avoid overlapping existing content.",
                 );
                 if round == 0
                     && let Some(ctx) = &context_json
@@ -920,6 +920,7 @@ impl RnAiChatPanel {
                             break;
                         };
 
+                        let mut rendered_page_images: Vec<(usize, f64, String)> = Vec::new();
                         for tc in reply.tool_calls {
                             let raw_args = tc.function.arguments.trim();
                             let parsed_args: Result<serde_json::Value, _> = if raw_args.is_empty() {
@@ -1206,6 +1207,50 @@ impl RnAiChatPanel {
                                         ))
                                     }
                                 }
+                                Ok(args) if tc.function.name == "rnote_render_page" => {
+                                    if let Some(page_index) =
+                                        args.get("page_index").and_then(|v| v.as_u64())
+                                    {
+                                        let page_idx = page_index as usize;
+                                        let scale = args
+                                            .get("bitmap_scalefactor")
+                                            .or_else(|| args.get("scale"))
+                                            .and_then(|v| v.as_f64())
+                                            .unwrap_or(0.5)
+                                            .clamp(0.1, 3.0);
+                                        let rx = canvas
+                                            .engine_ref()
+                                            .export_doc_page_png(page_idx, scale);
+                                        let png_res = rx.await;
+                                        if panel.imp().generation.get() != generation {
+                                            return;
+                                        }
+                                        match png_res {
+                                            Ok(Ok(bytes)) => {
+                                                use base64::Engine as _;
+                                                let b64 = base64::engine::general_purpose::STANDARD
+                                                    .encode(bytes);
+                                                rendered_page_images.push((page_idx, scale, b64));
+                                                Ok((
+                                                    serde_json::json!({
+                                                        "page_index": page_idx,
+                                                        "bitmap_scalefactor": scale,
+                                                        "status": "rendered_image_attached"
+                                                    }),
+                                                    rnote_engine::WidgetFlags::default(),
+                                                ))
+                                            }
+                                            Ok(Err(e)) => Err(e),
+                                            Err(e) => Err(anyhow::anyhow!(
+                                                "Page PNG render channel closed: {e}"
+                                            )),
+                                        }
+                                    } else {
+                                        Err(anyhow::anyhow!(
+                                            "Missing 'page_index' for rnote_render_page"
+                                        ))
+                                    }
+                                }
                                 Ok(args) => {
                                     let mut engine = canvas.engine_mut();
                                     rnote_engine::mcp::execute_engine_tool(
@@ -1242,6 +1287,33 @@ impl RnAiChatPanel {
                                 "role": "tool",
                                 "tool_call_id": tc.id,
                                 "content": tool_content,
+                            }));
+                        }
+
+                        if !rendered_page_images.is_empty() {
+                            let mut parts: Vec<serde_json::Value> = Vec::new();
+                            let desc = rendered_page_images
+                                .iter()
+                                .map(|(idx, scale, _)| {
+                                    format!("page_index {idx} (scale {scale})")
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            parts.push(serde_json::json!({
+                                "type": "text",
+                                "text": format!("Rendered Rnote page image(s): {desc}")
+                            }));
+                            for (_, _, b64) in rendered_page_images {
+                                parts.push(serde_json::json!({
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": format!("data:image/png;base64,{b64}")
+                                    }
+                                }));
+                            }
+                            panel.imp().history.borrow_mut().push(serde_json::json!({
+                                "role": "user",
+                                "content": parts,
                             }));
                         }
 

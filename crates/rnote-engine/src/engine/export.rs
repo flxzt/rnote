@@ -723,6 +723,53 @@ impl Engine {
         oneshot_receiver
     }
 
+    /// Export a single document page (`page_index`, 0-based) as PNG bytes.
+    pub fn export_doc_page_png(
+        &self,
+        page_index: usize,
+        bitmap_scalefactor: f64,
+    ) -> oneshot::Receiver<anyhow::Result<Vec<u8>>> {
+        let (oneshot_sender, oneshot_receiver) = oneshot::channel::<anyhow::Result<Vec<u8>>>();
+        let mut doc_pages_export_prefs = self.config.read().export_prefs.doc_pages_export_prefs;
+        doc_pages_export_prefs.export_format = DocPagesExportFormat::Png;
+        doc_pages_export_prefs.bitmap_scalefactor = bitmap_scalefactor.clamp(0.1, 3.0);
+        let mut pages_contents = self.extract_pages_content(doc_pages_export_prefs.page_order);
+
+        rayon::spawn(move || {
+            let mut result = || -> anyhow::Result<Vec<u8>> {
+                if page_index >= pages_contents.len() {
+                    anyhow::bail!(
+                        "page_index {page_index} out of range ({} pages)",
+                        pages_contents.len()
+                    );
+                }
+                let page_content = pages_contents.swap_remove(page_index);
+                page_content
+                    .gen_svg(
+                        doc_pages_export_prefs.with_background,
+                        doc_pages_export_prefs.with_pattern,
+                        doc_pages_export_prefs.optimize_printing,
+                        DocPagesExportPrefs::MARGIN,
+                    )?
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("Generating Svg for page {page_index} failed, returned None.")
+                    })?
+                    .gen_image(doc_pages_export_prefs.bitmap_scalefactor)?
+                    .into_encoded_bytes(
+                        image::ImageFormat::Png,
+                        Some(doc_pages_export_prefs.jpeg_quality),
+                    )
+            };
+            if oneshot_sender.send(result()).is_err() {
+                error!(
+                    "Sending result to receiver failed while exporting single document page as PNG bytes. Receiver already dropped."
+                );
+            }
+        });
+
+        oneshot_receiver
+    }
+
     /// Export the document pages as bitmap.
     ///
     /// Returns an error if the format pref is not set to a bitmap variant.

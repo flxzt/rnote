@@ -54,3 +54,27 @@ podman run --rm --security-opt label=disable \
 sudo dnf remove -y rnote   # remove old system RPM if installed
 sudo meson install -C _build --no-rebuild
 ```
+
+## Fast Incremental Host Dev Build (~10-30s rebuilds)
+
+When `rustup`/`cargo` is installed on the host (`~/.cargo/env`), keep a persistent
+`_build` with `-Dprofile=devel` (no LTO, incremental compilation enabled) instead
+of running `fedora-rpm.sh` on every edit:
+
+```bash
+source ~/.cargo/env
+meson setup _build --prefix=/usr/local -Dprofile=devel
+meson compile -C _build && sudo meson install -C _build --no-rebuild
+hash -r && rnote   # clears bash's cached /usr/bin/rnote after removing RPM
+```
+
+## 16 GB RAM OOM-Safe RPM Build
+
+`Cargo.toml`'s `[profile.release]` (`lto = "fat"`, `debug = true`,
+`codegen-units = 1`) can trigger the Linux OOM killer (`SIGKILL`) on 16 GB RAM
+hosts when linking `rnote`. Override via Cargo env vars and run from the repo
+root (running outside the repo clones `origin/main` instead of local changes):
+
+```bash
+CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8 CARGO_PROFILE_RELEASE_DEBUG=0 ./build-aux/fedora-rpm.sh
+```

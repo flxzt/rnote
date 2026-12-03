@@ -396,6 +396,17 @@ fn capture_animated_frames_cdp(
         ws_handshake(&mut ws, cdp_port, &ws_path)?;
 
         let mut next_id = 1u64;
+        let _ = cdp_call(
+            &mut ws,
+            &mut next_id,
+            "Emulation.setDeviceMetricsOverride",
+            serde_json::json!({
+                "width": w_px,
+                "height": h_px,
+                "deviceScaleFactor": 1,
+                "mobile": false
+            }),
+        );
         // Enable transparent background for screenshots
         let _ = cdp_call(
             &mut ws,
@@ -416,7 +427,16 @@ fn capture_animated_frames_cdp(
                 &mut ws,
                 &mut next_id,
                 "Page.captureScreenshot",
-                serde_json::json!({"format": "png"}),
+                serde_json::json!({
+                    "format": "png",
+                    "clip": {
+                        "x": 0,
+                        "y": 0,
+                        "width": w_px,
+                        "height": h_px,
+                        "scale": 1
+                    }
+                }),
             )?;
             if let Some(b64) = resp
                 .get("result")

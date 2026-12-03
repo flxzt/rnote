@@ -258,6 +258,11 @@ pub enum McpIpcRequest {
         tab_index: Option<usize>,
         bitmap_scalefactor: Option<f64>,
     },
+    RenderTabPagePng {
+        tab_index: Option<usize>,
+        page_index: usize,
+        bitmap_scalefactor: Option<f64>,
+    },
     MutateTab {
         tab_index: Option<usize>,
         mutation: McpMutation,
@@ -1045,6 +1050,7 @@ pub fn openai_tools_schema() -> serde_json::Value {
         ("rnote_grep_pages", "Search across all pages' HTML code (text, handwriting, shapes, HTML/CSS/JS artifacts) for a query string. Works like grep_search.", json!({ "type": "object", "required": ["query"], "properties": { "query": { "type": "string" }, "file_path": { "type": "string" } } })),
         ("rnote_edit_page", "Edit a page's HTML code via search-and-replace (target -> replacement) and sync changes live to the open document or .rnote file on disk. Works like edit_file.", json!({ "type": "object", "required": ["page_index", "target", "replacement"], "properties": { "page_index": { "type": "integer" }, "target": { "type": "string" }, "replacement": { "type": "string" }, "file_path": { "type": "string" } } })),
         ("rnote_write_page", "Replace the full HTML of a page and sync changes live to the open document or .rnote file on disk. Works like write_file.", json!({ "type": "object", "required": ["page_index", "html"], "properties": { "page_index": { "type": "integer" }, "html": { "type": "string" }, "file_path": { "type": "string" } } })),
+        ("rnote_render_page", "Render a single page (0-based page_index) as PNG for visual inspection (defaults to bitmap_scalefactor=0.5 for speed). Optional file_path targets a closed .rnote file or matching open tab.", json!({ "type": "object", "required": ["page_index"], "properties": { "page_index": { "type": "integer" }, "bitmap_scalefactor": { "type": "number", "default": 0.5 }, "file_path": { "type": "string" } } })),
     ];
     serde_json::Value::Array(
         tools
@@ -1063,21 +1069,23 @@ pub fn openai_tools_schema() -> serde_json::Value {
     )
 }
 
-/// Executes a named MCP/AI tool directly against `Engine`.
-pub fn execute_engine_tool(
-    engine: &mut Engine,
+/// Executes a read-only named MCP/AI tool against `&Engine`.
+///
+/// Returns `None` if `name` is a mutating or unknown tool.
+pub fn execute_engine_tool_ref(
+    engine: &Engine,
     name: &str,
     args: &serde_json::Value,
-) -> anyhow::Result<(serde_json::Value, WidgetFlags)> {
-    match name {
+) -> Option<anyhow::Result<(serde_json::Value, WidgetFlags)>> {
+    let res = match name {
         "rnote_get_document_context" => {
-            Ok((serde_json::to_value(inspect_engine(engine))?, WidgetFlags::default()))
+            Ok((serde_json::to_value(inspect_engine(engine)).ok()?, WidgetFlags::default()))
         }
         "rnote_search_text" => {
-            let query = args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow::anyhow!("Missing 'query'"))?;
+            let query = match args.get("query").and_then(|v| v.as_str()) {
+                Some(q) => q,
+                None => return Some(Err(anyhow::anyhow!("Missing 'query'"))),
+            };
             let matches: Vec<serde_json::Value> = engine
                 .search_text(query)
                 .into_iter()
@@ -1090,6 +1098,130 @@ pub fn execute_engine_tool(
                 .collect();
             Ok((serde_json::json!({ "matches": matches }), WidgetFlags::default()))
         }
+        "rnote_list_html_graphics" => {
+            let items: Vec<serde_json::Value> = engine
+                .store
+                .stroke_keys_as_rendered()
+                .into_iter()
+                .filter_map(|key| {
+                    let stroke = engine.store.get_stroke_ref(key)?;
+                    let src = stroke.html_source()?;
+                    let b = stroke.bounds();
+                    Some(serde_json::json!({
+                        "stroke_id": key_to_u64(key),
+                        "bounds": [b.mins[0], b.mins[1], b.maxs[0], b.maxs[1]],
+                        "animated": src.animated,
+                        "fps": src.fps,
+                        "duration_ms": src.duration_ms,
+                        "html": src.html,
+                        "css": src.css,
+                        "js": src.js,
+                    }))
+                })
+                .collect();
+            Ok((serde_json::json!({ "artifacts": items }), WidgetFlags::default()))
+        }
+        "rnote_get_html_graphic" => {
+            let stroke_id = match args.get("stroke_id").and_then(|v| v.as_u64()) {
+                Some(id) => id,
+                None => return Some(Err(anyhow::anyhow!("Missing 'stroke_id' parameter"))),
+            };
+            match prepare_update_html_graphic(
+                engine, stroke_id, None, None, None, None, None, None, None, None,
+            ) {
+                Ok(spec) => Ok((
+                    serde_json::json!({
+                        "stroke_id": stroke_id,
+                        "x": spec.x,
+                        "y": spec.y,
+                        "width": spec.width,
+                        "height": spec.height,
+                        "animated": spec.animated.unwrap_or(false),
+                        "fps": spec.fps,
+                        "duration_ms": spec.duration_ms,
+                        "html": spec.html,
+                        "css": spec.css,
+                        "js": spec.js,
+                    }),
+                    WidgetFlags::default(),
+                )),
+                Err(e) => Err(e),
+            }
+        }
+        "rnote_list_pages" => {
+            let pages = crate::page_html::list_pages_summary(engine);
+            Ok((serde_json::json!({ "pages": pages }), WidgetFlags::default()))
+        }
+        "rnote_read_page" => {
+            let page_index = match args.get("page_index").and_then(|v| v.as_u64()) {
+                Some(idx) => idx as usize,
+                None => return Some(Err(anyhow::anyhow!("Missing 'page_index' parameter"))),
+            };
+            let include_image_data = args
+                .get("include_image_data")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            match crate::page_html::export_page_html(engine, page_index, include_image_data) {
+                Ok(html) => {
+                    let lines: Vec<&str> = html.lines().collect();
+                    let total_lines = lines.len();
+                    let start = args
+                        .get("start_line")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| (n.max(1) as usize).saturating_sub(1))
+                        .unwrap_or(0)
+                        .min(total_lines);
+                    let end = args
+                        .get("end_line")
+                        .and_then(|v| v.as_u64())
+                        .map(|n| (n as usize).min(total_lines))
+                        .unwrap_or(total_lines)
+                        .max(start);
+                    let numbered = lines[start..end]
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| format!("{}: {l}", start + i + 1))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Ok((
+                        serde_json::json!({
+                            "page_index": page_index,
+                            "total_lines": total_lines,
+                            "start_line": start + 1,
+                            "end_line": end,
+                            "content": numbered,
+                        }),
+                        WidgetFlags::default(),
+                    ))
+                }
+                Err(e) => Err(e),
+            }
+        }
+        "rnote_grep_pages" => {
+            let query = match args.get("query").and_then(|v| v.as_str()) {
+                Some(q) => q,
+                None => return Some(Err(anyhow::anyhow!("Missing 'query' parameter"))),
+            };
+            match crate::page_html::grep_pages(engine, query) {
+                Ok(matches) => Ok((serde_json::json!({ "matches": matches }), WidgetFlags::default())),
+                Err(e) => Err(e),
+            }
+        }
+        _ => return None,
+    };
+    Some(res)
+}
+
+/// Executes a named MCP/AI tool directly against `Engine`.
+pub fn execute_engine_tool(
+    engine: &mut Engine,
+    name: &str,
+    args: &serde_json::Value,
+) -> anyhow::Result<(serde_json::Value, WidgetFlags)> {
+    if let Some(res) = execute_engine_tool_ref(engine, name, args) {
+        return res;
+    }
+    match name {
         "rnote_add_text" => {
             let mut v = args.clone();
             if let Some(obj) = v.as_object_mut() {
@@ -1162,54 +1294,6 @@ pub fn execute_engine_tool(
             let (res, flags) = apply_mutation(engine, mutation)?;
             Ok((serde_json::to_value(res)?, flags))
         }
-        "rnote_list_html_graphics" => {
-            let items: Vec<serde_json::Value> = engine
-                .store
-                .stroke_keys_as_rendered()
-                .into_iter()
-                .filter_map(|key| {
-                    let stroke = engine.store.get_stroke_ref(key)?;
-                    let src = stroke.html_source()?;
-                    let b = stroke.bounds();
-                    Some(serde_json::json!({
-                        "stroke_id": key_to_u64(key),
-                        "bounds": [b.mins[0], b.mins[1], b.maxs[0], b.maxs[1]],
-                        "animated": src.animated,
-                        "fps": src.fps,
-                        "duration_ms": src.duration_ms,
-                        "html": src.html,
-                        "css": src.css,
-                        "js": src.js,
-                    }))
-                })
-                .collect();
-            Ok((serde_json::json!({ "artifacts": items }), WidgetFlags::default()))
-        }
-        "rnote_get_html_graphic" => {
-            let stroke_id = args
-                .get("stroke_id")
-                .and_then(|v| v.as_u64())
-                .ok_or_else(|| anyhow::anyhow!("Missing 'stroke_id' parameter"))?;
-            let spec = prepare_update_html_graphic(
-                engine, stroke_id, None, None, None, None, None, None, None, None,
-            )?;
-            Ok((
-                serde_json::json!({
-                    "stroke_id": stroke_id,
-                    "x": spec.x,
-                    "y": spec.y,
-                    "width": spec.width,
-                    "height": spec.height,
-                    "animated": spec.animated.unwrap_or(false),
-                    "fps": spec.fps,
-                    "duration_ms": spec.duration_ms,
-                    "html": spec.html,
-                    "css": spec.css,
-                    "js": spec.js,
-                }),
-                WidgetFlags::default(),
-            ))
-        }
         "rnote_update_html_graphic" => {
             let mut v = args.clone();
             if let Some(obj) = v.as_object_mut() {
@@ -1218,60 +1302,6 @@ pub fn execute_engine_tool(
             let mutation: McpMutation = serde_json::from_value(v)?;
             let (res, flags) = apply_mutation(engine, mutation)?;
             Ok((serde_json::to_value(res)?, flags))
-        }
-        "rnote_list_pages" => {
-            let pages = crate::page_html::list_pages_summary(engine);
-            Ok((serde_json::json!({ "pages": pages }), WidgetFlags::default()))
-        }
-        "rnote_read_page" => {
-            let page_index = args
-                .get("page_index")
-                .and_then(|v| v.as_u64())
-                .ok_or_else(|| anyhow::anyhow!("Missing 'page_index' parameter"))?
-                as usize;
-            let include_image_data = args
-                .get("include_image_data")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let html = crate::page_html::export_page_html(engine, page_index, include_image_data)?;
-            let lines: Vec<&str> = html.lines().collect();
-            let total_lines = lines.len();
-            let start = args
-                .get("start_line")
-                .and_then(|v| v.as_u64())
-                .map(|n| (n.max(1) as usize).saturating_sub(1))
-                .unwrap_or(0)
-                .min(total_lines);
-            let end = args
-                .get("end_line")
-                .and_then(|v| v.as_u64())
-                .map(|n| (n as usize).min(total_lines))
-                .unwrap_or(total_lines)
-                .max(start);
-            let numbered = lines[start..end]
-                .iter()
-                .enumerate()
-                .map(|(i, l)| format!("{}: {l}", start + i + 1))
-                .collect::<Vec<_>>()
-                .join("\n");
-            Ok((
-                serde_json::json!({
-                    "page_index": page_index,
-                    "total_lines": total_lines,
-                    "start_line": start + 1,
-                    "end_line": end,
-                    "content": numbered,
-                }),
-                WidgetFlags::default(),
-            ))
-        }
-        "rnote_grep_pages" => {
-            let query = args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow::anyhow!("Missing 'query' parameter"))?;
-            let matches = crate::page_html::grep_pages(engine, query)?;
-            Ok((serde_json::json!({ "matches": matches }), WidgetFlags::default()))
         }
         "rnote_edit_page" => {
             let mut v = args.clone();
@@ -1441,7 +1471,7 @@ mod tests {
             &serde_json::json!({ "pattern": "grid" }),
         )
         .unwrap();
-        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 18);
+        assert_eq!(openai_tools_schema().as_array().unwrap().len(), 19);
     }
 
     #[test]

@@ -1039,9 +1039,19 @@ impl RnCanvas {
         self.imp().engine.borrow()
     }
 
+    /// Fallible immutable borrow of the engine.
+    pub(crate) fn try_engine_ref(&self) -> Result<Ref<'_, Engine>, std::cell::BorrowError> {
+        self.imp().engine.try_borrow()
+    }
+
     /// Mutable borrow of the engine.
     pub(crate) fn engine_mut(&self) -> RefMut<'_, Engine> {
         self.imp().engine.borrow_mut()
+    }
+
+    /// Fallible mutable borrow of the engine.
+    pub(crate) fn try_engine_mut(&self) -> Result<RefMut<'_, Engine>, std::cell::BorrowMutError> {
+        self.imp().engine.try_borrow_mut()
     }
 
     /// Abort the engine task handler.

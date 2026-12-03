@@ -6,7 +6,7 @@
 
 use crate::{RnApp, RnAppWindow, RnCanvas};
 use base64::Engine as _;
-use futures::StreamExt;
+use futures::{FutureExt as _, StreamExt};
 use gtk4::{gio, glib, prelude::*};
 use rnote_engine::engine::export::{DocPagesExportFormat, DocPagesExportPrefs};
 use rnote_engine::mcp::{
@@ -37,7 +37,23 @@ pub(crate) fn start_ipc_server(app_weak: glib::WeakRef<RnApp>) {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<IpcJob>();
     glib::MainContext::default().spawn_local(async move {
         while let Some(job) = rx.next().await {
-            let resp = handle_request_on_main(job.req, &app_weak).await;
+            let resp = match std::panic::AssertUnwindSafe(handle_request_on_main(job.req, &app_weak))
+                .catch_unwind()
+                .await
+            {
+                Ok(resp) => resp,
+                Err(panic_payload) => {
+                    let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                        (*s).to_string()
+                    } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                        s.clone()
+                    } else {
+                        "unknown panic".to_string()
+                    };
+                    error!("MCP main-thread handler panicked: {msg}");
+                    McpIpcResponse::err(format!("Internal Rnote IPC panic: {msg}"))
+                }
+            };
             let _ = job.resp.send(resp);
         }
     });
@@ -189,7 +205,10 @@ async fn handle_request_on_main(
                         .output_file()
                         .and_then(|f: gio::File| f.path())
                         .map(|p| p.display().to_string());
-                    let stroke_count = canvas.engine_ref().store.stroke_keys_as_rendered().len();
+                    let stroke_count = canvas
+                        .try_engine_ref()
+                        .map(|e| e.store.stroke_keys_as_rendered().len())
+                        .unwrap_or(0);
                     McpOpenTabInfo {
                         window_index: win_idx,
                         tab_index: global_idx,
@@ -208,7 +227,10 @@ async fn handle_request_on_main(
                 Ok(c) => c,
                 Err(e) => return McpIpcResponse::err(e),
             };
-            let ctx = inspect_engine(&canvas.engine_ref());
+            let Ok(engine) = canvas.try_engine_ref() else {
+                return McpIpcResponse::err("Canvas engine is currently busy");
+            };
+            let ctx = inspect_engine(&engine);
             McpIpcResponse::ok(ctx)
         }
         McpIpcRequest::RenderTabPng {
@@ -224,7 +246,12 @@ async fn handle_request_on_main(
             if let Some(scale) = bitmap_scalefactor {
                 prefs.bitmap_scalefactor = scale.clamp(0.25, 3.0);
             }
-            let rx = canvas.engine_ref().export_doc_pages(Some(prefs));
+            let rx = {
+                let Ok(engine) = canvas.try_engine_ref() else {
+                    return McpIpcResponse::err("Canvas engine is currently busy");
+                };
+                engine.export_doc_pages(Some(prefs))
+            };
             match rx.await {
                 Ok(Ok(pages)) => {
                     let encoded: Vec<String> = pages
@@ -238,6 +265,37 @@ async fn handle_request_on_main(
                     McpIpcResponse::err(format!("PNG render failed: {e}"))
                 }
                 Err(e) => McpIpcResponse::err(format!("PNG render channel closed: {e}")),
+            }
+        }
+        McpIpcRequest::RenderTabPagePng {
+            tab_index,
+            page_index,
+            bitmap_scalefactor,
+        } => {
+            let canvas = match resolve_tab(&app, tab_index) {
+                Ok(c) => c,
+                Err(e) => return McpIpcResponse::err(e),
+            };
+            let scale = bitmap_scalefactor.unwrap_or(0.5).clamp(0.1, 3.0);
+            let rx = {
+                let Ok(engine) = canvas.try_engine_ref() else {
+                    return McpIpcResponse::err("Canvas engine is currently busy");
+                };
+                engine.export_doc_page_png(page_index, scale)
+            };
+            match rx.await {
+                Ok(Ok(bytes)) => {
+                    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    McpIpcResponse::ok(serde_json::json!({
+                        "page_index": page_index,
+                        "png_base64": encoded,
+                    }))
+                }
+                Ok(Err(e)) => {
+                    error!("MCP single-page PNG render failed: {e:?}");
+                    McpIpcResponse::err(format!("Page PNG render failed: {e}"))
+                }
+                Err(e) => McpIpcResponse::err(format!("Page PNG render channel closed: {e}")),
             }
         }
         McpIpcRequest::MutateTab {
@@ -425,7 +483,21 @@ async fn handle_request_on_main(
                 Ok(c) => c,
                 Err(e) => return McpIpcResponse::err(e),
             };
-            match rnote_engine::mcp::execute_engine_tool(&mut canvas.engine_mut(), &name, &args) {
+            let read_only_res = {
+                let Ok(engine) = canvas.try_engine_ref() else {
+                    return McpIpcResponse::err("Canvas engine is currently busy");
+                };
+                rnote_engine::mcp::execute_engine_tool_ref(&engine, &name, &args)
+            };
+            let outcome = if let Some(res) = read_only_res {
+                res
+            } else {
+                let Ok(mut engine) = canvas.try_engine_mut() else {
+                    return McpIpcResponse::err("Canvas engine is currently busy");
+                };
+                rnote_engine::mcp::execute_engine_tool(&mut engine, &name, &args)
+            };
+            match outcome {
                 Ok((res, widget_flags)) => {
                     canvas.emit_handle_widget_flags(widget_flags);
                     McpIpcResponse::ok(res)

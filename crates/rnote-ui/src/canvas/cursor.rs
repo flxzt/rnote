@@ -57,6 +57,7 @@ pub(crate) struct CanvasCursor {
     pub(crate) drawing_cursor: gdk::Cursor,
     pub(crate) invisible_cursor: gdk::Cursor,
 
+    pub(crate) show_tool_indicator: bool,
     pub(crate) tool_indicator: Option<CursorToolIndicator>,
     pub(crate) drawing_cursor_enabled: bool,
     pub(crate) show_drawing_cursor: bool,
@@ -69,9 +70,15 @@ impl Default for CanvasCursor {
 }
 
 impl CanvasCursor {
+    pub(crate) const DEFAULT_SHOW_TOOL_INDICATOR: bool = false;
+
     pub(crate) fn new(tool_indicator: Option<CursorToolIndicator>) -> Self {
+        let show_tool_indicator = Self::DEFAULT_SHOW_TOOL_INDICATOR;
         let regular_cursor_icon_name = String::from("cursor-dot-medium");
-        let regular_cursor = build_cursor(&regular_cursor_icon_name, tool_indicator);
+        let regular_cursor = build_cursor(
+            &regular_cursor_icon_name,
+            show_tool_indicator.then_some(tool_indicator).flatten(),
+        );
         let drawing_cursor_icon_name = String::from("cursor-dot-small");
         let drawing_cursor = build_cursor(&drawing_cursor_icon_name, None);
         let invisible_cursor = build_cursor("cursor-invisible", None);
@@ -81,7 +88,8 @@ impl CanvasCursor {
             drawing_cursor_icon_name,
             drawing_cursor,
             invisible_cursor,
-            tool_indicator: None,
+            show_tool_indicator,
+            tool_indicator,
             drawing_cursor_enabled: false,
             show_drawing_cursor: false,
         }
@@ -105,7 +113,10 @@ impl CanvasCursor {
             return None;
         }
         self.regular_cursor_icon_name = name;
-        self.regular_cursor = build_cursor(&self.regular_cursor_icon_name, self.tool_indicator);
+        self.regular_cursor = build_cursor(
+            &self.regular_cursor_icon_name,
+            self.effective_tool_indicator(),
+        );
         (!self.drawing_cursor_enabled).then_some(self.regular_cursor.clone())
     }
 
@@ -129,7 +140,13 @@ impl CanvasCursor {
             return None;
         }
         self.tool_indicator = tool;
-        self.regular_cursor = build_cursor(&self.regular_cursor_icon_name, self.tool_indicator);
+        if !self.show_tool_indicator {
+            return None;
+        }
+        self.regular_cursor = build_cursor(
+            &self.regular_cursor_icon_name,
+            self.effective_tool_indicator(),
+        );
         (!self.drawing_cursor_enabled).then_some(self.regular_cursor.clone())
     }
 
@@ -149,6 +166,26 @@ impl CanvasCursor {
         self.show_drawing_cursor = show;
         self.drawing_cursor_enabled
             .then_some(self.active_cursor().clone())
+    }
+
+    /// returns Some only if cursor has changed and needs to update
+    pub(crate) fn set_show_tool_indicator(&mut self, show: bool) -> Option<gdk::Cursor> {
+        if self.show_tool_indicator == show {
+            return None;
+        }
+        self.show_tool_indicator = show;
+        self.regular_cursor = build_cursor(
+            &self.regular_cursor_icon_name,
+            self.effective_tool_indicator(),
+        );
+
+        (!self.drawing_cursor_enabled).then_some(self.regular_cursor.clone())
+    }
+
+    fn effective_tool_indicator(&self) -> Option<CursorToolIndicator> {
+        self.show_tool_indicator
+            .then_some(self.tool_indicator)
+            .flatten()
     }
 }
 

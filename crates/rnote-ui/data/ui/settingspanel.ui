@@ -98,6 +98,13 @@ gets disabled.</property>
                       </object>
                     </child>
                     <child>
+                      <object class="AdwSwitchRow" id="general_show_cursor_tool_indicator_row">
+                        <property name="title" translatable="yes">Show Cursor Tool Indicator</property>
+                        <property name="subtitle" translatable="yes">Set whether the active tool icon is shown on the cursor</property>
+                        <property name="active">false</property>
+                      </object>
+                    </child>
+                    <child>
                       <object class="AdwSwitchRow" id="general_show_drawing_cursor_row">
                         <property name="title" translatable="yes">Show Drawing Cursor</property>
                         <property name="subtitle" translatable="yes">Set whether the drawing cursor is visible</property>

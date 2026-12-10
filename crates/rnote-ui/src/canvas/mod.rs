@@ -53,6 +53,7 @@ struct Connections {
     appwindow_touch_drawing: Option<glib::Binding>,
     appwindow_show_drawing_cursor: Option<glib::Binding>,
     appwindow_regular_cursor: Option<glib::Binding>,
+    appwindow_show_cursor_tool_indicator: Option<glib::Binding>,
     appwindow_drawing_cursor: Option<glib::Binding>,
     appwindow_drop_target: Option<glib::SignalHandlerId>,
     appwindow_handle_widget_flags: Option<glib::SignalHandlerId>,
@@ -277,6 +278,9 @@ mod imp {
                     glib::ParamSpecString::builder("regular-cursor")
                         .default_value(Some("cursor-dot-medium"))
                         .build(),
+                    glib::ParamSpecBoolean::builder("show-cursor-tool-indicator")
+                        .default_value(cursor::CanvasCursor::DEFAULT_SHOW_TOOL_INDICATOR)
+                        .build(),
                     glib::ParamSpecString::builder("drawing-cursor")
                         .default_value(Some("cursor-dot-small"))
                         .build(),
@@ -303,6 +307,7 @@ mod imp {
                 "touch-drawing" => self.touch_drawing.get().to_value(),
                 "show-drawing-cursor" => self.cursor.borrow().show_drawing_cursor.to_value(),
                 "regular-cursor" => self.cursor.borrow().regular_cursor_icon_name.to_value(),
+                "show-cursor-tool-indicator" => self.cursor.borrow().show_tool_indicator.to_value(),
                 "drawing-cursor" => self.cursor.borrow().drawing_cursor_icon_name.to_value(),
                 _ => unimplemented!(),
             }
@@ -373,6 +378,17 @@ mod imp {
                         .cursor
                         .borrow_mut()
                         .set_regular_cursor_icon_name(icon_name)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
+                }
+                "show-cursor-tool-indicator" => {
+                    let show_tool_indicator: bool =
+                        value.get().expect("The value needs to be of type `bool`");
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_show_tool_indicator(show_tool_indicator)
                     {
                         obj.set_cursor(Some(&cursor));
                     }
@@ -775,6 +791,18 @@ impl RnCanvas {
     pub(crate) fn set_touch_drawing(&self, touch_drawing: bool) {
         if self.imp().touch_drawing.get() != touch_drawing {
             self.set_property("touch-drawing", touch_drawing.to_value());
+        }
+    }
+
+    #[allow(unused)]
+    pub(crate) fn show_cursor_tool_indicator(&self) -> bool {
+        self.property::<bool>("show-cursor-tool-indicator")
+    }
+
+    #[allow(unused)]
+    pub(crate) fn set_show_cursor_tool_indicator(&self, show_tool_indicator: bool) {
+        if self.imp().cursor.borrow().show_tool_indicator != show_tool_indicator {
+            self.set_property("show-cursor-tool-indicator", show_tool_indicator.to_value());
         }
     }
 
@@ -1326,6 +1354,14 @@ impl RnCanvas {
             .sync_create()
             .build();
 
+        let appwindow_show_cursor_tool_indicator = appwindow
+            .sidebar()
+            .settings_panel()
+            .general_show_cursor_tool_indicator_row()
+            .bind_property("active", self, "show-cursor-tool-indicator")
+            .sync_create()
+            .build();
+
         // bind show-drawing-cursor
         let appwindow_show_drawing_cursor = appwindow
             .sidebar()
@@ -1450,6 +1486,12 @@ impl RnCanvas {
             old.unbind();
         }
         if let Some(old) = connections
+            .appwindow_show_cursor_tool_indicator
+            .replace(appwindow_show_cursor_tool_indicator)
+        {
+            old.unbind();
+        }
+        if let Some(old) = connections
             .appwindow_regular_cursor
             .replace(appwindow_regular_cursor)
         {
@@ -1503,6 +1545,9 @@ impl RnCanvas {
             old.unbind();
         }
         if let Some(old) = connections.appwindow_show_drawing_cursor.take() {
+            old.unbind();
+        }
+        if let Some(old) = connections.appwindow_show_cursor_tool_indicator.take() {
             old.unbind();
         }
         if let Some(old) = connections.appwindow_regular_cursor.take() {

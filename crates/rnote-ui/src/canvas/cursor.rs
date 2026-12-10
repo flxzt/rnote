@@ -14,6 +14,11 @@ const TOOL_INDICATOR_OFFSET_Y: f64 = 40.;
 
 const TOOL_INDICATOR_OPACITY: f64 = 0.8;
 
+#[cfg(target_endian = "little")]
+const CAIRO_ARGB32_MEMORY_FORMAT: gdk::MemoryFormat = gdk::MemoryFormat::B8g8r8a8Premultiplied;
+#[cfg(target_endian = "big")]
+const CAIRO_ARGB32_MEMORY_FORMAT: gdk::MemoryFormat = gdk::MemoryFormat::A8r8g8b8Premultiplied;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CursorToolIndicator {
     Brush,
@@ -169,7 +174,11 @@ impl CanvasCursor {
         if self.show_tool_indicator == show {
             return None;
         }
+        let prev_effective = self.effective_tool_indicator();
         self.show_tool_indicator = show;
+        if self.effective_tool_indicator() == prev_effective {
+            return None;
+        }
         self.update_regular_cursor()
     }
 
@@ -224,15 +233,19 @@ fn combine_cursor_textures(
     base_cursor: &gdk::Texture,
     tool_indicator: &gdk::Texture,
 ) -> gdk::Texture {
-    overlay_textures(
+    match overlay_textures(
         base_cursor,
         tool_indicator,
         TOOL_INDICATOR_OFFSET_X,
         TOOL_INDICATOR_OFFSET_Y,
         TOOL_INDICATOR_OPACITY,
-    )
-    .unwrap()
-    .into()
+    ) {
+        Ok(texture) => texture.into(),
+        Err(e) => {
+            tracing::error!("Failed to composite cursor tool indicator, Err: {e:?}");
+            base_cursor.clone()
+        }
+    }
 }
 
 fn overlay_textures(
@@ -289,18 +302,12 @@ fn overlay_textures(
         glib::Bytes::from(&*data)
     };
 
-    let result = gdk::MemoryTexture::new(
-        width,
-        height,
-        gdk::MemoryFormat::B8g8r8a8Premultiplied,
-        &bytes,
-        stride,
-    );
+    let result = gdk::MemoryTexture::new(width, height, CAIRO_ARGB32_MEMORY_FORMAT, &bytes, stride);
 
     Ok(result)
 }
 
-fn texture_to_surface(texture: &gdk::Texture) -> Result<cairo::ImageSurface, cairo::Error> {
+fn texture_to_surface(texture: &gdk::Texture) -> anyhow::Result<cairo::ImageSurface> {
     let width = texture.width();
     let height = texture.height();
 
@@ -308,7 +315,7 @@ fn texture_to_surface(texture: &gdk::Texture) -> Result<cairo::ImageSurface, cai
     let stride = surface.stride() as usize;
 
     {
-        let mut data = surface.data().map_err(|_| cairo::Error::SurfaceFinished)?;
+        let mut data = surface.data()?;
         texture.download(&mut data, stride);
     }
 

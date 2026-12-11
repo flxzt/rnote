@@ -499,6 +499,18 @@ impl Engine {
             .handle_pressed_shortcut_key(shortcut_key, now, &mut engine_view_mut!(self))
     }
 
+    /// Handle a released shortcut key.
+    ///
+    /// Ends a temporary style override that was armed by the released shortcut.
+    /// Pass `None` when the released key was not a registered shortcut.
+    pub fn handle_released_shortcut_key(
+        &mut self,
+        shortcut_key: Option<ShortcutKey>,
+    ) -> WidgetFlags {
+        self.penholder
+            .handle_released_shortcut_key(shortcut_key, &mut engine_view_mut!(self))
+    }
+
     /// Change the pen style.
     pub fn change_pen_style(&mut self, new_style: PenStyle) -> WidgetFlags {
         self.penholder

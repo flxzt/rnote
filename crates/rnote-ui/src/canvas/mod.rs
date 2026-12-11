@@ -1,5 +1,6 @@
 // Modules
 mod canvaslayout;
+mod cursor;
 pub(crate) mod imexport;
 mod input;
 
@@ -9,7 +10,8 @@ pub(crate) use input::reject_pointer_input;
 
 // Imports
 use crate::boxed::WidgetFlagsBoxed;
-use crate::{RnAppWindow, config, env};
+use crate::canvas::cursor::CursorToolIndicator;
+use crate::{RnAppWindow, env};
 use chrono::prelude::*;
 use futures::StreamExt;
 use gettextrs::gettext;
@@ -51,6 +53,7 @@ struct Connections {
     appwindow_touch_drawing: Option<glib::Binding>,
     appwindow_show_drawing_cursor: Option<glib::Binding>,
     appwindow_regular_cursor: Option<glib::Binding>,
+    appwindow_show_cursor_tool_indicator: Option<glib::Binding>,
     appwindow_drawing_cursor: Option<glib::Binding>,
     appwindow_drop_target: Option<glib::SignalHandlerId>,
     appwindow_handle_widget_flags: Option<glib::SignalHandlerId>,
@@ -69,16 +72,11 @@ mod imp {
         pub(crate) workaround_kinetic_scrolling_pending: Cell<bool>,
         pub(crate) hscroll_policy: Cell<ScrollablePolicy>,
         pub(crate) vscroll_policy: Cell<ScrollablePolicy>,
-        pub(crate) regular_cursor_icon_name: RefCell<String>,
-        pub(crate) regular_cursor: RefCell<gdk::Cursor>,
-        pub(crate) drawing_cursor_icon_name: RefCell<String>,
-        pub(crate) drawing_cursor: RefCell<gdk::Cursor>,
-        pub(crate) invisible_cursor: RefCell<gdk::Cursor>,
+        pub(crate) cursor: RefCell<cursor::CanvasCursor>,
         pub(crate) pointer_controller: EventControllerLegacy,
         pub(crate) key_controller: EventControllerKey,
         pub(crate) key_controller_im_context: IMMulticontext,
         pub(crate) drop_target: DropTarget,
-        pub(crate) drawing_cursor_enabled: Cell<bool>,
 
         pub(crate) engine: RefCell<Engine>,
         pub(crate) engine_task_handler_handle: RefCell<Option<glib::JoinHandle<()>>>,
@@ -93,7 +91,6 @@ mod imp {
         pub(crate) unsaved_changes: Cell<bool>,
         pub(crate) empty: Cell<bool>,
         pub(crate) touch_drawing: Cell<bool>,
-        pub(crate) show_drawing_cursor: Cell<bool>,
         pub(crate) text_input_enabled: Cell<bool>,
 
         pub(crate) last_export_dir: RefCell<Option<gio::File>>,
@@ -122,40 +119,6 @@ mod imp {
             // the order here is important: first files, then text
             drop_target.set_types(&[gio::File::static_type(), glib::types::Type::STRING]);
 
-            let regular_cursor_icon_name = String::from("cursor-dot-medium");
-            let regular_cursor = gdk::Cursor::from_texture(
-                &gdk::Texture::from_resource(
-                    (String::from(config::APP_IDPATH)
-                        + "icons/scalable/actions/cursor-dot-medium.svg")
-                        .as_str(),
-                ),
-                32,
-                32,
-                gdk::Cursor::from_name("default", None).as_ref(),
-            );
-            let drawing_cursor_icon_name = String::from("cursor-dot-small");
-            let drawing_cursor = gdk::Cursor::from_texture(
-                &gdk::Texture::from_resource(
-                    (String::from(config::APP_IDPATH)
-                        + "icons/scalable/actions/cursor-dot-small.svg")
-                        .as_str(),
-                ),
-                32,
-                32,
-                gdk::Cursor::from_name("default", None).as_ref(),
-            );
-
-            let invisible_cursor = gdk::Cursor::from_texture(
-                &gdk::Texture::from_resource(
-                    (String::from(config::APP_IDPATH)
-                        + "icons/scalable/actions/cursor-invisible.svg")
-                        .as_str(),
-                ),
-                32,
-                32,
-                gdk::Cursor::from_name("default", None).as_ref(),
-            );
-
             let engine = Engine::default();
 
             Self {
@@ -168,16 +131,13 @@ mod imp {
                 workaround_kinetic_scrolling_pending: Cell::new(false),
                 hscroll_policy: Cell::new(ScrollablePolicy::Minimum),
                 vscroll_policy: Cell::new(ScrollablePolicy::Minimum),
-                regular_cursor: RefCell::new(regular_cursor),
-                regular_cursor_icon_name: RefCell::new(regular_cursor_icon_name),
-                drawing_cursor: RefCell::new(drawing_cursor),
-                drawing_cursor_icon_name: RefCell::new(drawing_cursor_icon_name),
-                invisible_cursor: RefCell::new(invisible_cursor),
+                cursor: RefCell::new(cursor::CanvasCursor::new(Some(
+                    CursorToolIndicator::from_engine(&engine),
+                ))),
                 pointer_controller,
                 key_controller,
                 key_controller_im_context,
                 drop_target,
-                drawing_cursor_enabled: Cell::new(false),
 
                 engine: RefCell::new(engine),
                 engine_task_handler_handle: RefCell::new(None),
@@ -193,7 +153,6 @@ mod imp {
                 unsaved_changes: Cell::new(false),
                 empty: Cell::new(true),
                 touch_drawing: Cell::new(false),
-                show_drawing_cursor: Cell::new(false),
                 text_input_enabled: Cell::new(false),
 
                 last_export_dir: RefCell::new(None),
@@ -228,7 +187,7 @@ mod imp {
             obj.set_can_focus(true);
             obj.set_focusable(true);
 
-            obj.set_cursor(Some(&*self.regular_cursor.borrow()));
+            obj.set_cursor(Some(self.cursor.borrow().active_cursor()));
 
             obj.add_controller(self.pointer_controller.clone());
             obj.add_controller(self.key_controller.clone());
@@ -319,6 +278,9 @@ mod imp {
                     glib::ParamSpecString::builder("regular-cursor")
                         .default_value(Some("cursor-dot-medium"))
                         .build(),
+                    glib::ParamSpecBoolean::builder("show-cursor-tool-indicator")
+                        .default_value(cursor::CanvasCursor::DEFAULT_SHOW_TOOL_INDICATOR)
+                        .build(),
                     glib::ParamSpecString::builder("drawing-cursor")
                         .default_value(Some("cursor-dot-small"))
                         .build(),
@@ -343,9 +305,10 @@ mod imp {
                 "hscroll-policy" => self.hscroll_policy.get().to_value(),
                 "vscroll-policy" => self.vscroll_policy.get().to_value(),
                 "touch-drawing" => self.touch_drawing.get().to_value(),
-                "show-drawing-cursor" => self.show_drawing_cursor.get().to_value(),
-                "regular-cursor" => self.regular_cursor_icon_name.borrow().to_value(),
-                "drawing-cursor" => self.drawing_cursor_icon_name.borrow().to_value(),
+                "show-drawing-cursor" => self.cursor.borrow().show_drawing_cursor.to_value(),
+                "regular-cursor" => self.cursor.borrow().regular_cursor_icon_name.to_value(),
+                "show-cursor-tool-indicator" => self.cursor.borrow().show_tool_indicator.to_value(),
+                "drawing-cursor" => self.cursor.borrow().drawing_cursor_icon_name.to_value(),
                 _ => unimplemented!(),
             }
         }
@@ -401,59 +364,44 @@ mod imp {
                 "show-drawing-cursor" => {
                     let show_drawing_cursor: bool =
                         value.get().expect("The value needs to be of type `bool`");
-                    self.show_drawing_cursor.replace(show_drawing_cursor);
-
-                    if self.drawing_cursor_enabled.get() {
-                        if show_drawing_cursor {
-                            obj.set_cursor(Some(&*self.drawing_cursor.borrow()));
-                        } else {
-                            obj.set_cursor(Some(&*self.invisible_cursor.borrow()));
-                        }
-                    } else {
-                        obj.set_cursor(Some(&*self.regular_cursor.borrow()));
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_show_drawing_cursor(show_drawing_cursor)
+                    {
+                        obj.set_cursor(Some(&cursor));
                     }
                 }
                 "regular-cursor" => {
                     let icon_name = value.get().unwrap();
-                    self.regular_cursor_icon_name.replace(icon_name);
-
-                    let cursor = gdk::Cursor::from_texture(
-                        &gdk::Texture::from_resource(
-                            (String::from(config::APP_IDPATH)
-                                + &format!(
-                                    "icons/scalable/actions/{}.svg",
-                                    self.regular_cursor_icon_name.borrow()
-                                ))
-                                .as_str(),
-                        ),
-                        32,
-                        32,
-                        gdk::Cursor::from_name("default", None).as_ref(),
-                    );
-
-                    self.regular_cursor.replace(cursor);
-
-                    obj.set_cursor(Some(&*self.regular_cursor.borrow()));
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_regular_cursor_icon_name(icon_name)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
+                }
+                "show-cursor-tool-indicator" => {
+                    let show_tool_indicator: bool =
+                        value.get().expect("The value needs to be of type `bool`");
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_show_tool_indicator(show_tool_indicator)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
                 }
                 "drawing-cursor" => {
                     let icon_name = value.get().unwrap();
-                    self.drawing_cursor_icon_name.replace(icon_name);
-
-                    let cursor = gdk::Cursor::from_texture(
-                        &gdk::Texture::from_resource(
-                            (String::from(config::APP_IDPATH)
-                                + &format!(
-                                    "icons/scalable/actions/{}.svg",
-                                    self.drawing_cursor_icon_name.borrow()
-                                ))
-                                .as_str(),
-                        ),
-                        32,
-                        32,
-                        gdk::Cursor::from_name("default", None).as_ref(),
-                    );
-
-                    self.drawing_cursor.replace(cursor);
+                    if let Some(cursor) = self
+                        .cursor
+                        .borrow_mut()
+                        .set_drawing_cursor_icon_name(icon_name)
+                    {
+                        obj.set_cursor(Some(&cursor));
+                    }
                 }
                 _ => unimplemented!(),
             }
@@ -847,13 +795,25 @@ impl RnCanvas {
     }
 
     #[allow(unused)]
+    pub(crate) fn show_cursor_tool_indicator(&self) -> bool {
+        self.property::<bool>("show-cursor-tool-indicator")
+    }
+
+    #[allow(unused)]
+    pub(crate) fn set_show_cursor_tool_indicator(&self, show_tool_indicator: bool) {
+        if self.imp().cursor.borrow().show_tool_indicator != show_tool_indicator {
+            self.set_property("show-cursor-tool-indicator", show_tool_indicator.to_value());
+        }
+    }
+
+    #[allow(unused)]
     pub(crate) fn show_drawing_cursor(&self) -> bool {
         self.property::<bool>("show-drawing-cursor")
     }
 
     #[allow(unused)]
     pub(crate) fn set_show_drawing_cursor(&self, show_drawing_cursor: bool) {
-        if self.imp().show_drawing_cursor.get() != show_drawing_cursor {
+        if self.imp().cursor.borrow().show_drawing_cursor != show_drawing_cursor {
             self.set_property("show-drawing-cursor", show_drawing_cursor.to_value());
         }
     }
@@ -1019,19 +979,25 @@ impl RnCanvas {
 
     /// Switches between the regular and the drawing cursor
     pub(crate) fn enable_drawing_cursor(&self, drawing_cursor: bool) {
-        if drawing_cursor == self.imp().drawing_cursor_enabled.get() {
-            return;
-        };
-        self.imp().drawing_cursor_enabled.set(drawing_cursor);
+        if let Some(cursor) = self
+            .imp()
+            .cursor
+            .borrow_mut()
+            .set_drawing_enabled(drawing_cursor)
+        {
+            self.set_cursor(Some(&cursor));
+        }
+    }
 
-        if drawing_cursor {
-            if self.imp().show_drawing_cursor.get() {
-                self.set_cursor(Some(&*self.imp().drawing_cursor.borrow()));
-            } else {
-                self.set_cursor(Some(&*self.imp().invisible_cursor.borrow()));
-            }
-        } else {
-            self.set_cursor(Some(&*self.imp().regular_cursor.borrow()));
+    pub(crate) fn update_cursor(&self) {
+        let tool = CursorToolIndicator::from_engine(&self.engine_ref());
+        if let Some(cursor) = self
+            .imp()
+            .cursor
+            .borrow_mut()
+            .set_tool_indicator(Some(tool))
+        {
+            self.set_cursor(Some(&cursor));
         }
     }
 
@@ -1388,6 +1354,14 @@ impl RnCanvas {
             .sync_create()
             .build();
 
+        let appwindow_show_cursor_tool_indicator = appwindow
+            .sidebar()
+            .settings_panel()
+            .general_show_cursor_tool_indicator_row()
+            .bind_property("active", self, "show-cursor-tool-indicator")
+            .sync_create()
+            .build();
+
         // bind show-drawing-cursor
         let appwindow_show_drawing_cursor = appwindow
             .sidebar()
@@ -1512,6 +1486,12 @@ impl RnCanvas {
             old.unbind();
         }
         if let Some(old) = connections
+            .appwindow_show_cursor_tool_indicator
+            .replace(appwindow_show_cursor_tool_indicator)
+        {
+            old.unbind();
+        }
+        if let Some(old) = connections
             .appwindow_regular_cursor
             .replace(appwindow_regular_cursor)
         {
@@ -1565,6 +1545,9 @@ impl RnCanvas {
             old.unbind();
         }
         if let Some(old) = connections.appwindow_show_drawing_cursor.take() {
+            old.unbind();
+        }
+        if let Some(old) = connections.appwindow_show_cursor_tool_indicator.take() {
             old.unbind();
         }
         if let Some(old) = connections.appwindow_regular_cursor.take() {

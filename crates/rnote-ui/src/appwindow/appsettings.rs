@@ -109,6 +109,19 @@ impl RnAppWindow {
             .get_no_changes()
             .build();
 
+        // show cursor tool indicator
+        app_settings
+            .bind(
+                "show-cursor-tool-indicator",
+                &self
+                    .sidebar()
+                    .settings_panel()
+                    .general_show_cursor_tool_indicator_row(),
+                "active",
+            )
+            .get_no_changes()
+            .build();
+
         // drawing cursor
         app_settings
             .bind(

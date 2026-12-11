@@ -4,7 +4,7 @@
   <id>@APP_ID@</id>
   <metadata_license>CC0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name translatable="no">@APP_NAME_CAPITALIZED@</name>
+  <name translate="no">@APP_NAME_CAPITALIZED@</name>
   <launchable type="desktop-id">@APP_ID@.desktop</launchable>
   <summary>Sketch and take handwritten notes</summary>
 
@@ -78,7 +78,7 @@
   <url type="bugtracker">@APP_ISSUES_URL@</url>
   <url type="donation">@APP_DONATE_URL@</url>
   <url type="vcs-browser">@APP_REPO_URL@</url>
-  <developer_name translatable="no">@APP_AUTHOR_NAME@</developer_name>
+  <developer_name translate="no">@APP_AUTHOR_NAME@</developer_name>
   <update_contact>f.zwettler@posteo.de</update_contact>
   <content_rating type="oars-1.0" />
 
@@ -89,7 +89,7 @@
   <!-- The changelog should not be translated -->
   <releases>
     <release version="0.14.2" date="2026-05-01">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: transparent stroke rendering (@Kneemund)</li>
@@ -101,7 +101,7 @@
       </description>
     </release>
     <release version="0.14.1" date="2026-04-13">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: fixed icon appearance and update to new, more consistent style (@flxzt)</li>
@@ -113,7 +113,7 @@
       </description>
     </release>
     <release version="0.14.0" date="2026-03-25">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feat: apply workspace entry dialog by pressing Enter (@ternison)</li>
@@ -135,7 +135,7 @@
       </description>
     </release>
     <release version="0.13.1" date="2025-09-09">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: occasional PDF import failure (thanks to @Doublonmousse)</li>
@@ -144,7 +144,7 @@
       </description>
     </release>
     <release version="0.13.0" date="2025-09-06">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feat: save/restore engine configuration with preset</li>
@@ -161,7 +161,7 @@
       </description>
     </release>
     <release version="0.12.0" date="2025-04-12">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feat: laser tool with animations (thanks to @Kneemund)</li>
@@ -187,7 +187,7 @@
       </description>
     </release>
     <release version="0.11.0" date="2024-07-26">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feat: add disable option for pen shortcuts (thanks to @Doublonmousse)</li>
@@ -213,7 +213,7 @@
       </description>
     </release>
     <release version="0.10.2" date="2024-04-06">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>improv: put handles outside of selection borders, enable resizing to smaller sizes (thanks to @Doublonmousse)</li>
@@ -227,7 +227,7 @@
       </description>
     </release>
     <release version="0.10.1" date="2024-03-08">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: importing images changed document dimensions when `adjust-document` pdf import setting is set</li>
@@ -236,7 +236,7 @@
       </description>
     </release>
     <release version="0.10.0" date="2024-03-01">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feat: touch-hold context-menu with basic actions (thanks to @silvasch)</li>
@@ -262,7 +262,7 @@
       </description>
     </release>
     <release version="0.9.4" date="2023-12-13">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>ux: increase window threshold width at where the sidebar becomes an overlay</li>
@@ -274,7 +274,7 @@
       </description>
     </release>
     <release version="0.9.3" date="2023-12-07">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>improvement: add button to export notification to open file location in file-manager after exporting (thanks to @silvasch)</li>
@@ -289,7 +289,7 @@
       </description>
     </release>
     <release version="0.9.2" date="2023-11-16">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: option to snap positions in different tools to pattern and document grid</li>
@@ -302,7 +302,7 @@
       </description>
     </release>
     <release version="0.9.1" date="2023-11-01">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: ability to toggle the visibility of the origin indicator cross (thanks to @silvasch)</li>
@@ -319,7 +319,7 @@
       </description>
     </release>
     <release version="0.9.0" date="2023-10-06">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: added ctrl plus space as configurable shortcut</li>
@@ -338,7 +338,7 @@
       </description>
     </release>
     <release version="0.8.2" date="2023-08-26">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: button presses not handled as pen events</li>
@@ -348,7 +348,7 @@
       </description>
     </release>
     <release version="0.8.1" date="2023-08-25">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: export previews</li>
@@ -370,7 +370,7 @@
       </description>
     </release>
     <release version="0.7.1" date="2023-07-04">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>improvement: more consistent duplicate file naming</li>
@@ -380,7 +380,7 @@
       </description>
     </release>
     <release version="0.7.0" date="2023-06-16">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>installation: windows users - the installer now uses 64-bit mode, and now (correctly) installs into "Program Files" by default.
@@ -406,7 +406,7 @@ If you are upgrading from a previous version, you need to uninstall the old vers
       </description>
     </release>
     <release version="0.6.0" date="2023-04-23">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>orga: Rnote now follows a new versioning scheme - feature updates will increment x, while patches will increment y in versions 0.x.y .
@@ -429,7 +429,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.18" date="2023-03-16">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: panic on app start when color scheme setting is set to "Use Light Colors" / "Use Dark Colors"</li>
@@ -437,7 +437,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.17" date="2023-03-16">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: some users experienced zip-zapping while using stylus</li>
@@ -447,7 +447,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.16" date="2023-03-04">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>fix: vector export when bounds are not origin aligned</li>
@@ -455,7 +455,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.15" date="2023-03-04">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: configurable shortcuts for drawing pad buttons</li>
@@ -470,7 +470,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.14" date="2023-02-22">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: toggle mode for shortcuts</li>
@@ -489,7 +489,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.13" date="2023-02-06">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: tabs!</li>
@@ -513,7 +513,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.12" date="2022-12-27">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>UI: minor sidebar tweaks</li>
@@ -524,7 +524,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.10" date="2022-12-23">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: added a grid builder</li>
@@ -541,7 +541,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.9" date="2022-12-06">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: hatched fills for the rough shape style</li>
@@ -557,7 +557,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.8" date="2022-11-23">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: added keyboard shortcuts "Ctrl+1..6" to switch between the different pens</li>
@@ -572,7 +572,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.7" date="2022-10-30">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>improvement: Add zoom buttons to the quick-actions overlay</li>
@@ -586,7 +586,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.6" date="2022-10-25">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: a new brush option to select between different path modelers. Added a
@@ -608,7 +608,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.5" date="2022-09-29">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>Port to libadwaita 1.2 with an updated about window, improved dialogs</li>
@@ -620,7 +620,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.4" date="2022-07-27">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>A new app icon and symbolic! (based on @bertob's design and with his help. Thanks a
@@ -639,7 +639,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.3" date="2022-05-14">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>bug fixes</li>
@@ -647,7 +647,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.2" date="2022-05-13">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: paste clipboard files ( nautilus support )</li>
@@ -657,7 +657,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.1" date="2022-05-08">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>feature: setting to change the format border color</li>
@@ -667,7 +667,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.5.0" date="2022-05-04">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>disclaimer: breaking file format compatibility</li>
@@ -685,7 +685,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.4.0" date="2022-03-17">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>disclaimer: breaking file format compatibility</li>
@@ -697,7 +697,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.3.5" date="2022-02-14">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>A new feature: infinite mode for expandable sheets in every direction</li>
@@ -705,7 +705,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.3.4" date="2022-02-06">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>UI improvements</li>
@@ -713,7 +713,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.3.3" date="2022-02-05">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>UX: Adaptive pen buttons (support smaller screens)</li>
@@ -721,7 +721,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.3.2" date="2022-02-02">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>new feature: Export as Pdf</li>
@@ -730,7 +730,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.3.1" date="2022-01-31">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>`Select all` and `Deselect all` selector buttons</li>
@@ -739,7 +739,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.3.0" date="2022-01-29">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>file format changes. Breaking to older versions!</li>
@@ -752,7 +752,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.2.5" date="2022-01-13">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>Textured brush with tweakable parameters</li>
@@ -762,7 +762,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.2.4" date="2022-01-10">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>using libadwaita 1.0!</li>
@@ -773,7 +773,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.2.3" date="2022-01-04">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>Pdf import as vector images</li>
@@ -782,7 +782,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.2.2" date="2021-12-28">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>selecting with a rectangle</li>
@@ -791,7 +791,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.2.1" date="2021-12-17">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>significant rendering speed improvements</li>
@@ -800,7 +800,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.2.0" date="2021-12-13">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>an updated icon!</li>
@@ -817,7 +817,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.1.6" date="2021-11-01">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>introducing dots as background pattern</li>
@@ -830,7 +830,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.1.5" date="2021-10-21">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>introducing background patterns</li>
@@ -843,7 +843,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.1.4" date="2021-10-16">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>UI improvements: sidebar and settings</li>
@@ -857,7 +857,7 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.1.3" date="2021-10-08">
-      <description>
+      <description translate="no">
         <p>this release changes:</p>
         <ul>
           <li>Introducing rough shapes for a sketched look</li>
@@ -869,17 +869,17 @@ Breakages in the file format will be explicitly announced (but we'll work as har
       </description>
     </release>
     <release version="0.1.2" date="2021-10-07">
-      <description>
+      <description translate="no">
         <p>improved zooming, UI tweaks and bug fixes</p>
       </description>
     </release>
     <release version="0.1.1" date="2021-10-01">
-      <description>
+      <description translate="no">
         <p>using native filechooser dialogs</p>
       </description>
     </release>
     <release version="0.1.0" date="2021-09-30">
-      <description>
+      <description translate="no">
         <p>The initial release</p>
       </description>
     </release>

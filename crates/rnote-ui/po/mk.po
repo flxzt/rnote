@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-14 16:27+0100\n"
+"POT-Creation-Date: 2026-12-04 19:10+0100\n"
 "PO-Revision-Date: 2026-06-30 16:31+0000\n"
 "Last-Translator: Anonymous <noreply@weblate.org>\n"
 "Language-Team: Macedonian <https://hosted.weblate.org/projects/rnote/repo/mk/"
@@ -652,8 +652,8 @@ msgid "Enter the PDF password"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/brushpage.ui:26
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:198
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
 msgid "Solid"
 msgstr "Полно"
 
@@ -900,7 +900,7 @@ msgid "Delete Selection"
 msgstr "Избриши го одбраното"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:20
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:339
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:334
 #, fuzzy
 #| msgid "Shape builders"
 msgid "Shape Builders"
@@ -920,154 +920,154 @@ msgstr "Грубо"
 msgid "Shape Configuration"
 msgstr "Распоред на форма"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:131
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:126
 msgid "_Style Options"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:147
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:142
 msgid "Highlighting"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:150
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:145
 msgid "Highlight-Mode"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:146
 msgid "Fade active color"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:156
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
 msgid "Highlight-Opacity"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:157
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:152
 msgid "Modify the highlight opacity (%)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:176
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:171
 #, fuzzy
 #| msgid "Solid style"
 msgid "Smooth Style"
 msgstr "Полна линија"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:174
 #, fuzzy
 #| msgid "Linear"
 msgid "Line Cap"
 msgstr "Линеарна"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:175
 #, fuzzy
 #| msgid "Choose a format"
 msgid "Choose a line cap"
 msgstr "Одбери форма"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:184
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
 #, fuzzy
 #| msgid "Height"
 msgid "Straight"
 msgstr "Висина"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:185
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
 msgid "Round"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:188
 #, fuzzy
 #| msgid "Solid style"
 msgid "Line Style"
 msgstr "Полна линија"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:189
 #, fuzzy
 #| msgid "Choose a format"
 msgid "Choose a line style"
 msgstr "Одбери форма"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:199
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
 msgid "Dotted"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:200
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:195
 msgid "Dashed (narrow)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:201
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:196
 msgid "Dashed (equidistant)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:202
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:197
 msgid "Dashed (wide)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:214
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:209
 #, fuzzy
 #| msgid "Rough style"
 msgid "Rough Style"
 msgstr "Груб вид"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:212
 #, fuzzy
 #| msgid "Solid style"
 msgid "Fill Style"
 msgstr "Полна линија"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:213
 #, fuzzy
 #| msgid "Choose a format"
 msgid "Choose a fill style"
 msgstr "Одбери форма"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
 msgid "Hachure"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:224
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:219
 msgid "Zig-Zag"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:225
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:220
 msgid "Zig-Zag Line"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:226
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:221
 msgid "Crosshatch"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:227
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
 #: crates/rnote-ui/data/ui/settingspanel.ui:374
 msgid "Dots"
 msgstr "Точки"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:228
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
 msgid "Dashed"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:236
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:231
 msgid "Hachure Angle"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:237
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:232
 #, fuzzy
 #| msgid "Set the drawing cursor"
 msgid "Set the angle of hachure fills"
 msgstr "Одбери го покажувачот за цртање"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:259
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:254
 #, fuzzy
 #| msgid "Constraints"
 msgid "_Constraints"
 msgstr "Ограничувања"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:275
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:270
 msgid "Constraints"
 msgstr "Ограничувања"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:286
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:281
 msgid "Enabled"
 msgstr "Овозможено"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:287
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:282
 #, fuzzy
 #| msgid ""
 #| "Hold Ctrl to temporarily enable/disable constraints\n"
@@ -1079,15 +1079,15 @@ msgstr ""
 "Држи CTRL за да привремено овозможиш / оневозможиш \n"
 "ограничувања кога оваа опција е исклучена / вклучена"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:288
 msgid "1:1"
 msgstr "1:1"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
 msgid "3:2"
 msgstr "3:2"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:303
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
 #, fuzzy
 #| msgid "Golden ratio (1:1.618)"
 msgid "Golden Ratio (1:1.618)"
@@ -1247,150 +1247,154 @@ msgstr "Развојно мени"
 #: crates/rnote-ui/data/ui/appmenu.ui:47
 #, fuzzy
 #| msgid "Visual debugging"
-msgid "Visual _Debugging"
+msgid "_Visual Debugging"
 msgstr "Визуелно одстранување на проблеми"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:51
+msgid "_Interactive Debugging (GTK Inspector)"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/appmenu.ui:55
 #, fuzzy
 #| msgid "Export engine state"
 msgid "Export Engine _State"
 msgstr "Извади ја внатрешната состојба на програмот"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:55
+#: crates/rnote-ui/data/ui/appmenu.ui:59
 #, fuzzy
 #| msgid "Export engine config"
 msgid "Export Engine _Config"
 msgstr "Извади ги внатрешните нагодувања на програмот"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:61
+#: crates/rnote-ui/data/ui/appmenu.ui:65
 #, fuzzy
 #| msgid "Developer mode"
 msgid "De_veloper Mode"
 msgstr "Развоен модус"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:66
+#: crates/rnote-ui/data/ui/appmenu.ui:70
 #, fuzzy
 #| msgid "New Window"
 msgid "New _Window"
 msgstr "Нов прозорец"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:72
+#: crates/rnote-ui/data/ui/appmenu.ui:76
 msgid "_New"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/appmenu.ui:76
+#: crates/rnote-ui/data/ui/appmenu.ui:80
 #, fuzzy
 #| msgid "Open"
 msgid "_Open"
 msgstr "Отвори"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:80
+#: crates/rnote-ui/data/ui/appmenu.ui:84
 #, fuzzy
 #| msgid "Save"
 msgid "_Save"
 msgstr "Зачувај"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:84
+#: crates/rnote-ui/data/ui/appmenu.ui:88
 #, fuzzy
 #| msgid "Save as"
 msgid "Save _As"
 msgstr "Зачувај како"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:90
+#: crates/rnote-ui/data/ui/appmenu.ui:94
 #, fuzzy
 #| msgid "Print"
 msgid "_Print"
 msgstr "Печати"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:94
+#: crates/rnote-ui/data/ui/appmenu.ui:98
 #, fuzzy
 #| msgid "Import file"
 msgid "_Import File"
 msgstr "Внеси датотека"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:98
+#: crates/rnote-ui/data/ui/appmenu.ui:102
 #, fuzzy
 #| msgctxt "shortcut window"
 #| msgid "Paste clipboard"
 msgid "_Clipboard"
 msgstr "Налепи од привремената меморија"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:100
+#: crates/rnote-ui/data/ui/appmenu.ui:104
 #: crates/rnote-ui/data/ui/contextmenu.ui:10
 msgid "_Copy"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/appmenu.ui:104
+#: crates/rnote-ui/data/ui/appmenu.ui:108
 #: crates/rnote-ui/data/ui/contextmenu.ui:14
 msgid "C_ut"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/appmenu.ui:108
+#: crates/rnote-ui/data/ui/appmenu.ui:112
 #: crates/rnote-ui/data/ui/contextmenu.ui:18
 msgid "_Paste"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/appmenu.ui:113
+#: crates/rnote-ui/data/ui/appmenu.ui:117
 #, fuzzy
 #| msgid "Export…"
 msgid "_Export…"
 msgstr "Извади…"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:115
+#: crates/rnote-ui/data/ui/appmenu.ui:119
 #, fuzzy
 #| msgid "Export document"
 msgid "Export _Document"
 msgstr "Извади документ"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:119
+#: crates/rnote-ui/data/ui/appmenu.ui:123
 #, fuzzy
 #| msgid "Export document as SVG"
 msgid "Export Document _Pages"
 msgstr "Извади го документот во SVG"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:123
+#: crates/rnote-ui/data/ui/appmenu.ui:127
 #, fuzzy
 #| msgid "Export Selection"
 msgid "Export _Selection"
 msgstr "Извади го одбраното"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:130
+#: crates/rnote-ui/data/ui/appmenu.ui:134
 #, fuzzy
 #| msgid "Settings"
 msgid "Se_ttings"
 msgstr "Поставки"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:134
+#: crates/rnote-ui/data/ui/appmenu.ui:138
 #, fuzzy
 #| msgid "Keyboard shortcuts"
 msgid "_Keyboard Shortcuts"
 msgstr "Тастатурни кратенки"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:138
+#: crates/rnote-ui/data/ui/appmenu.ui:142
 #, fuzzy
 #| msgid "Donate 💝"
 msgid "_Donate 💝"
 msgstr "Донирај 💝"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:142
+#: crates/rnote-ui/data/ui/appmenu.ui:146
 #, fuzzy
 #| msgid "About Rnote"
 msgid "A_bout Rnote"
 msgstr "За Rnote"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:173
+#: crates/rnote-ui/data/ui/appmenu.ui:177
 #, fuzzy
 #| msgid "Sidebar on the left side"
 msgid "Sidebar on the Left Side"
 msgstr "Странична лента на лева страна"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:182
+#: crates/rnote-ui/data/ui/appmenu.ui:186
 #, fuzzy
 #| msgid "Sidebar on the right side"
 msgid "Sidebar on the Right Side"
 msgstr "Странична лента на десна страна"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:192
+#: crates/rnote-ui/data/ui/appmenu.ui:196
 #: crates/rnote-ui/data/ui/shortcuts.ui:62
 #, fuzzy
 #| msgid "Toggle fullscreen"
@@ -1873,7 +1877,7 @@ msgid "Lines"
 msgstr "Линии"
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:373
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:706
 msgid "Grid"
 msgstr "Мрежа"
 
@@ -2299,7 +2303,7 @@ msgstr "Создај папка"
 msgid "Open Workspace Folder"
 msgstr "Име на работната површина"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:881
+#: crates/rnote-ui/src/appwindow/actions.rs:888
 #: crates/rnote-ui/src/appwindow/imp.rs:462
 #: crates/rnote-ui/src/dialogs/export.rs:82
 #: crates/rnote-ui/src/dialogs/mod.rs:129
@@ -2310,11 +2314,11 @@ msgstr "Име на работната површина"
 msgid "Saving document failed"
 msgstr "Зачувувањето на документот беше неуспешно."
 
-#: crates/rnote-ui/src/appwindow/actions.rs:972
+#: crates/rnote-ui/src/appwindow/actions.rs:979
 msgid "Printing document failed"
 msgstr "Печатењето на документот беше неуспешно"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:1049
+#: crates/rnote-ui/src/appwindow/actions.rs:1056
 #, fuzzy
 #| msgid "Export selection as SVG failed."
 msgid "Exporting selection failed, nothing selected"
@@ -2848,71 +2852,71 @@ msgstr ""
 msgid "Weight"
 msgstr "Висина"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:668
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:664
 msgid "Miscellaneous"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:677
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:673
 msgid "Coordinate Systems"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:685
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:681
 #, fuzzy
 #| msgid "Ellipse"
 msgid "Ellipses"
 msgstr "Елипса"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:692
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:688
 #, fuzzy
 #| msgid "Curved"
 msgid "Curves & Paths"
 msgstr "Закривено"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:703
 msgid "Arrow"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:704
 msgid "Line"
 msgstr "Линија"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:705
 msgid "Rectangle"
 msgstr "Правоаголник"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
 msgid "2D coordinate system"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
 msgid "3D coordinate system"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
 msgid "2D single quadrant coordinate system"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
 msgid "Ellipse"
 msgstr "Елипса"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
 msgid "Ellipse with foci"
 msgstr "Елипса со фокус"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:716
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
 msgid "Quadratic bezier curve"
 msgstr "Квадратна безиерна кривула"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:717
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
 msgid "Cubic bezier curve"
 msgstr "Кубна безиерна кривула"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:718
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
 msgid "Polyline"
 msgstr ""
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:719
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
 msgid "Polygon"
 msgstr ""
 

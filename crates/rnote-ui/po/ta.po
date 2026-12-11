@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-14 16:27+0100\n"
+"POT-Creation-Date: 2026-12-04 19:10+0100\n"
 "PO-Revision-Date: 2026-06-30 16:31+0000\n"
 "Last-Translator: தமிழ்நேரம் <tamilneram247@gmail.com>\n"
 "Language-Team: Tamil <https://hosted.weblate.org/projects/rnote/repo/ta/>\n"
@@ -571,8 +571,8 @@ msgid "Enter the PDF password"
 msgstr "எஆவ கடவுச்சொல்லை உள்ளிடவும்"
 
 #: crates/rnote-ui/data/ui/penssidebar/brushpage.ui:26
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:198
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
 msgid "Solid"
 msgstr "திடமான"
 
@@ -779,7 +779,7 @@ msgid "Delete Selection"
 msgstr "தேர்வை நீக்கு"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:20
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:339
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:334
 msgid "Shape Builders"
 msgstr "வடிவத்தை உருவாக்குபவர்கள்"
 
@@ -795,151 +795,151 @@ msgstr "கரடுமுரடான"
 msgid "Shape Configuration"
 msgstr "வடிவ கட்டமைப்பு"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:131
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:126
 msgid "_Style Options"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:147
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:142
 msgid "Highlighting"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:150
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:145
 msgid "Highlight-Mode"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:146
 msgid "Fade active color"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:156
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
 msgid "Highlight-Opacity"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:157
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:152
 msgid "Modify the highlight opacity (%)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:176
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:171
 #, fuzzy
 #| msgid "Solid Style"
 msgid "Smooth Style"
 msgstr "உறுதியான பாணி"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:174
 #, fuzzy
 #| msgid "Linear"
 msgid "Line Cap"
 msgstr "நேரியல்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:175
 #, fuzzy
 #| msgid "Choose a format"
 msgid "Choose a line cap"
 msgstr "ஒரு வடிவமைப்பைத் தேர்வுசெய்க"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:184
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
 #, fuzzy
 #| msgctxt "part of string representation of a color"
 #| msgid "bright"
 msgid "Straight"
 msgstr "பிரகாசமான"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:185
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
 msgid "Round"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:188
 #, fuzzy
 #| msgid "Fill Style"
 msgid "Line Style"
 msgstr "நிரப்பு பாணி"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:189
 #, fuzzy
 #| msgid "Choose a fill style"
 msgid "Choose a line style"
 msgstr "நிரப்பு பாணியைத் தேர்வுசெய்க"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:199
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
 msgid "Dotted"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:200
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:195
 msgid "Dashed (narrow)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:201
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:196
 msgid "Dashed (equidistant)"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:202
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:197
 #, fuzzy
 #| msgid "Dashed"
 msgid "Dashed (wide)"
 msgstr "கோடு போட்டது"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:214
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:209
 #, fuzzy
 #| msgid "Rough style"
 msgid "Rough Style"
 msgstr "கரடுமுரடான பாணி"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:212
 msgid "Fill Style"
 msgstr "நிரப்பு பாணி"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:213
 msgid "Choose a fill style"
 msgstr "நிரப்பு பாணியைத் தேர்வுசெய்க"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
 msgid "Hachure"
 msgstr "ஹச்சுரே"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:224
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:219
 msgid "Zig-Zag"
 msgstr "ஜிக்-ஜாக்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:225
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:220
 msgid "Zig-Zag Line"
 msgstr "ஜிக்-ஜாக் வரி"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:226
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:221
 msgid "Crosshatch"
 msgstr "குறுக்குவெட்டு"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:227
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
 #: crates/rnote-ui/data/ui/settingspanel.ui:374
 msgid "Dots"
 msgstr "புள்ளிகள்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:228
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
 msgid "Dashed"
 msgstr "கோடு போட்டது"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:236
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:231
 msgid "Hachure Angle"
 msgstr "ஹச்சூர் கோணம்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:237
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:232
 msgid "Set the angle of hachure fills"
 msgstr "ஹச்சூர் ஃபில்ஸின் கோணத்தை அமைக்கவும்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:259
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:254
 #, fuzzy
 #| msgid "Constraints"
 msgid "_Constraints"
 msgstr "கட்டுப்பாடுகள்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:275
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:270
 msgid "Constraints"
 msgstr "கட்டுப்பாடுகள்"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:286
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:281
 msgid "Enabled"
 msgstr "இயக்கப்பட்டது"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:287
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:282
 #, fuzzy
 #| msgid ""
 #| "Hold Ctrl to temporarily\n"
@@ -953,15 +953,15 @@ msgstr ""
 "இயக்கு/முடக்கு தடைகளை \n"
 "இந்த சுவிட்ச் ஆஃப்/ஆன் ஆகும் போது"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:288
 msgid "1:1"
 msgstr "1:1"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
 msgid "3:2"
 msgstr "3:2"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:303
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
 msgid "Golden Ratio (1:1.618)"
 msgstr "தங்க விகிதம் (1:1.618)"
 
@@ -1079,109 +1079,115 @@ msgid "Developer _Menu"
 msgstr "மேம்பாட்டாளர் பட்டியல் (_M)"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:47
-msgid "Visual _Debugging"
+#, fuzzy
+#| msgid "Visual _Debugging"
+msgid "_Visual Debugging"
 msgstr "காட்சி பிழைத்திருத்தம் (_D)"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:51
+msgid "_Interactive Debugging (GTK Inspector)"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/appmenu.ui:55
 msgid "Export Engine _State"
 msgstr "ஏற்றுமதி இயந்திர நிலை (_S)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:55
+#: crates/rnote-ui/data/ui/appmenu.ui:59
 msgid "Export Engine _Config"
 msgstr "ஏற்றுமதி இயந்திர கட்டமைப்பு (_C)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:61
+#: crates/rnote-ui/data/ui/appmenu.ui:65
 msgid "De_veloper Mode"
 msgstr "மேம்பாட்டாளர் (_v) பயன்முறை"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:66
+#: crates/rnote-ui/data/ui/appmenu.ui:70
 msgid "New _Window"
 msgstr "புதிய சாளரம் (_W)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:72
+#: crates/rnote-ui/data/ui/appmenu.ui:76
 msgid "_New"
 msgstr "புதிய (_N)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:76
+#: crates/rnote-ui/data/ui/appmenu.ui:80
 msgid "_Open"
 msgstr "திற (_O)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:80
+#: crates/rnote-ui/data/ui/appmenu.ui:84
 msgid "_Save"
 msgstr "சேமி (_S)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:84
+#: crates/rnote-ui/data/ui/appmenu.ui:88
 msgid "Save _As"
 msgstr "இவ்வாறு சேமி (_A)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:90
+#: crates/rnote-ui/data/ui/appmenu.ui:94
 msgid "_Print"
 msgstr "அச்சிடு (_P)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:94
+#: crates/rnote-ui/data/ui/appmenu.ui:98
 msgid "_Import File"
 msgstr "இறக்குமதி (_I) கோப்பை"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:98
+#: crates/rnote-ui/data/ui/appmenu.ui:102
 msgid "_Clipboard"
 msgstr "கிளிப்போர்டு (_C)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:100
+#: crates/rnote-ui/data/ui/appmenu.ui:104
 #: crates/rnote-ui/data/ui/contextmenu.ui:10
 msgid "_Copy"
 msgstr "நகல் (_C)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:104
+#: crates/rnote-ui/data/ui/appmenu.ui:108
 #: crates/rnote-ui/data/ui/contextmenu.ui:14
 msgid "C_ut"
 msgstr "வெட்டு (_u)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:108
+#: crates/rnote-ui/data/ui/appmenu.ui:112
 #: crates/rnote-ui/data/ui/contextmenu.ui:18
 msgid "_Paste"
 msgstr "ஒட்டு (_P)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:113
+#: crates/rnote-ui/data/ui/appmenu.ui:117
 msgid "_Export…"
 msgstr "ஏற்றுமதி (_E)…"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:115
+#: crates/rnote-ui/data/ui/appmenu.ui:119
 msgid "Export _Document"
 msgstr "ஏற்றுமதி ஆவணம் (_D)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:119
+#: crates/rnote-ui/data/ui/appmenu.ui:123
 msgid "Export Document _Pages"
 msgstr "ஏற்றுமதி ஆவணம் பக்கங்கள் (_P)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:123
+#: crates/rnote-ui/data/ui/appmenu.ui:127
 msgid "Export _Selection"
 msgstr "ஏற்றுமதி தேர்வு (_S)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:130
+#: crates/rnote-ui/data/ui/appmenu.ui:134
 msgid "Se_ttings"
 msgstr "அமைப்புகள் (_t)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:134
+#: crates/rnote-ui/data/ui/appmenu.ui:138
 msgid "_Keyboard Shortcuts"
 msgstr "விசைப்பலகை குறுக்குவழிகள் (_K)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:138
+#: crates/rnote-ui/data/ui/appmenu.ui:142
 msgid "_Donate 💝"
 msgstr "நன்கொடை 💝 (_D)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:142
+#: crates/rnote-ui/data/ui/appmenu.ui:146
 msgid "A_bout Rnote"
 msgstr "Rnote பற்றி (_b)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:173
+#: crates/rnote-ui/data/ui/appmenu.ui:177
 msgid "Sidebar on the Left Side"
 msgstr "இடது பக்கத்தில் பக்கப்பட்டி"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:182
+#: crates/rnote-ui/data/ui/appmenu.ui:186
 msgid "Sidebar on the Right Side"
 msgstr "வலது பக்கத்தில் பக்கப்பட்டி"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:192
+#: crates/rnote-ui/data/ui/appmenu.ui:196
 #: crates/rnote-ui/data/ui/shortcuts.ui:62
 msgid "Toggle Fullscreen"
 msgstr "முழுத்திரையை நிலைமாற்றவும்"
@@ -1608,7 +1614,7 @@ msgid "Lines"
 msgstr "கோடுகள்"
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:373
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:706
 msgid "Grid"
 msgstr "கட்டம்"
 
@@ -1974,7 +1980,7 @@ msgstr "புதிய கோப்புறையை உருவாக்க�
 msgid "Open Workspace Folder"
 msgstr "திறந்த பணியிட கோப்புறை"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:881
+#: crates/rnote-ui/src/appwindow/actions.rs:888
 #: crates/rnote-ui/src/appwindow/imp.rs:462
 #: crates/rnote-ui/src/dialogs/export.rs:82
 #: crates/rnote-ui/src/dialogs/mod.rs:129
@@ -1983,11 +1989,11 @@ msgstr "திறந்த பணியிட கோப்புறை"
 msgid "Saving document failed"
 msgstr "ஆவணத்தைச் சேமிப்பதில் தோல்வி"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:972
+#: crates/rnote-ui/src/appwindow/actions.rs:979
 msgid "Printing document failed"
 msgstr "ஆவணத்தை அச்சிட முடியவில்லை"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:1049
+#: crates/rnote-ui/src/appwindow/actions.rs:1056
 msgid "Exporting selection failed, nothing selected"
 msgstr "தேர்வை ஏற்றுமதி செய்வதில் தோல்வி, எதுவும் தேர்ந்தெடுக்கப்படவில்லை"
 
@@ -2449,67 +2455,67 @@ msgstr "வானிலை"
 msgid "Weight"
 msgstr "எடை"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:668
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:664
 msgid "Miscellaneous"
 msgstr "இதர"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:677
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:673
 msgid "Coordinate Systems"
 msgstr "ஒருங்கிணைப்பு அமைப்புகள்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:685
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:681
 msgid "Ellipses"
 msgstr "நீள்வட்டங்கள்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:692
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:688
 msgid "Curves & Paths"
 msgstr "வளைவுகள் மற்றும் பாதைகள்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:703
 msgid "Arrow"
 msgstr "அம்பு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:704
 msgid "Line"
 msgstr "கோடு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:705
 msgid "Rectangle"
 msgstr "செவ்வகம்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
 msgid "2D coordinate system"
 msgstr "2D (இரு பரிமாண) ஒருங்கிணைப்பு அமைப்பு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
 msgid "3D coordinate system"
 msgstr "3D (முப்பரிமாண) ஒருங்கிணைப்பு அமைப்பு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
 msgid "2D single quadrant coordinate system"
 msgstr "2D(இரு பரிமாண) ஒற்றை நாற்கர ஒருங்கிணைப்பு அமைப்பு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
 msgid "Ellipse"
 msgstr "எலிப்ஸ்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
 msgid "Ellipse with foci"
 msgstr "குவியத்துடன் கூடிய நீள்வட்டம்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:716
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
 msgid "Quadratic bezier curve"
 msgstr "இருபடி பெஜியர் வளைவு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:717
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
 msgid "Cubic bezier curve"
 msgstr "க்யூபிக் பெஜியர் வளைவு"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:718
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
 msgid "Polyline"
 msgstr "பாலிலைன்"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:719
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
 msgid "Polygon"
 msgstr "பலகோணம்"
 

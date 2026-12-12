@@ -10,7 +10,7 @@
     <child>
       <object class="GtkBox" id="toolbox">
         <property name="spacing">6</property>
-        <property name="width-request">350</property>
+        <property name="width-request">330</property>
         <property name="homogeneous">true</property>
         <child>
           <object class="GtkToggleButton" id="brush_toggle">
@@ -105,6 +105,34 @@
             <property name="icon_name">edit-redo-symbolic</property>
             <property name="tooltip_text" translatable="yes">Redo</property>
             <property name="action-name">win.redo</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox">
+        <property name="homogeneous">true</property>
+        <style>
+          <class name="linked" />
+        </style>
+        <child>
+          <object class="GtkButton" id="zoom_out_button">
+            <property name="icon_name">zoom-out-symbolic</property>
+            <property name="tooltip_text" translatable="yes">Zoom out</property>
+            <property name="action-name">win.zoom-out</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton" id="zoom_in_button">
+            <property name="icon_name">zoom-in-symbolic</property>
+            <property name="tooltip_text" translatable="yes">Zoom in</property>
+            <property name="action-name">win.zoom-in</property>
             <style>
               <class name="flat" />
             </style>

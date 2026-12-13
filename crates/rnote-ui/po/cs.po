@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-04 19:10+0100\n"
-"PO-Revision-Date: 2026-11-16 17:53+0000\n"
+"PO-Revision-Date: 2026-12-14 14:13+0000\n"
 "Last-Translator: Fjuro <fjuro@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Czech <https://hosted.weblate.org/projects/rnote/repo/cs/>\n"
 "Language: cs\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=((n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2);\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #: crates/rnote-ui/data/app.desktop.in.in:4
 #: crates/rnote-ui/data/app.metainfo.xml.in.in:9
@@ -1057,14 +1057,12 @@ msgid "Developer _Menu"
 msgstr "Vývojářské menu"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:47
-#, fuzzy
-#| msgid "Visual _Debugging"
 msgid "_Visual Debugging"
-msgstr "Vizuální ladění"
+msgstr "_Vizuální ladění"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:51
 msgid "_Interactive Debugging (GTK Inspector)"
-msgstr ""
+msgstr "_Interaktivní ladění (inspektor GTK)"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:55
 msgid "Export Engine _State"

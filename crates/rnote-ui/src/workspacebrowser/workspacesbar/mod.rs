@@ -498,10 +498,16 @@ impl RnWorkspacesBar {
 
         // Remove selected workspace
         action_remove_selected_workspace.connect_activate(clone!(
-            #[weak(rename_to=workspacesbar)]
-            self,
+            #[weak]
+            appwindow,
             move |_, _| {
-                workspacesbar.remove_selected_workspace();
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    appwindow,
+                    async move {
+                        dialogs::dialog_remove_workspace(&appwindow).await;
+                    }
+                ));
             }
         ));
 

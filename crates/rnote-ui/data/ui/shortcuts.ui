@@ -165,6 +165,56 @@
             </child>
             <child>
               <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Reset Zoom</property>
+                <property name="accelerator">&lt;ctrl&gt;0</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Rotate Clockwise</property>
+                <property name="accelerator">&lt;alt&gt;ScrollUp</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Rotate Clockwise</property>
+                <property name="accelerator">&lt;alt&gt;Right</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Rotate Clockwise</property>
+                <property name="subtitle" translatable="yes">Two-finger gesture</property>
+                <property name="shortcut-type">gesture-rotate-clockwise</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Rotate Counterclockwise</property>
+                <property name="accelerator">&lt;alt&gt;ScrollDown</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Rotate Counterclockwise</property>
+                <property name="accelerator">&lt;alt&gt;Left</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Rotate Counterclockwise</property>
+                <property name="subtitle" translatable="yes">Two-finger gesture</property>
+                <property name="shortcut-type">gesture-rotate-counterclockwise</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Reset Rotation</property>
+                <property name="accelerator">&lt;alt&gt;0</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Return to Origin Page</property>
                 <property name="accelerator">&lt;ctrl&gt;Home</property>
               </object>

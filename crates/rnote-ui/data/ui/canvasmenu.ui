@@ -41,9 +41,14 @@
             <attribute name="action">win.touch-drawing</attribute>
           </item>
           <item>
-            <attribute name="label" translatable="yes">Block Pinch to _Zoom</attribute>
+            <attribute name="label" translatable="yes">Disable _Zoom Gesture</attribute>
             <attribute name="toggle" />
-            <attribute name="action">win.block-pinch-zoom</attribute>
+            <attribute name="action">win.disable-zoom-gesture</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Disable _Rotation Gesture</attribute>
+            <attribute name="toggle" />
+            <attribute name="action">win.disable-rotation-gesture</attribute>
           </item>
         </section>
         <section>
@@ -120,6 +125,40 @@
                   <property name="icon_name">zoom-real-width-symbolic</property>
                   <property name="tooltip_text" translatable="yes">Zoom to Real Size</property>
                   <property name="action-name">win.zoom-real-width</property>
+                </object>
+              </child>
+            </object>
+          </child>
+          <child>
+            <object class="GtkBox">
+              <style>
+                <class name="linked" />
+              </style>
+              <property name="orientation">horizontal</property>
+              <property name="hexpand">true</property>
+              <child>
+                <object class="GtkButton" id="rotation_ccw_button">
+                  <property name="icon_name">rotate-left-symbolic</property>
+                  <property name="tooltip_text" translatable="yes">Rotate counterclockwise</property>
+                  <property name="width-request">50</property>
+                  <property name="hexpand">false</property>
+                  <property name="action-name">win.rotate-ccw</property>
+                </object>
+              </child>
+              <child>
+                <object class="GtkButton" id="rotation_reset_button">
+                  <property name="action-name">win.rotation-reset</property>
+                  <property name="tooltip_text" translatable="yes">Reset Rotation</property>
+                  <property name="hexpand">true</property>
+                </object>
+              </child>
+              <child>
+                <object class="GtkButton" id="rotation_cw_button">
+                  <property name="icon_name">rotate-right-symbolic</property>
+                  <property name="tooltip_text" translatable="yes">Rotate clockwise</property>
+                  <property name="width-request">50</property>
+                  <property name="hexpand">false</property>
+                  <property name="action-name">win.rotate-cw</property>
                 </object>
               </child>
             </object>

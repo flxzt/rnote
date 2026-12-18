@@ -25,7 +25,8 @@ pub(crate) struct RnAppWindow {
     pub(crate) autosave: Cell<bool>,
     pub(crate) autosave_interval_secs: Cell<u32>,
     pub(crate) righthanded: Cell<bool>,
-    pub(crate) block_pinch_zoom: Cell<bool>,
+    pub(crate) disable_zoom_gesture: Cell<bool>,
+    pub(crate) disable_rotation_gesture: Cell<bool>,
     pub(crate) respect_borders: Cell<bool>,
     pub(crate) touch_drawing: Cell<bool>,
     pub(crate) focus_mode: Cell<bool>,
@@ -67,7 +68,8 @@ impl Default for RnAppWindow {
             autosave: Cell::new(true),
             autosave_interval_secs: Cell::new(super::RnAppWindow::AUTOSAVE_INTERVAL_DEFAULT),
             righthanded: Cell::new(true),
-            block_pinch_zoom: Cell::new(false),
+            disable_zoom_gesture: Cell::new(false),
+            disable_rotation_gesture: Cell::new(false),
             respect_borders: Cell::new(false),
             touch_drawing: Cell::new(false),
             focus_mode: Cell::new(false),
@@ -178,7 +180,10 @@ impl ObjectImpl for RnAppWindow {
                 glib::ParamSpecBoolean::builder("righthanded")
                     .default_value(false)
                     .build(),
-                glib::ParamSpecBoolean::builder("block-pinch-zoom")
+                glib::ParamSpecBoolean::builder("disable-zoom-gesture")
+                    .default_value(false)
+                    .build(),
+                glib::ParamSpecBoolean::builder("disable-rotation-gesture")
                     .default_value(false)
                     .build(),
                 glib::ParamSpecBoolean::builder("respect-borders")
@@ -218,7 +223,8 @@ impl ObjectImpl for RnAppWindow {
             "autosave" => self.autosave.get().to_value(),
             "autosave-interval-secs" => self.autosave_interval_secs.get().to_value(),
             "righthanded" => self.righthanded.get().to_value(),
-            "block-pinch-zoom" => self.block_pinch_zoom.get().to_value(),
+            "disable-zoom-gesture" => self.disable_zoom_gesture.get().to_value(),
+            "disable-rotation-gesture" => self.disable_rotation_gesture.get().to_value(),
             "respect-borders" => self.respect_borders.get().to_value(),
             "touch-drawing" => self.touch_drawing.get().to_value(),
             "focus-mode" => self.focus_mode.get().to_value(),
@@ -301,10 +307,16 @@ impl ObjectImpl for RnAppWindow {
 
                 self.handle_righthanded_property(righthanded);
             }
-            "block-pinch-zoom" => {
-                let block_pinch_zoom: bool =
+            "disable-zoom-gesture" => {
+                let disable_zoom_gesture: bool =
                     value.get().expect("The value needs to be of type `bool`");
-                self.block_pinch_zoom.replace(block_pinch_zoom);
+                self.disable_zoom_gesture.replace(disable_zoom_gesture);
+            }
+            "disable-rotation-gesture" => {
+                let disable_rotation_gesture: bool =
+                    value.get().expect("The value needs to be of type `bool`");
+                self.disable_rotation_gesture
+                    .replace(disable_rotation_gesture);
             }
             "respect-borders" => {
                 let respect_borders: bool =

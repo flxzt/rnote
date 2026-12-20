@@ -372,7 +372,7 @@ impl RnAppWindow {
             canvas.queue_resize();
         }
         if widget_flags.deselect_color_setters {
-            self.overlays().colorpicker().deselect_setters();
+            self.overlays().colorpicker().prepare_for_selection();
         }
         if let Some(hide_undo) = widget_flags.hide_undo {
             self.overlays()

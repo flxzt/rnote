@@ -1,4 +1,5 @@
 // Imports
+use crate::shortcuts::Accel;
 use gtk4::glib;
 use rnote_engine::WidgetFlags;
 
@@ -20,6 +21,28 @@ impl From<WidgetFlagsBoxed> for WidgetFlags {
 
 impl WidgetFlagsBoxed {
     pub(crate) fn inner(self) -> WidgetFlags {
+        self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, glib::Boxed)]
+#[boxed_type(name = "AccelsBoxed")]
+pub(crate) struct AccelsBoxed(Vec<Accel>);
+
+impl From<Vec<Accel>> for AccelsBoxed {
+    fn from(value: Vec<Accel>) -> Self {
+        Self(value)
+    }
+}
+
+impl From<AccelsBoxed> for Vec<Accel> {
+    fn from(AccelsBoxed(value): AccelsBoxed) -> Self {
+        value
+    }
+}
+
+impl AccelsBoxed {
+    pub(crate) fn inner(self) -> Vec<Accel> {
         self.0
     }
 }

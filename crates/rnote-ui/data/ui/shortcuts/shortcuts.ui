@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="RnShortcutsDialog" parent="AdwDialog">
+    <property name="title" translatable="yes">Keyboard Shortcuts</property>
+    <property name="content-width">620</property>
+    <property name="content-height">540</property>
+    <child>
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar">
+            <property name="centering-policy">strict</property>
+            <property name="title-widget">
+              <object class="GtkSearchEntry" id="search">
+                <property name="width-chars">30</property>
+                <property name="max-width-chars">40</property>
+                <property name="placeholder-text" translatable="yes">Search shortcuts</property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkScrolledWindow">
+            <property name="hscrollbar-policy">never</property>
+            <property name="child">
+              <object class="AdwClamp">
+                <property name="maximum-size">700</property>
+                <property name="tightening-threshold">500</property>
+                <property name="child">
+                  <object class="GtkBox" id="content">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">24</property>
+                    <property name="margin-top">24</property>
+                    <property name="margin-bottom">24</property>
+                    <property name="margin-start">24</property>
+                    <property name="margin-end">24</property>
+                    <child>
+                      <object class="AdwStatusPage" id="empty">
+                        <property name="icon-name">edit-find-symbolic</property>
+                        <property name="title" translatable="yes">No shortcuts found</property>
+                        <property name="description" translatable="yes">Try a different search</property>
+                        <property name="visible">false</property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

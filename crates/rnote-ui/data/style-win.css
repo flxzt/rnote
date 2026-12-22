@@ -5,6 +5,11 @@
     border: 1px solid var(--border-color);
 }
 
+.csd.maximized,
+.csd.fullscreen {
+	margin: 0px;
+}
+
 popover {
     margin: 0px;
     box-shadow: none;

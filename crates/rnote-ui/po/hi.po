@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-14 16:27+0100\n"
+"POT-Creation-Date: 2026-12-04 19:10+0100\n"
 "PO-Revision-Date: 2026-06-30 16:32+0000\n"
 "Last-Translator: Anonymous <noreply@weblate.org>\n"
 "Language-Team: Hindi <https://hosted.weblate.org/projects/rnote/repo/hi/>\n"
@@ -571,8 +571,8 @@ msgid "Enter the PDF password"
 msgstr "इस PDF का पासवर्ड दर्ज करें"
 
 #: crates/rnote-ui/data/ui/penssidebar/brushpage.ui:26
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:198
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
 msgid "Solid"
 msgstr "ठोस"
 
@@ -779,7 +779,7 @@ msgid "Delete Selection"
 msgstr "चयन हटाएं"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:20
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:339
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:334
 msgid "Shape Builders"
 msgstr "आकार निर्माता"
 
@@ -795,134 +795,134 @@ msgstr "असभ्य"
 msgid "Shape Configuration"
 msgstr "आकार विन्यास"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:131
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:126
 msgid "_Style Options"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:147
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:142
 msgid "Highlighting"
 msgstr "हाइलाइट करना"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:150
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:145
 msgid "Highlight-Mode"
 msgstr "हाइलाइट मोड"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:146
 msgid "Fade active color"
 msgstr "सक्रिय रंग फीका करें"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:156
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
 msgid "Highlight-Opacity"
 msgstr "हाइलाइट अपारदर्शिता"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:157
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:152
 msgid "Modify the highlight opacity (%)"
 msgstr "हाइलाइट अपारदर्शिता को बदले (%)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:176
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:171
 msgid "Smooth Style"
 msgstr "सुचारु शैली"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:174
 msgid "Line Cap"
 msgstr "रेखा का सिरा"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:175
 msgid "Choose a line cap"
 msgstr "रेखा का सिरा चुनें"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:184
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
 msgid "Straight"
 msgstr "सीधा"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:185
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
 msgid "Round"
 msgstr "गोलाकार"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:188
 msgid "Line Style"
 msgstr "रेखा शैली"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:189
 msgid "Choose a line style"
 msgstr "रेखा शैली चुनें"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:199
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
 msgid "Dotted"
 msgstr "बिन्दुकित"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:200
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:195
 msgid "Dashed (narrow)"
 msgstr "डैशकित (संकीर्ण)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:201
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:196
 msgid "Dashed (equidistant)"
 msgstr "डैशकित (समांतर)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:202
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:197
 msgid "Dashed (wide)"
 msgstr "डैशकित (विस्तीर्ण)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:214
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:209
 msgid "Rough Style"
 msgstr "खुरदुरी शैली"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:212
 msgid "Fill Style"
 msgstr "भरण शैली"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:213
 msgid "Choose a fill style"
 msgstr "भरण शैली चुनें"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
 msgid "Hachure"
 msgstr "छाया"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:224
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:219
 msgid "Zig-Zag"
 msgstr "टेढ़ा-मेढ़ा"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:225
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:220
 msgid "Zig-Zag Line"
 msgstr "टेढ़ी-मेढ़ी रेखा"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:226
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:221
 msgid "Crosshatch"
 msgstr "क्रॉसहैच"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:227
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
 #: crates/rnote-ui/data/ui/settingspanel.ui:374
 msgid "Dots"
 msgstr "बिंदु"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:228
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
 msgid "Dashed"
 msgstr "बिंदुयुक्त रेखा"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:236
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:231
 msgid "Hachure Angle"
 msgstr "कोणीय छाया"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:237
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:232
 msgid "Set the angle of hachure fills"
 msgstr "छाया रेखा का कोण निर्धारित करें"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:259
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:254
 #, fuzzy
 #| msgid "Constraints"
 msgid "_Constraints"
 msgstr "प्रतिबंध"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:275
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:270
 msgid "Constraints"
 msgstr "प्रतिबंध"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:286
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:281
 msgid "Enabled"
 msgstr "सक्षम"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:287
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:282
 #, fuzzy
 #| msgid ""
 #| "Hold Ctrl to temporarily enable/disable\n"
@@ -934,15 +934,15 @@ msgstr ""
 "जब यह स्विच बंद/चालू हो तो बाधाओं\n"
 "को अस्थायी रूप से सक्षम/अक्षम करने के लिए Ctrl दबाए रखें"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:288
 msgid "1:1"
 msgstr "1:1"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
 msgid "3:2"
 msgstr "3:2"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:303
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
 msgid "Golden Ratio (1:1.618)"
 msgstr "स्वर्णिम अनुपात (1:1.618)"
 
@@ -1060,109 +1060,115 @@ msgid "Developer _Menu"
 msgstr "विकासकर्ता मेनू (_M)"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:47
-msgid "Visual _Debugging"
+#, fuzzy
+#| msgid "Visual _Debugging"
+msgid "_Visual Debugging"
 msgstr "विज़ुअल डीबगिंग (_D)"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:51
+msgid "_Interactive Debugging (GTK Inspector)"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/appmenu.ui:55
 msgid "Export Engine _State"
 msgstr "निर्यात इंजन अवस्था (_S)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:55
+#: crates/rnote-ui/data/ui/appmenu.ui:59
 msgid "Export Engine _Config"
 msgstr "निर्यात इंजन विन्यास (_C)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:61
+#: crates/rnote-ui/data/ui/appmenu.ui:65
 msgid "De_veloper Mode"
 msgstr "विकासकर्ता मोड (_v)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:66
+#: crates/rnote-ui/data/ui/appmenu.ui:70
 msgid "New _Window"
 msgstr "नई विंडो (_W)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:72
+#: crates/rnote-ui/data/ui/appmenu.ui:76
 msgid "_New"
 msgstr "नया (_N)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:76
+#: crates/rnote-ui/data/ui/appmenu.ui:80
 msgid "_Open"
 msgstr "खोलें (_O)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:80
+#: crates/rnote-ui/data/ui/appmenu.ui:84
 msgid "_Save"
 msgstr "सहेजें (_S)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:84
+#: crates/rnote-ui/data/ui/appmenu.ui:88
 msgid "Save _As"
 msgstr "ऐसे सहेजें (_A)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:90
+#: crates/rnote-ui/data/ui/appmenu.ui:94
 msgid "_Print"
 msgstr "प्रिंट (_P)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:94
+#: crates/rnote-ui/data/ui/appmenu.ui:98
 msgid "_Import File"
 msgstr "फाइल आयात (_I)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:98
+#: crates/rnote-ui/data/ui/appmenu.ui:102
 msgid "_Clipboard"
 msgstr "क्लिपबोर्ड (_C)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:100
+#: crates/rnote-ui/data/ui/appmenu.ui:104
 #: crates/rnote-ui/data/ui/contextmenu.ui:10
 msgid "_Copy"
 msgstr "कॉपी (_C)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:104
+#: crates/rnote-ui/data/ui/appmenu.ui:108
 #: crates/rnote-ui/data/ui/contextmenu.ui:14
 msgid "C_ut"
 msgstr "काटें (_u)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:108
+#: crates/rnote-ui/data/ui/appmenu.ui:112
 #: crates/rnote-ui/data/ui/contextmenu.ui:18
 msgid "_Paste"
 msgstr "पेस्ट (_P)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:113
+#: crates/rnote-ui/data/ui/appmenu.ui:117
 msgid "_Export…"
 msgstr "निर्यात (_E)…"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:115
+#: crates/rnote-ui/data/ui/appmenu.ui:119
 msgid "Export _Document"
 msgstr "दस्तावेज निर्यात (_D)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:119
+#: crates/rnote-ui/data/ui/appmenu.ui:123
 msgid "Export Document _Pages"
 msgstr "दस्तावेज पृष्ठों को निर्यात (_P)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:123
+#: crates/rnote-ui/data/ui/appmenu.ui:127
 msgid "Export _Selection"
 msgstr "निर्यात चयनित (_S)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:130
+#: crates/rnote-ui/data/ui/appmenu.ui:134
 msgid "Se_ttings"
 msgstr "सेटिंग्स (_t)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:134
+#: crates/rnote-ui/data/ui/appmenu.ui:138
 msgid "_Keyboard Shortcuts"
 msgstr "कीबोर्ड शॉर्टकट (_K)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:138
+#: crates/rnote-ui/data/ui/appmenu.ui:142
 msgid "_Donate 💝"
 msgstr "दान करें 💝 (_D)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:142
+#: crates/rnote-ui/data/ui/appmenu.ui:146
 msgid "A_bout Rnote"
 msgstr "Rnote के बारे में (_b)"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:173
+#: crates/rnote-ui/data/ui/appmenu.ui:177
 msgid "Sidebar on the Left Side"
 msgstr "बाएं ओर पार्श्वपट्टी"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:182
+#: crates/rnote-ui/data/ui/appmenu.ui:186
 msgid "Sidebar on the Right Side"
 msgstr "दाएं ओर पार्श्वपट्टी"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:192
+#: crates/rnote-ui/data/ui/appmenu.ui:196
 #: crates/rnote-ui/data/ui/shortcuts.ui:62
 msgid "Toggle Fullscreen"
 msgstr "पूर्णस्क्रीन टॉगल करें"
@@ -1589,7 +1595,7 @@ msgid "Lines"
 msgstr "पंक्तियां"
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:373
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:706
 msgid "Grid"
 msgstr "ग्रिड"
 
@@ -1955,7 +1961,7 @@ msgstr "नया फोल्डर बनाएं"
 msgid "Open Workspace Folder"
 msgstr "कार्यस्थान फ़ोल्डर खोलें"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:881
+#: crates/rnote-ui/src/appwindow/actions.rs:888
 #: crates/rnote-ui/src/appwindow/imp.rs:462
 #: crates/rnote-ui/src/dialogs/export.rs:82
 #: crates/rnote-ui/src/dialogs/mod.rs:129
@@ -1964,11 +1970,11 @@ msgstr "कार्यस्थान फ़ोल्डर खोलें"
 msgid "Saving document failed"
 msgstr "दस्तावेज सहेजना विफल रहा"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:972
+#: crates/rnote-ui/src/appwindow/actions.rs:979
 msgid "Printing document failed"
 msgstr "दस्तावेज का मुद्रण विफल रहा"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:1049
+#: crates/rnote-ui/src/appwindow/actions.rs:1056
 msgid "Exporting selection failed, nothing selected"
 msgstr "निर्यात चयन विफल, कुछ भी चयनित नहीं"
 
@@ -2428,67 +2434,67 @@ msgstr "मौसम"
 msgid "Weight"
 msgstr "वज़न"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:668
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:664
 msgid "Miscellaneous"
 msgstr "मिश्रित"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:677
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:673
 msgid "Coordinate Systems"
 msgstr "समन्वय प्रणाली"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:685
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:681
 msgid "Ellipses"
 msgstr "दीर्घवृत्त"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:692
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:688
 msgid "Curves & Paths"
 msgstr "वक्र एवं पथ"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:703
 msgid "Arrow"
 msgstr "तीर"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:704
 msgid "Line"
 msgstr "रेखा"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:705
 msgid "Rectangle"
 msgstr "आयत"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
 msgid "2D coordinate system"
 msgstr "2D समन्वय प्रणाली"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
 msgid "3D coordinate system"
 msgstr "3D समन्वय प्रणाली"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
 msgid "2D single quadrant coordinate system"
 msgstr "2D एकल चतुर्भुज समन्वय प्रणाली"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
 msgid "Ellipse"
 msgstr "दीर्घवृत्त"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
 msgid "Ellipse with foci"
 msgstr "केंद्र के साथ दीर्घवृत्त"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:716
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
 msgid "Quadratic bezier curve"
 msgstr "द्विघात बेज़ियर वक्र"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:717
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
 msgid "Cubic bezier curve"
 msgstr "घन बेज़ियर वक्र"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:718
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
 msgid "Polyline"
 msgstr "बहुरेखा"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:719
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
 msgid "Polygon"
 msgstr "बहुभुज"
 

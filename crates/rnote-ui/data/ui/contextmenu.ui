@@ -7,6 +7,10 @@
         <property name="has-arrow">false</property>
         <menu id="menu_model">
           <item>
+            <attribute name="label" translatable="yes">Select Color</attribute>
+            <attribute name="action">win.selection-stroke-color</attribute>
+          </item>
+          <item>
             <attribute name="label" translatable="yes">_Copy</attribute>
             <attribute name="action">win.clipboard-copy</attribute>
           </item>

@@ -334,7 +334,7 @@ mod imp {
                 self.touch_long_press_gesture
                     .set_propagation_phase(PropagationPhase::Bubble);
             } else {
-                // set everythinbg to `None`
+                // set everything to `None`
                 self.canvas_drag_gesture
                     .set_propagation_phase(PropagationPhase::None);
                 self.touch_two_finger_long_press_gesture

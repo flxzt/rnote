@@ -1,9 +1,10 @@
 // Imports
 use super::{Stroke, StrokeKey, StrokeStore};
+use crate::Drawable;
+use crate::Image;
 use crate::engine::{EngineTask, EngineTaskSender};
 use crate::strokes::Content;
 use crate::strokes::content::GeneratedContentImages;
-use crate::{Drawable, render};
 use p2d::bounding_volume::{Aabb, BoundingVolume};
 use rnote_compose::ext::AabbExt;
 use rnote_compose::shapes::Shapeable;
@@ -11,6 +12,12 @@ use tracing::error;
 
 /// The tolerance where check between scale-factors are considered "equal".
 pub(crate) const RENDER_IMAGE_SCALE_TOLERANCE: f64 = 0.01;
+/// The factor for which the rendering for the current viewport is extended by.
+/// For example:: 1.0 means the viewport is extended by its own extents on all sides.
+///
+/// Used when checking rendering for new zooms or a moved viewport.
+/// There is a trade off: a larger value will consume more memory, a smaller value will mean more stuttering on zooms and when moving the view.
+pub const VIEWPORT_EXTENTS_MARGIN_FACTOR: f64 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RenderCompState {
@@ -29,7 +36,7 @@ impl Default for RenderCompState {
 #[derive(Debug, Clone)]
 pub struct RenderComponent {
     pub(super) state: RenderCompState,
-    pub(super) images: Vec<render::Image>,
+    pub(super) images: Vec<Image>,
     #[cfg(feature = "ui")]
     pub(super) rendernodes: Vec<gtk4::gsk::RenderNode>,
 }
@@ -102,21 +109,20 @@ impl StrokeStore {
         viewport: Aabb,
         image_scale: f64,
     ) {
-        if let (Some(stroke), Some(render_comp)) = (
-            self.stroke_components.get(key),
-            self.render_components.get_mut(key),
-        ) {
+        if let Some(stroke) = self.stroke_components.get(key)
+            && let Some(render_comp) = self.render_components.get_mut(key)
+        {
             if render_comp.state == RenderCompState::BusyRenderingInTask {
                 return;
             }
 
             let viewport_extended =
-                viewport.extend_by(viewport.extents() * render::VIEWPORT_EXTENTS_MARGIN_FACTOR);
+                viewport.extend_by(viewport.extents() * VIEWPORT_EXTENTS_MARGIN_FACTOR);
 
             match stroke.gen_images(viewport_extended, image_scale) {
                 Ok(GeneratedContentImages::Partial { images, viewport }) => {
                     #[cfg(feature = "ui")]
-                    match render::Image::images_to_rendernodes(&images) {
+                    match Image::images_to_rendernodes(&images) {
                         Ok(rendernodes) => {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
@@ -137,7 +143,7 @@ impl StrokeStore {
                 }
                 Ok(GeneratedContentImages::Full(images)) => {
                     #[cfg(feature = "ui")]
-                    match render::Image::images_to_rendernodes(&images) {
+                    match Image::images_to_rendernodes(&images) {
                         Ok(rendernodes) => {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
@@ -182,17 +188,16 @@ impl StrokeStore {
         viewport: Aabb,
         image_scale: f64,
     ) {
-        if let (Some(render_comp), Some(stroke)) = (
-            self.render_components.get_mut(key),
-            self.stroke_components.get(key),
-        ) {
+        if let Some(stroke) = self.stroke_components.get(key)
+            && let Some(render_comp) = self.render_components.get_mut(key)
+        {
             if render_comp.state == RenderCompState::BusyRenderingInTask {
                 return;
             }
 
             let stroke = stroke.clone();
             let viewport_extended =
-                viewport.extend_by(viewport.extents() * render::VIEWPORT_EXTENTS_MARGIN_FACTOR);
+                viewport.extend_by(viewport.extents() * VIEWPORT_EXTENTS_MARGIN_FACTOR);
 
             // indicates that a task is now started rendering the stroke
             render_comp.state = RenderCompState::BusyRenderingInTask;
@@ -245,14 +250,13 @@ impl StrokeStore {
         let keys = self.render_components.keys().collect::<Vec<StrokeKey>>();
 
         for key in keys {
-            if let (Some(stroke), Some(render_comp)) = (
-                self.stroke_components.get(key),
-                self.render_components.get_mut(key),
-            ) {
+            if let Some(stroke) = self.stroke_components.get(key)
+                && let Some(render_comp) = self.render_components.get_mut(key)
+            {
                 let tasks_tx = tasks_tx.clone();
                 let stroke_bounds = stroke.bounds();
                 let viewport_extended =
-                    viewport.extend_by(viewport.extents() * render::VIEWPORT_EXTENTS_MARGIN_FACTOR);
+                    viewport.extend_by(viewport.extents() * VIEWPORT_EXTENTS_MARGIN_FACTOR);
 
                 // skip and clear image buffer if stroke is not in viewport
                 if !viewport_extended.intersects(&stroke_bounds) {
@@ -280,7 +284,7 @@ impl StrokeStore {
                             if old_viewport.contains(
                                 &(viewport.extend_by(
                                     viewport.extents()
-                                        * render::VIEWPORT_EXTENTS_MARGIN_FACTOR
+                                        * VIEWPORT_EXTENTS_MARGIN_FACTOR
                                         * VIEWPORT_EXTENTS_MARGIN_RERENDER_THRESHOLD,
                                 )),
                             ) {
@@ -339,16 +343,15 @@ impl StrokeStore {
         viewport: Aabb,
         image_scale: f64,
     ) {
-        if let (Some(stroke), Some(render_comp)) = (
-            self.stroke_components.get(key),
-            self.render_components.get_mut(key),
-        ) {
+        if let Some(stroke) = self.stroke_components.get(key)
+            && let Some(render_comp) = self.render_components.get_mut(key)
+        {
             match stroke.as_ref() {
                 Stroke::BrushStroke(brushstroke) => {
                     match brushstroke.gen_image_for_last_segments(n_last_segments, image_scale) {
                         Ok(Some(image)) => {
                             #[cfg(feature = "ui")]
-                            match render::Image::images_to_rendernodes([&image]) {
+                            match Image::images_to_rendernodes([&image]) {
                                 Ok(mut rendernodes) => {
                                     render_comp.rendernodes.append(&mut rendernodes);
                                     render_comp.images.push(image);
@@ -403,7 +406,7 @@ impl StrokeStore {
             match images {
                 GeneratedContentImages::Partial { images, viewport } => {
                     #[cfg(feature = "ui")]
-                    match render::Image::images_to_rendernodes(&images) {
+                    match Image::images_to_rendernodes(&images) {
                         Ok(rendernodes) => {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
@@ -424,7 +427,7 @@ impl StrokeStore {
                 }
                 GeneratedContentImages::Full(images) => {
                     #[cfg(feature = "ui")]
-                    match render::Image::images_to_rendernodes(&images) {
+                    match Image::images_to_rendernodes(&images) {
                         Ok(rendernodes) => {
                             render_comp.rendernodes = rendernodes;
                             render_comp.images = images;
@@ -463,7 +466,7 @@ impl StrokeStore {
                 }
                 | GeneratedContentImages::Full(mut images) => {
                     #[cfg(feature = "ui")]
-                    match render::Image::images_to_rendernodes(&images) {
+                    match Image::images_to_rendernodes(&images) {
                         Ok(mut rendernodes) => {
                             render_comp.rendernodes.append(&mut rendernodes);
                             render_comp.images.append(&mut images);
@@ -486,44 +489,36 @@ impl StrokeStore {
 
     /// Draw all strokes on the gtk snapshot.
     #[cfg(feature = "ui")]
-    pub(crate) fn draw_strokes_to_gtk_snapshot(
+    pub(crate) fn draw_stroke_key_to_gtk_snapshot(
         &self,
         snapshot: &gtk4::Snapshot,
-        doc_bounds: Aabb,
-        viewport: Aabb,
+        key: StrokeKey,
     ) {
         use crate::ext::{GdkRGBAExt, GrapheneRectExt};
         use gtk4::{gdk, graphene, prelude::*};
         use rnote_compose::color;
 
-        snapshot.push_clip(&graphene::Rect::from_p2d_aabb(doc_bounds));
+        if let Some(stroke) = self.stroke_components.get(key)
+            && let Some(render_comp) = self.render_components.get(key)
+        {
+            // if the stroke currently does not have a rendering and is will create one,
+            // draw a placeholder filled rect
+            if render_comp.rendernodes.is_empty()
+                && matches!(
+                    render_comp.state,
+                    RenderCompState::Dirty | RenderCompState::BusyRenderingInTask
+                )
+            {
+                snapshot.append_color(
+                    &gdk::RGBA::from_piet_color(color::GNOME_BRIGHTS[1].with_alpha(0.13)),
+                    &graphene::Rect::from_p2d_aabb(stroke.bounds()),
+                );
+            }
 
-        for key in self.stroke_keys_as_rendered_intersecting_bounds(viewport) {
-            if let (Some(stroke), Some(render_comp)) = (
-                self.stroke_components.get(key),
-                self.render_components.get(key),
-            ) {
-                // if the stroke currently does not have a rendering and is will create one,
-                // draw a placeholder filled rect
-                if render_comp.rendernodes.is_empty()
-                    && matches!(
-                        render_comp.state,
-                        RenderCompState::Dirty | RenderCompState::BusyRenderingInTask
-                    )
-                {
-                    snapshot.append_color(
-                        &gdk::RGBA::from_piet_color(color::GNOME_BRIGHTS[1].with_alpha(0.13)),
-                        &graphene::Rect::from_p2d_aabb(stroke.bounds()),
-                    );
-                }
-
-                for rendernode in render_comp.rendernodes.iter() {
-                    snapshot.append_node(rendernode);
-                }
+            for rendernode in render_comp.rendernodes.iter() {
+                snapshot.append_node(rendernode);
             }
         }
-
-        snapshot.pop();
     }
 
     /// Draw the strokes for the given keys on the [piet::RenderContext].
@@ -557,10 +552,10 @@ impl StrokeStore {
         image_scale: f64,
     ) {
         for key in self.stroke_keys_as_rendered_intersecting_bounds(viewport) {
-            if let Some(stroke) = self.stroke_components.get(key) {
-                if let Err(e) = stroke.draw(piet_cx, image_scale) {
-                    error!("Drawing stroke immediate on piet RenderContext failed , Err: {e:?}");
-                }
+            if let Some(stroke) = self.stroke_components.get(key)
+                && let Err(e) = stroke.draw(piet_cx, image_scale)
+            {
+                error!("Drawing stroke immediate on piet RenderContext failed , Err: {e:?}");
             }
         }
     }
@@ -579,12 +574,12 @@ impl StrokeStore {
         let border_widths = 1.0 / engine.camera.total_zoom();
 
         for key in self.keys_sorted_chrono() {
-            if let Some(stroke) = self.stroke_components.get(key) {
+            if let Some(stroke) = self.stroke_components.get(key)
+                && let Some(trash_comp) = self.trash_components.get(key)
+            {
                 // Push opacity for strokes which are normally hidden
-                if let Some(trash_comp) = self.trash_components.get(key) {
-                    if trash_comp.trashed {
-                        snapshot.push_opacity(0.2);
-                    }
+                if trash_comp.trashed {
+                    snapshot.push_opacity(0.2);
                 }
 
                 if let Some(render_comp) = self.render_components.get(key) {
@@ -608,7 +603,7 @@ impl StrokeStore {
                     render_comp.images.iter().for_each(|image| {
                         visual_debug::draw_bounds_to_gtk_snapshot(
                             // a little tightened not to overlap with other bounds
-                            image.rect.bounds().tightened(2.0 * border_widths),
+                            image.rectangle.bounds().tightened(2.0 * border_widths),
                             visual_debug::COLOR_IMAGE_BOUNDS,
                             snapshot,
                             border_widths,
@@ -648,10 +643,10 @@ impl StrokeStore {
                 }
 
                 // Pop Blur and opacity for hidden strokes
-                if let Some(trash_comp) = self.trash_components.get(key) {
-                    if trash_comp.trashed {
-                        snapshot.pop();
-                    }
+                if let Some(trash_comp) = self.trash_components.get(key)
+                    && trash_comp.trashed
+                {
+                    snapshot.pop();
                 }
             }
         }

@@ -10,21 +10,22 @@ pub(crate) use input::reject_pointer_input;
 // Imports
 use crate::boxed::WidgetFlagsBoxed;
 use crate::{RnAppWindow, config, env};
+use chrono::prelude::*;
 use futures::StreamExt;
 use gettextrs::gettext;
 use gtk4::{
     Adjustment, DropTarget, EventControllerKey, EventControllerLegacy, IMMulticontext,
-    PropagationPhase, Scrollable, ScrollablePolicy, Widget, gdk, gio, glib, glib::clone, graphene,
-    prelude::*, subclass::prelude::*,
+    PropagationPhase, Scrollable, ScrollablePolicy, ScrolledWindow, Widget, gdk, gio, glib,
+    glib::clone, graphene, prelude::*, subclass::prelude::*,
 };
 use notify::EventKind;
 use notify::event::{AccessKind, AccessMode, ModifyKind, RenameMode};
 use notify_debouncer_full::notify;
 use once_cell::sync::Lazy;
 use p2d::bounding_volume::Aabb;
+use p2d::math::Vector2;
 use rnote_compose::ext::AabbExt;
 use rnote_compose::penevent::PenState;
-use rnote_engine::Camera;
 use rnote_engine::ext::GraphenePointExt;
 use rnote_engine::ext::GrapheneRectExt;
 use rnote_engine::{Engine, WidgetFlags};
@@ -32,11 +33,14 @@ use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::path::Path;
 use std::time::Duration;
 use tracing::{debug, error, warn};
+use uuid::Uuid;
 
 #[derive(Debug, Default)]
 struct Connections {
     hadjustment: Option<glib::SignalHandlerId>,
     vadjustment: Option<glib::SignalHandlerId>,
+    hadjustment_upper: Option<glib::SignalHandlerId>,
+    vadjustment_upper: Option<glib::SignalHandlerId>,
     tab_page_output_file: Option<glib::Binding>,
     tab_page_unsaved_changes: Option<glib::Binding>,
     tab_page_invalidate_thumbnail: Option<glib::SignalHandlerId>,
@@ -57,9 +61,12 @@ mod imp {
 
     #[derive(Debug)]
     pub(crate) struct RnCanvas {
+        pub(super) id: Uuid,
+        pub(super) timestamp: DateTime<Utc>,
         pub(super) connections: RefCell<Connections>,
         pub(crate) hadjustment: RefCell<Option<Adjustment>>,
         pub(crate) vadjustment: RefCell<Option<Adjustment>>,
+        pub(crate) workaround_kinetic_scrolling_pending: Cell<bool>,
         pub(crate) hscroll_policy: Cell<ScrollablePolicy>,
         pub(crate) vscroll_policy: Cell<ScrollablePolicy>,
         pub(crate) regular_cursor_icon_name: RefCell<String>,
@@ -80,12 +87,14 @@ mod imp {
         pub(crate) output_file: RefCell<Option<gio::File>>,
         pub(crate) output_file_watcher_task: RefCell<Option<glib::JoinHandle<()>>>,
         pub(crate) output_file_modified_toast_singleton: glib::WeakRef<adw::Toast>,
+        pub(crate) locked_tool_toast_singleton: glib::WeakRef<adw::Toast>,
         pub(crate) output_file_expect_write: Cell<bool>,
         pub(crate) save_in_progress: Cell<bool>,
         pub(crate) unsaved_changes: Cell<bool>,
         pub(crate) empty: Cell<bool>,
         pub(crate) touch_drawing: Cell<bool>,
         pub(crate) show_drawing_cursor: Cell<bool>,
+        pub(crate) text_input_enabled: Cell<bool>,
 
         pub(crate) last_export_dir: RefCell<Option<gio::File>>,
     }
@@ -150,10 +159,13 @@ mod imp {
             let engine = Engine::default();
 
             Self {
+                id: Uuid::new_v4(),
+                timestamp: chrono::Utc::now(),
                 connections: RefCell::new(Connections::default()),
 
                 hadjustment: RefCell::new(None),
                 vadjustment: RefCell::new(None),
+                workaround_kinetic_scrolling_pending: Cell::new(false),
                 hscroll_policy: Cell::new(ScrollablePolicy::Minimum),
                 vscroll_policy: Cell::new(ScrollablePolicy::Minimum),
                 regular_cursor: RefCell::new(regular_cursor),
@@ -175,12 +187,14 @@ mod imp {
                 output_file_watcher_task: RefCell::new(None),
                 // is automatically updated whenever the output file changes.
                 output_file_modified_toast_singleton: glib::WeakRef::new(),
+                locked_tool_toast_singleton: glib::WeakRef::new(),
                 output_file_expect_write: Cell::new(false),
                 save_in_progress: Cell::new(false),
                 unsaved_changes: Cell::new(false),
                 empty: Cell::new(true),
                 touch_drawing: Cell::new(false),
                 show_drawing_cursor: Cell::new(false),
+                text_input_enabled: Cell::new(false),
 
                 last_export_dir: RefCell::new(None),
             }
@@ -470,8 +484,8 @@ mod imp {
                         parent
                             .compute_point(&*obj, &graphene::Point::zero())
                             .unwrap()
-                            .to_na_point(),
-                        na::point![f64::from(parent.width()), f64::from(parent.height())],
+                            .to_p2d_vec(),
+                        Vector2::new(parent.width() as f64, parent.height() as f64),
                     )
                 } else {
                     obj.bounds()
@@ -501,20 +515,26 @@ mod imp {
 
             // Pointer controller
             let pen_state = Cell::new(PenState::Up);
+            let stylus_active = Cell::new(false);
             self.pointer_controller.connect_event(clone!(
                 #[strong]
                 pen_state,
+                #[strong]
+                stylus_active,
                 #[weak(rename_to=canvas)]
                 obj,
                 #[upgrade_or]
                 glib::Propagation::Proceed,
                 move |_, event| {
-                    let (propagation, new_state) = super::input::handle_pointer_controller_event(
-                        &canvas,
-                        event,
-                        pen_state.get(),
-                    );
+                    let (propagation, new_state, new_stylus_active) =
+                        super::input::handle_pointer_controller_event(
+                            &canvas,
+                            event,
+                            pen_state.get(),
+                            stylus_active.get(),
+                        );
                     pen_state.set(new_state);
+                    stylus_active.set(new_stylus_active);
                     propagation
                 }
             ));
@@ -550,99 +570,169 @@ mod imp {
 
         fn set_hadjustment_prop(&self, hadj: Option<Adjustment>) {
             let obj = self.obj();
+            let scroller = obj
+                .parent()
+                .and_then(|parent| parent.downcast::<ScrolledWindow>().ok());
 
-            let hadj_value = self
-                .hadjustment
-                .borrow()
-                .as_ref()
-                .map(|adj| adj.value())
-                .unwrap_or(-Camera::OVERSHOOT_HORIZONTAL);
-            let vadj_value = self
-                .vadjustment
-                .borrow()
-                .as_ref()
-                .map(|adj| adj.value())
-                .unwrap_or(-Camera::OVERSHOOT_VERTICAL);
             let widget_size = obj.widget_size();
-            let offset_mins_maxs = obj.engine_ref().camera_offset_mins_maxs();
+            let offset = obj.engine_ref().camera.offset();
+
+            let (surface_mins, surface_maxs) = obj.engine_ref().camera_surface_mins_maxs();
+            let adjustment_maxs =
+                super::RnCanvas::surface_to_adjustment(surface_maxs, surface_mins);
+            let adjustment_value = super::RnCanvas::surface_to_adjustment(offset, surface_mins);
 
             if let Some(signal_id) = self.connections.borrow_mut().hadjustment.take() {
                 let old_adj = self.hadjustment.borrow().as_ref().unwrap().clone();
                 old_adj.disconnect(signal_id);
             }
+            if let Some(signal_id) = self.connections.borrow_mut().hadjustment_upper.take() {
+                let old_adj = self.hadjustment.borrow().as_ref().unwrap().clone();
+                old_adj.disconnect(signal_id);
+            }
 
             if let Some(ref hadj) = hadj {
+                let upper_signal_id = hadj.connect_notify_local(
+                    Some("upper"),
+                    clone!(
+                        #[weak(rename_to=canvas)]
+                        obj,
+                        #[strong]
+                        scroller,
+                        move |_adj: &Adjustment, _| {
+                            // restore kinetic scrolling after the canvas has been resized,
+                            // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
+                            canvas.workaround_restore_kinetic_scrolling(scroller.as_ref());
+                        }
+                    ),
+                );
+
                 let signal_id = hadj.connect_value_changed(clone!(
                     #[weak(rename_to=canvas)]
                     obj,
-                    move |_| {
-                        // this triggers a canvaslayout allocate() call,
-                        // where the camera and content rendering is updated based on some conditions
-                        canvas.queue_resize();
+                    #[strong]
+                    scroller,
+                    move |hadj_signal| {
+                        // Apply scroll input from adjustment to camera
+                        let (surface_mins, _) = canvas.engine_ref().camera_surface_mins_maxs();
+                        let offset = canvas.engine_ref().camera.offset();
+
+                        let new_offset = Vector2::new(
+                            super::RnCanvas::adjustment_to_surface(
+                                hadj_signal.value(),
+                                surface_mins.x,
+                            ),
+                            offset.y,
+                        );
+
+                        let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
+
+                        if widget_flags.resize {
+                            // disable kinetic scrolling when the canvas is about to resize (i.e. when it was expanded),
+                            // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
+                            canvas.workaround_disable_kinetic_scrolling(scroller.as_ref());
+                        }
+
+                        canvas.emit_handle_widget_flags(widget_flags);
                     }
                 ));
 
                 self.connections.borrow_mut().hadjustment.replace(signal_id);
+                self.connections
+                    .borrow_mut()
+                    .hadjustment_upper
+                    .replace(upper_signal_id);
             }
             self.hadjustment.replace(hadj);
 
-            obj.configure_adjustments(
-                widget_size,
-                offset_mins_maxs,
-                na::vector![hadj_value, vadj_value],
-            );
+            obj.configure_adjustments(widget_size, adjustment_maxs, adjustment_value);
         }
 
         fn set_vadjustment_prop(&self, vadj: Option<Adjustment>) {
             let obj = self.obj();
+            let scroller = obj
+                .parent()
+                .and_then(|parent| parent.downcast::<ScrolledWindow>().ok());
 
-            let hadj_value = self
-                .hadjustment
-                .borrow()
-                .as_ref()
-                .map(|adj| adj.value())
-                .unwrap_or(-Camera::OVERSHOOT_HORIZONTAL);
-            let vadj_value = self
-                .vadjustment
-                .borrow()
-                .as_ref()
-                .map(|adj| adj.value())
-                .unwrap_or(-Camera::OVERSHOOT_VERTICAL);
             let widget_size = obj.widget_size();
-            let offset_mins_maxs = obj.engine_ref().camera_offset_mins_maxs();
+            let offset = obj.engine_ref().camera.offset();
+
+            let (surface_mins, surface_maxs) = obj.engine_ref().camera_surface_mins_maxs();
+            let adjustment_maxs =
+                super::RnCanvas::surface_to_adjustment(surface_maxs, surface_mins);
+            let adjustment_value = super::RnCanvas::surface_to_adjustment(offset, surface_mins);
 
             if let Some(signal_id) = self.connections.borrow_mut().vadjustment.take() {
                 let old_adj = self.vadjustment.borrow().as_ref().unwrap().clone();
                 old_adj.disconnect(signal_id);
             }
+            if let Some(signal_id) = self.connections.borrow_mut().vadjustment_upper.take() {
+                let old_adj = self.vadjustment.borrow().as_ref().unwrap().clone();
+                old_adj.disconnect(signal_id);
+            }
 
             if let Some(ref vadj) = vadj {
+                let upper_signal_id = vadj.connect_notify_local(
+                    Some("upper"),
+                    clone!(
+                        #[weak(rename_to=canvas)]
+                        obj,
+                        #[strong]
+                        scroller,
+                        move |_adj: &Adjustment, _| {
+                            // restore kinetic scrolling after the canvas has been resized,
+                            // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
+                            canvas.workaround_restore_kinetic_scrolling(scroller.as_ref());
+                        }
+                    ),
+                );
+
                 let signal_id = vadj.connect_value_changed(clone!(
                     #[weak(rename_to=canvas)]
                     obj,
-                    move |_| {
-                        // this triggers a canvaslayout allocate() call,
-                        // where the camera and content rendering is updated based on some conditions
-                        canvas.queue_resize();
+                    #[strong]
+                    scroller,
+                    move |vadj_signal| {
+                        // Apply scroll input from adjustment to camera
+                        let (surface_mins, _) = canvas.engine_ref().camera_surface_mins_maxs();
+                        let offset = canvas.engine_ref().camera.offset();
+
+                        let new_offset = Vector2::new(
+                            offset.x,
+                            super::RnCanvas::adjustment_to_surface(
+                                vadj_signal.value(),
+                                surface_mins.y,
+                            ),
+                        );
+
+                        let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
+
+                        if widget_flags.resize {
+                            // disable kinetic scrolling when the canvas is about to resize (i.e. when it was expanded),
+                            // workaround for https://gitlab.gnome.org/GNOME/gtk/-/issues/1494
+                            canvas.workaround_disable_kinetic_scrolling(scroller.as_ref());
+                        }
+
+                        canvas.emit_handle_widget_flags(widget_flags);
                     }
                 ));
 
                 self.connections.borrow_mut().vadjustment.replace(signal_id);
+                self.connections
+                    .borrow_mut()
+                    .vadjustment_upper
+                    .replace(upper_signal_id);
             }
             self.vadjustment.replace(vadj);
 
-            obj.configure_adjustments(
-                widget_size,
-                offset_mins_maxs,
-                na::vector![hadj_value, vadj_value],
-            );
+            obj.configure_adjustments(widget_size, adjustment_maxs, adjustment_value);
         }
     }
 }
 
 glib::wrapper! {
     pub(crate) struct RnCanvas(ObjectSubclass<imp::RnCanvas>)
-        @extends gtk4::Widget,
+        @extends Widget,
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget, gtk4::Scrollable;
 }
 
@@ -691,6 +781,9 @@ impl RnCanvas {
     }
 
     #[allow(unused)]
+    /// Sets the internal output file of the canvas, note that this will
+    /// cause the file watcher task to either be stopped if `output_file` is
+    /// set to `None` or be replaced if set to `Some(...)`.
     pub(crate) fn set_output_file(&self, output_file: Option<gio::File>) {
         self.set_property("output-file", output_file.to_value());
     }
@@ -791,20 +884,34 @@ impl RnCanvas {
             .unwrap()
     }
 
+    #[inline]
+    pub(crate) fn surface_to_adjustment<T>(offset: T, surface_min: T) -> T
+    where
+        T: std::ops::Sub<Output = T>,
+    {
+        offset - surface_min
+    }
+
+    #[inline]
+    pub(crate) fn adjustment_to_surface<T>(offset: T, surface_min: T) -> T
+    where
+        T: std::ops::Add<Output = T>,
+    {
+        offset + surface_min
+    }
+
     pub(crate) fn configure_adjustments(
         &self,
-        widget_size: na::Vector2<f64>,
-        offset_mins_maxs: (na::Vector2<f64>, na::Vector2<f64>),
-        offset: na::Vector2<f64>,
+        widget_size: Vector2,
+        adjustment_upper: Vector2,
+        adjustment_value: Vector2,
     ) {
-        let (offset_mins, offset_maxs) = offset_mins_maxs;
-
         if let Some(hadj) = self.hadjustment() {
             hadj.configure(
                 // This gets clamped to the lower and upper values
-                offset[0],
-                offset_mins[0],
-                offset_maxs[0],
+                adjustment_value[0],
+                0.0,
+                adjustment_upper[0].max(widget_size[0]),
                 0.1 * widget_size[0],
                 0.9 * widget_size[0],
                 widget_size[0],
@@ -814,9 +921,9 @@ impl RnCanvas {
         if let Some(vadj) = self.vadjustment() {
             vadj.configure(
                 // This gets clamped to the lower and upper values
-                offset[1],
-                offset_mins[1],
-                offset_maxs[1],
+                adjustment_value[1],
+                0.0,
+                adjustment_upper[1].max(widget_size[1]),
                 0.1 * widget_size[1],
                 0.9 * widget_size[1],
                 widget_size[1],
@@ -826,17 +933,39 @@ impl RnCanvas {
         self.queue_resize();
     }
 
-    pub(crate) fn widget_size(&self) -> na::Vector2<f64> {
-        na::vector![self.width() as f64, self.height() as f64]
+    pub(crate) fn workaround_disable_kinetic_scrolling(&self, scroller: Option<&ScrolledWindow>) {
+        // Only intervene when kinetic scrolling is currently enabled.
+        // If we disable it here, record that this workaround changed the state using the pending flag.
+        if let Some(scroller) = scroller
+            && scroller.is_kinetic_scrolling()
+        {
+            scroller.set_kinetic_scrolling(false);
+            self.imp().workaround_kinetic_scrolling_pending.set(true);
+        }
+    }
+
+    pub(crate) fn workaround_restore_kinetic_scrolling(&self, scroller: Option<&ScrolledWindow>) {
+        // The pending flag is set to true only if we disabled kinetic scrolling before.
+        // This avoids forcing kinetic scrolling on for scrollers that started with it being disabled.
+        if self.imp().workaround_kinetic_scrolling_pending.get()
+            && let Some(scroller) = scroller
+        {
+            scroller.set_kinetic_scrolling(true);
+            self.imp().workaround_kinetic_scrolling_pending.set(false);
+        }
+    }
+
+    pub(crate) fn widget_size(&self) -> Vector2 {
+        Vector2::new(self.width() as f64, self.height() as f64)
     }
 
     /// Immutable borrow of the engine.
-    pub(crate) fn engine_ref(&self) -> Ref<Engine> {
+    pub(crate) fn engine_ref(&self) -> Ref<'_, Engine> {
         self.imp().engine.borrow()
     }
 
     /// Mutable borrow of the engine.
-    pub(crate) fn engine_mut(&self) -> RefMut<Engine> {
+    pub(crate) fn engine_mut(&self) -> RefMut<'_, Engine> {
         self.imp().engine.borrow_mut()
     }
 
@@ -851,15 +980,40 @@ impl RnCanvas {
         }
     }
 
-    pub(crate) fn set_text_preprocessing(&self, enable: bool) {
-        if enable {
+    pub(crate) fn enable_text_input(&self, text_input: bool) {
+        if self.imp().text_input_enabled.get() == text_input {
+            return;
+        }
+
+        self.imp().text_input_enabled.set(text_input);
+
+        if text_input {
+            self.imp()
+                .key_controller_im_context
+                .set_client_widget(Some(self));
+
             self.imp()
                 .key_controller
                 .set_im_context(Some(&self.imp().key_controller_im_context));
+
+            // if the canvas already has focus, the key controller won't emit focus-in event, so emit it manually
+            if self.has_focus() {
+                self.imp().key_controller_im_context.focus_in();
+            }
         } else {
+            // flush any pending composition before detaching
+            self.imp().key_controller_im_context.reset();
+            // Focus must be removed so that the IME context can unregister its window message filter.
+            // On Windows, failing to do so causes a crash when switching from the Typewriter to the pen tool.
+            self.imp().key_controller_im_context.focus_out();
+
             self.imp()
                 .key_controller
                 .set_im_context(None::<&IMMulticontext>);
+
+            self.imp()
+                .key_controller_im_context
+                .set_client_widget(None::<&Widget>);
         }
     }
 
@@ -905,6 +1059,16 @@ impl RnCanvas {
                     .unwrap_or_else(|| gettext("- invalid folder path -"))
             })
             .unwrap_or_else(|| OUTPUT_FILE_NEW_SUBTITLE.to_string())
+    }
+
+    /// The name of the file that should be used when the document is saved as draft.
+    pub(crate) fn draft_file_name(&self) -> String {
+        let imp = self.imp();
+        format!(
+            "{}-draft-{}.rnote",
+            imp.timestamp.format("%Y-%m-%dT%H_%M_%S"),
+            imp.id
+        )
     }
 
     pub(crate) fn clear_output_file_watcher(&self) {
@@ -1008,6 +1172,13 @@ impl RnCanvas {
                     if !crate::utils::paths_abs_eq(file_path, event_path).unwrap_or(false) {
                         return;
                     }
+                    if canvas.output_file_expect_write() {
+                        // On macOS, atomic file saving sometimes leads to receiving two `Modify(Name(Any))` events instead
+                        // of one `Modify(Name(From))` event followed by a `Modify(Name(To))` event. Thus, the debouncer
+                        // cannot correctly interpret these as part of an atomic save and will cause issues (too long to
+                        // explain here in detail unfortunately). See https://github.com/flxzt/rnote/pull/1678 for more info.
+                        return;
+                    }
                     canvas.set_unsaved_changes(true);
                     canvas.set_output_file(None);
                     appwindow.overlays().dispatch_toast_text(
@@ -1020,6 +1191,11 @@ impl RnCanvas {
                         return;
                     };
                     if !crate::utils::paths_abs_eq(file_path, event_path).unwrap_or(false) {
+                        return;
+                    }
+                    if canvas.output_file_expect_write() {
+                        // Atomic save operations replace the file by temporarily removing or overwriting
+                        // the original file's data/metadata, generating a Remove event. We should ignore these.
                         return;
                     }
                     canvas.set_unsaved_changes(true);
@@ -1086,6 +1262,11 @@ impl RnCanvas {
                         parent_path.display()
                     );
                 }
+                debug!(
+                    "Started watching directory '{}', targetting the file '{:?}'",
+                    parent_path.display(),
+                    file_path.file_name().map(|f| f.display())
+                );
                 while let Some(res) = rx.next().await {
                     match res {
                         Ok(events) => {
@@ -1225,8 +1406,12 @@ impl RnCanvas {
             #[upgrade_or]
             false,
             move |_, value, x, y| {
-                let pos =
-                    (canvas.engine_ref().camera.transform().inverse() * na::point![x, y]).coords;
+                let pos = canvas
+                    .engine_ref()
+                    .camera
+                    .transform()
+                    .inverse()
+                    .transform_point2(Vector2::new(x, y));
                 let mut accept_drop = false;
 
                 if value.is::<gio::File>() {
@@ -1473,8 +1658,8 @@ impl RnCanvas {
 
     pub(crate) fn bounds(&self) -> Aabb {
         Aabb::new_positive(
-            na::point![0.0, 0.0],
-            na::point![f64::from(self.width()), f64::from(self.height())],
+            Vector2::ZERO,
+            Vector2::new(self.width() as f64, self.height() as f64),
         )
     }
 }

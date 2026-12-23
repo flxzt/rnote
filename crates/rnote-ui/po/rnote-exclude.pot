@@ -1,0 +1,7 @@
+# Messages that must not be extracted as translatable strings.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "@DESKTOP_FILE_NAME_ENTRY@"
+msgstr ""

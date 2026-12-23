@@ -6,13 +6,14 @@ use crate::{
 use adw::{prelude::*, subclass::prelude::*};
 use gettextrs::gettext;
 use gtk4::{
-    Button, CompositeTemplate, ListBox, MenuButton, Popover, StringList, glib, glib::clone,
+    Button, CompositeTemplate, MenuButton, Popover, StringList, ToggleButton, Widget, glib,
+    glib::clone,
 };
 use num_traits::cast::ToPrimitive;
 use rnote_compose::builders::ShapeBuilderType;
 use rnote_compose::constraints::ConstraintRatio;
 use rnote_compose::style::rough::roughoptions::FillStyle;
-use rnote_compose::style::smooth::SmoothOptions;
+use rnote_compose::style::smooth::{LineCap, LineStyle, SmoothOptions};
 use rnote_engine::pens::pensconfig::ShaperConfig;
 use rnote_engine::pens::pensconfig::shaperconfig::ShaperStyle;
 
@@ -23,27 +24,40 @@ mod imp {
     #[template(resource = "/com/github/flxzt/rnote/ui/penssidebar/shaperpage.ui")]
     pub(crate) struct RnShaperPage {
         #[template_child]
-        pub(crate) shaperstyle_menubutton: TemplateChild<MenuButton>,
+        pub(crate) shapebuildertype_menubutton: TemplateChild<MenuButton>,
         #[template_child]
-        pub(crate) shaperstyle_listbox: TemplateChild<ListBox>,
+        pub(crate) shapebuildertype_popover: TemplateChild<Popover>,
         #[template_child]
-        pub(crate) shaperstyle_smooth_row: TemplateChild<adw::ActionRow>,
+        pub(crate) shapebuildertype_popover_close_button: TemplateChild<Button>,
         #[template_child]
-        pub(crate) shaperstyle_rough_row: TemplateChild<adw::ActionRow>,
+        pub(crate) shapebuildertype_picker: TemplateChild<RnGroupedIconPicker>,
+
         #[template_child]
         pub(crate) shapeconfig_menubutton: TemplateChild<MenuButton>,
+        #[template_child]
+        pub(crate) shapeconfig_popover: TemplateChild<Popover>,
+        #[template_child]
+        pub(crate) shapeconfig_popover_close_button: TemplateChild<Button>,
+        #[template_child]
+        pub(crate) shaperstyle_smooth_toggle: TemplateChild<ToggleButton>,
+        #[template_child]
+        pub(crate) shaperstyle_rough_toggle: TemplateChild<ToggleButton>,
+        #[template_child]
+        pub(crate) highlight_mode_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub(crate) highlight_opacity_row: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub(crate) smoothstyle_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub(crate) smoothstyle_line_cap_row: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub(crate) smoothstyle_line_style_row: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub(crate) roughstyle_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub(crate) roughstyle_fillstyle_row: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub(crate) roughstyle_hachure_angle_row: TemplateChild<adw::SpinRow>,
-        #[template_child]
-        pub(crate) stroke_width_picker: TemplateChild<RnStrokeWidthPicker>,
-        #[template_child]
-        pub(crate) shapebuildertype_menubutton: TemplateChild<MenuButton>,
-        #[template_child]
-        pub(crate) shapebuildertype_picker: TemplateChild<RnGroupedIconPicker>,
-        #[template_child]
-        pub(crate) constraint_menubutton: TemplateChild<MenuButton>,
         #[template_child]
         pub(crate) constraint_enabled_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
@@ -52,29 +66,22 @@ mod imp {
         pub(crate) constraint_three_to_two_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub(crate) constraint_golden_row: TemplateChild<adw::SwitchRow>,
+
         #[template_child]
-        pub(crate) shaperstyle_popover: TemplateChild<Popover>,
+        pub(crate) stroke_width_picker: TemplateChild<RnStrokeWidthPicker>,
+
+        // tabbed shape popover properties
         #[template_child]
-        pub(crate) shaperstyle_popover_close_button: TemplateChild<Button>,
+        pub(crate) stack: TemplateChild<adw::ViewStack>,
         #[template_child]
-        pub(crate) shapeconfig_popover: TemplateChild<Popover>,
-        #[template_child]
-        pub(crate) shapeconfig_popover_close_button: TemplateChild<Button>,
-        #[template_child]
-        pub(crate) shapebuildertype_popover: TemplateChild<Popover>,
-        #[template_child]
-        pub(crate) shapebuildertype_popover_close_button: TemplateChild<Button>,
-        #[template_child]
-        pub(crate) constraint_popover: TemplateChild<Popover>,
-        #[template_child]
-        pub(crate) constraint_popover_close_button: TemplateChild<Button>,
+        pub(crate) switcher_bar: TemplateChild<adw::ViewSwitcherBar>,
     }
 
     #[glib::object_subclass]
     impl ObjectSubclass for RnShaperPage {
         const NAME: &'static str = "RnShaperPage";
         type Type = super::RnShaperPage;
-        type ParentType = gtk4::Widget;
+        type ParentType = Widget;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
@@ -103,7 +110,8 @@ mod imp {
 
 glib::wrapper! {
     pub(crate) struct RnShaperPage(ObjectSubclass<imp::RnShaperPage>)
-        @extends gtk4::Widget;
+        @extends Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
 }
 
 impl Default for RnShaperPage {
@@ -117,10 +125,6 @@ impl RnShaperPage {
         glib::Object::new()
     }
 
-    pub(crate) fn shaperstyle_menubutton(&self) -> MenuButton {
-        self.imp().shaperstyle_menubutton.get()
-    }
-
     pub(crate) fn shapeconfig_menubutton(&self) -> MenuButton {
         self.imp().shapeconfig_menubutton.get()
     }
@@ -129,24 +133,55 @@ impl RnShaperPage {
         self.imp().shapebuildertype_menubutton.get()
     }
 
-    pub(crate) fn constraint_menubutton(&self) -> MenuButton {
-        self.imp().constraint_menubutton.get()
-    }
-
     pub(crate) fn shaper_style(&self) -> Option<ShaperStyle> {
-        ShaperStyle::try_from(self.imp().shaperstyle_listbox.selected_row()?.index() as u32).ok()
+        if self.imp().shaperstyle_smooth_toggle.is_active() {
+            Some(ShaperStyle::Smooth)
+        } else if self.imp().shaperstyle_rough_toggle.is_active() {
+            Some(ShaperStyle::Rough)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn set_shaper_style(&self, style: ShaperStyle) {
         match style {
-            ShaperStyle::Smooth => self
-                .imp()
-                .shaperstyle_listbox
-                .select_row(Some(&*self.imp().shaperstyle_smooth_row)),
-            ShaperStyle::Rough => self
-                .imp()
-                .shaperstyle_listbox
-                .select_row(Some(&*self.imp().shaperstyle_rough_row)),
+            ShaperStyle::Smooth => self.imp().shaperstyle_smooth_toggle.set_active(true),
+            ShaperStyle::Rough => self.imp().shaperstyle_rough_toggle.set_active(true),
+        }
+    }
+
+    fn apply_shaper_style_selection(&self, appwindow: &RnAppWindow, shaper_style: ShaperStyle) {
+        appwindow
+            .engine_config()
+            .write()
+            .pens_config
+            .shaper_config
+            .style = shaper_style;
+        self.stroke_width_picker().deselect_setters();
+
+        match shaper_style {
+            ShaperStyle::Smooth => {
+                let stroke_width = appwindow
+                    .engine_config()
+                    .read()
+                    .pens_config
+                    .shaper_config
+                    .smooth_options
+                    .stroke_width;
+                let page = self.imp();
+                page.stroke_width_picker.set_stroke_width(stroke_width);
+            }
+            ShaperStyle::Rough => {
+                let stroke_width = appwindow
+                    .engine_config()
+                    .read()
+                    .pens_config
+                    .shaper_config
+                    .rough_options
+                    .stroke_width;
+                let page = self.imp();
+                page.stroke_width_picker.set_stroke_width(stroke_width);
+            }
         }
     }
 
@@ -159,6 +194,14 @@ impl RnShaperPage {
         self.imp()
             .shapebuildertype_picker
             .set_picked(Some(builder_type.to_icon_name()));
+    }
+
+    pub(crate) fn smoothstyle_line_cap(&self) -> LineCap {
+        LineCap::try_from(self.imp().smoothstyle_line_cap_row.get().selected()).unwrap()
+    }
+
+    pub(crate) fn smoothstyle_line_style(&self) -> LineStyle {
+        LineStyle::try_from(self.imp().smoothstyle_line_style_row.get().selected()).unwrap()
     }
 
     pub(crate) fn roughstyle_fillstyle(&self) -> FillStyle {
@@ -180,19 +223,10 @@ impl RnShaperPage {
 
     pub(crate) fn init(&self, appwindow: &RnAppWindow) {
         let imp = self.imp();
-        let shaperstyle_popover = imp.shaperstyle_popover.get();
         let shapeconfig_popover = imp.shapeconfig_popover.get();
         let shapebuildertype_popover = imp.shapebuildertype_popover.get();
-        let constraint_popover = imp.constraint_popover.get();
 
         // Popovers
-        imp.shaperstyle_popover_close_button.connect_clicked(clone!(
-            #[weak]
-            shaperstyle_popover,
-            move |_| {
-                shaperstyle_popover.popdown();
-            }
-        ));
         imp.shapeconfig_popover_close_button.connect_clicked(clone!(
             #[weak]
             shapeconfig_popover,
@@ -200,6 +234,7 @@ impl RnShaperPage {
                 shapeconfig_popover.popdown();
             }
         ));
+
         imp.shapebuildertype_popover_close_button
             .connect_clicked(clone!(
                 #[weak]
@@ -208,13 +243,6 @@ impl RnShaperPage {
                     shapebuildertype_popover.popdown();
                 }
             ));
-        imp.constraint_popover_close_button.connect_clicked(clone!(
-            #[weak]
-            constraint_popover,
-            move |_| {
-                constraint_popover.popdown();
-            }
-        ));
 
         // Stroke width
         imp.stroke_width_picker.spinbutton().set_range(
@@ -241,13 +269,15 @@ impl RnShaperPage {
 
                     match shaper_style {
                         ShaperStyle::Smooth => {
-                            appwindow
+                            let smooth_options: &mut SmoothOptions = &mut appwindow
                                 .engine_config()
                                 .write()
                                 .pens_config
                                 .shaper_config
-                                .smooth_options
-                                .stroke_width = stroke_width;
+                                .smooth_options;
+
+                            smooth_options.stroke_width = stroke_width;
+                            smooth_options.update_piet_stroke_style();
                         }
                         ShaperStyle::Rough => {
                             appwindow
@@ -264,61 +294,127 @@ impl RnShaperPage {
         );
 
         // Shaper style
-        imp.shaperstyle_listbox.connect_row_selected(clone!(
+        imp.shaperstyle_smooth_toggle.connect_toggled(clone!(
             #[weak(rename_to=shaperpage)]
             self,
             #[weak]
             appwindow,
-            move |_, _| {
-                if let Some(shaper_style) = shaperpage.shaper_style() {
+            move |toggle| {
+                if !toggle.is_active() {
+                    return;
+                }
+
+                let Some(shaper_style) = shaperpage.shaper_style() else {
+                    return;
+                };
+
+                shaperpage.apply_shaper_style_selection(&appwindow, shaper_style);
+            }
+        ));
+
+        imp.shaperstyle_rough_toggle.connect_toggled(clone!(
+            #[weak(rename_to=shaperpage)]
+            self,
+            #[weak]
+            appwindow,
+            move |toggle| {
+                if !toggle.is_active() {
+                    return;
+                }
+
+                let Some(shaper_style) = shaperpage.shaper_style() else {
+                    return;
+                };
+
+                shaperpage.apply_shaper_style_selection(&appwindow, shaper_style);
+            }
+        ));
+
+        // Highlighter options
+        imp.highlight_mode_row.connect_active_notify(clone!(
+            #[weak]
+            appwindow,
+            move |row| {
+                appwindow
+                    .engine_config()
+                    .write()
+                    .pens_config
+                    .shaper_config
+                    .highlight_mode = row.is_active();
+            }
+        ));
+
+        imp.highlight_opacity_row.connect_changed(clone!(
+            #[weak]
+            appwindow,
+            move |row| {
+                appwindow
+                    .engine_config()
+                    .write()
+                    .pens_config
+                    .shaper_config
+                    .highlight_opacity = row.value().round() / 100.0;
+            }
+        ));
+
+        // Smooth style
+        // Line cap
+        imp.smoothstyle_line_cap_row
+            .get()
+            .connect_selected_notify(clone!(
+                #[weak(rename_to=shaperpage)]
+                self,
+                #[weak]
+                appwindow,
+                move |_| {
+                    let line_cap = shaperpage.smoothstyle_line_cap();
+
+                    // If the user has selected a straight line cap while the line style was dotted, then we update the line style to be straight
+                    if line_cap == LineCap::Straight
+                        && shaperpage.smoothstyle_line_style().is_dotted()
+                    {
+                        shaperpage
+                            .imp()
+                            .smoothstyle_line_style_row
+                            .set_selected(LineStyle::Solid.to_u32().unwrap())
+                    }
                     appwindow
                         .engine_config()
                         .write()
                         .pens_config
                         .shaper_config
-                        .style = shaper_style;
-                    shaperpage.stroke_width_picker().deselect_setters();
-
-                    match shaper_style {
-                        ShaperStyle::Smooth => {
-                            let stroke_width = appwindow
-                                .engine_config()
-                                .write()
-                                .pens_config
-                                .shaper_config
-                                .smooth_options
-                                .stroke_width;
-                            shaperpage
-                                .imp()
-                                .stroke_width_picker
-                                .set_stroke_width(stroke_width);
-                            shaperpage
-                                .imp()
-                                .shaperstyle_menubutton
-                                .set_icon_name("pen-shaper-style-smooth-symbolic");
-                        }
-                        ShaperStyle::Rough => {
-                            let stroke_width = appwindow
-                                .engine_config()
-                                .write()
-                                .pens_config
-                                .shaper_config
-                                .rough_options
-                                .stroke_width;
-
-                            shaperpage
-                                .imp()
-                                .stroke_width_picker
-                                .set_stroke_width(stroke_width);
-                            shaperpage
-                                .imp()
-                                .shaperstyle_menubutton
-                                .set_icon_name("pen-shaper-style-rough-symbolic");
-                        }
-                    }
+                        .smooth_options
+                        .update_line_cap(line_cap);
                 }
-            }
-        ));
+            ));
+
+        // Line style
+        imp.smoothstyle_line_style_row
+            .get()
+            .connect_selected_notify(clone!(
+                #[weak(rename_to=shaperpage)]
+                self,
+                #[weak]
+                appwindow,
+                move |_| {
+                    let line_style = shaperpage.smoothstyle_line_style();
+
+                    // If the user has selected a dotted line style, then we update the line cap to be rounded
+                    if line_style.is_dotted() {
+                        shaperpage
+                            .imp()
+                            .smoothstyle_line_cap_row
+                            .set_selected(LineCap::Rounded.to_u32().unwrap());
+                    }
+                    appwindow
+                        .engine_config()
+                        .write()
+                        .pens_config
+                        .shaper_config
+                        .smooth_options
+                        .update_line_style(line_style);
+                }
+            ));
 
         // Rough style
         // Fill style
@@ -375,8 +471,8 @@ impl RnShaperPage {
                 #[weak]
                 appwindow,
                 move |picker, _| {
-                    if let (Some(buildertype), Some(icon_name)) =
-                        (shaperpage.shapebuildertype(), picker.picked())
+                    if let Some(buildertype) = shaperpage.shapebuildertype()
+                        && let Some(icon_name) = picker.picked()
                     {
                         appwindow
                             .engine_config()
@@ -521,12 +617,24 @@ impl RnShaperPage {
         // builder type
         self.set_shapebuildertype(shaper_config.builder_type);
 
+        // Smooth style
+        imp.smoothstyle_line_cap_row
+            .set_selected(shaper_config.smooth_options.line_cap.to_u32().unwrap());
+        imp.smoothstyle_line_style_row
+            .set_selected(shaper_config.smooth_options.line_style.to_u32().unwrap());
+
         // Rough style
         self.set_roughstyle_fillstyle(shaper_config.rough_options.fill_style);
         imp.roughstyle_hachure_angle_row
             .set_value(shaper_config.rough_options.hachure_angle.to_degrees());
 
-        // constraints
+        // Highlighter opacity
+        imp.highlight_mode_row
+            .set_active(shaper_config.highlight_mode);
+        imp.highlight_opacity_row
+            .set_value((shaper_config.highlight_opacity * 100.0).round());
+
+        // Constraints
         imp.constraint_enabled_row
             .set_active(shaper_config.constraints.enabled);
         imp.constraint_one_to_one_row.set_active(

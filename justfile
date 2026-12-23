@@ -6,10 +6,10 @@ log_level := "debug"
 build_folder := "_mesonbuild"
 flatpak_app_folder := "_flatpak_app"
 flatpak_repo_folder := "_flatpak_repo"
-mingw64_prefix_path := "C:/msys64/mingw64"
+msys_env_prefix_path := "C:\\msys64\\ucrt64"
 
 [private]
-linux_distr := `lsb_release -ds | tr '[:upper:]' '[:lower:]'`
+linux_distr := `grep -o -E '^ID=([a-zA-Z0-9_]*)$' -r /etc/os-release | cut -d= -f2 | tr '[:upper:]' '[:lower:]'`
 [private]
 sudo_cmd := "sudo"
 
@@ -31,13 +31,12 @@ prerequisites:
     if [[ ('{{linux_distr}}' =~ 'fedora') ]]; then
         {{sudo_cmd}} dnf install -y \
             gcc gcc-c++ clang clang-devel python3 make cmake meson just git appstream gettext desktop-file-utils \
-            shared-mime-info kernel-devel gtk4-devel libadwaita-devel poppler-glib-devel poppler-data alsa-lib-devel \
-            appstream-devel
+            shared-mime-info kernel-devel gtk4-devel libadwaita-devel alsa-lib-devel appstream-devel
     elif [[ '{{linux_distr}}' =~ 'debian' || '{{linux_distr}}' =~ 'ubuntu' ]]; then
         {{sudo_cmd}} apt-get update
         {{sudo_cmd}} apt-get install -y \
             build-essential clang libclang-dev python3 make cmake meson just git appstream gettext desktop-file-utils \
-            shared-mime-info libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev libasound2-dev libappstream-dev
+            shared-mime-info libgtk-4-dev libadwaita-1-dev libasound2-dev libappstream-dev
     else
         echo "Unable to install system dependencies, unsupported distro."
         exit 1
@@ -59,9 +58,8 @@ prerequisites-flatpak: prerequisites
         echo "Unable to install system dependencies, unsupported distro."
         exit 1
     fi
-    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    flatpak install -y org.gnome.Platform//48 org.gnome.Sdk//48 org.freedesktop.Sdk.Extension.rust-stable//24.08 \
-        org.freedesktop.Sdk.Extension.llvm19//24.08
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak install --user -y org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08
 
 prerequisites-dev: prerequisites
     #!/usr/bin/env bash
@@ -78,23 +76,26 @@ prerequisites-dev: prerequisites
         exit 1
     fi
     if [[ "{{ci}}" != "true" ]]; then
-        ln -sf build-aux/git-hooks/pre-commit.hook .git/hooks/pre-commit
+        ln -sf ../../build-aux/git-hooks/pre-commit.hook .git/hooks/pre-commit
     fi
     curl -L --proto '=https' --tlsv1.2 -sSf \
         https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
-    cargo binstall -y cargo-nextest cargo-edit cargo-deny
+    cargo binstall -y --locked cargo-nextest cargo-edit cargo-deny
 
 # in MSYS2 shell
 prerequisites-win:
-    pacman -S --noconfirm \
-        unzip git mingw-w64-x86_64-xz mingw-w64-x86_64-pkgconf mingw-w64-x86_64-gcc mingw-w64-x86_64-clang \
-        mingw-w64-x86_64-toolchain mingw-w64-x86_64-autotools mingw-w64-x86_64-make mingw-w64-x86_64-cmake \
-        mingw-w64-x86_64-meson mingw-w64-x86_64-diffutils mingw-w64-x86_64-desktop-file-utils \
-        mingw-w64-x86_64-appstream mingw-w64-x86_64-gtk4 mingw-w64-x86_64-libadwaita mingw-w64-x86_64-poppler \
-        mingw-w64-x86_64-poppler-data mingw-w64-x86_64-angleproject
-    mv /mingw64/lib/libpthread.dll.a /mingw64/lib/libpthread.dll.a.bak
+    pacman -S --needed --noconfirm \
+        unzip git mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-xz \
+        mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gcc \
+        mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-autotools \
+        mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-meson \
+        mingw-w64-ucrt-x86_64-diffutils mingw-w64-ucrt-x86_64-desktop-file-utils mingw-w64-ucrt-x86_64-appstream \
+        mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libadwaita mingw-w64-ucrt-x86_64-angleproject
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-    export PATH="$HOME/.cargo/bin:$PATH"
+    export PATH="/c/Users/$(whoami)/.cargo/bin:$PATH"
+    echo 'export PATH="/c/Users/$(whoami)/.cargo/bin:/c/Program Files (x86)/Inno Setup 6:$PATH"' >> ~/.bashrc
+    rustup toolchain install stable-gnu
+    rustup default stable-gnu
 
 setup-dev *MESON_ARGS:
     meson setup \
@@ -111,13 +112,14 @@ setup-release *MESON_ARGS:
         {{ MESON_ARGS }} \
         {{ build_folder }}
 
-# in MINGW64 shell
+# in ucrt64 shell
 setup-win-installer installer_name="rnote-win-installer":
     meson setup \
-        --prefix={{ mingw64_prefix_path }} \
+        --prefix="{{ msys_env_prefix_path }}" \
         -Dprofile=default \
         -Dcli=true \
         -Dwin-installer-name={{ installer_name }} \
+        -Dwin-build-environment-path="{{ msys_env_prefix_path }}" \
         -Dci={{ ci }} \
         {{ build_folder }}
 
@@ -176,11 +178,11 @@ install:
 install-flatpak:
     flatpak-builder --user --install {{ flatpak_app_folder }} build-aux/com.github.flxzt.rnote.Devel.yaml
 
-run-ui:
-    {{ build_folder }}/target/debug/rnote
+run-ui *ARGS:
+    {{ build_folder }}/target/debug/rnote {{ARGS}}
 
-run-cli:
-    {{ build_folder }}/target/debug/rnote-cli
+run-cli *ARGS:
+    {{ build_folder }}/target/debug/rnote-cli {{ARGS}}
 
 run-flatpak:
     flatpak-builder --run {{ flatpak_app_folder }} build-aux/com.github.flxzt.rnote.Devel.yaml rnote
@@ -190,26 +192,23 @@ test:
     meson compile cargo-test -C {{ build_folder }}
 
 test-file-compatibility:
-    {{ build_folder }}/target/debug/rnote-cli test \
-        misc/file-tests/v0-5-5-test.rnote \
-        misc/file-tests/v0-5-13-test.rnote \
-        misc/file-tests/v0-6-0-test.rnote \
-        misc/file-tests/v0-9-0-test.rnote
+    {{ build_folder }}/target/debug/rnote-cli test misc/file-tests/*.rnote
 
 generate-docs:
     meson compile ui-cargo-doc -C {{ build_folder }}
     meson compile cli-cargo-doc -C {{ build_folder }}
 
 check-outdated-dependencies:
-    cargo upgrade --dry-run -vv
+    cargo upgrade --dry-run --incompatible -vv
 
-[doc('Regenerates the .pot file in the translations folder.
-Note that all entries with strings starting and ending like this "@<..>@" must be removed,
-they are templated variables and will be replaced in the build process of the app.
-All changelog entries should be removed as well.')]
+[doc('Regenerates the .pot file in the translations folder.')]
 update-translations-template:
     meson compile rnote-pot -C {{ build_folder }}
 
+[doc('Update translations that can be auto-generated.
+That are:
+    - zh_Hans (simplified Chinese) -> zh_Hant (traditional Chinese)
+')]
 update-translations:
     #!/usr/bin/env bash
     set -euxo pipefail
@@ -233,3 +232,11 @@ create-tarball *MESON_DIST_ARGS:
 
 generate-json-flatpak-manifest:
     yq -o=json build-aux/com.github.flxzt.rnote.Devel.yaml > build-aux/com.github.flxzt.rnote.Devel.json
+
+[doc(
+'Update the Github actions lockfile via `gh` CLI.
+Make sure to authenticate and allow access first (`gh auth login --web --clipboard`).
+')]
+ci-update-actions:
+    gh extension install github/gh-actions-lock
+    gh actions-lock

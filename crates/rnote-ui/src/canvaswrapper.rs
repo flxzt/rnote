@@ -460,9 +460,6 @@ mod imp {
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |gesture, _, _| {
-                        if canvaswrapper.block_touch() {
-                            return ();
-                        }
                         // We don't claim the sequence, because we we want to allow touch zooming.
                         // When the zoom gesture is recognized, it claims it and denies this touch drag gesture.
 
@@ -485,9 +482,6 @@ mod imp {
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |_, x, y| {
-                        if canvaswrapper.block_touch() {
-                            return ();
-                        }
                         let canvas = canvaswrapper.canvas();
                         let new_offset = touch_drag_start.get() - Vector2::new(x, y);
                         let widget_flags = canvas.engine_mut().camera_set_offset_expand(new_offset);
@@ -498,9 +492,6 @@ mod imp {
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |_, _, _| {
-                        if canvaswrapper.block_touch() {
-                            return ();
-                        }
                         let widget_flags = canvaswrapper
                             .canvas()
                             .engine_mut()

@@ -332,7 +332,7 @@ mod imp {
                 self.touch_two_finger_long_press_gesture
                     .set_propagation_phase(PropagationPhase::Capture);
                 self.touch_long_press_gesture
-                    .set_propagation_phase(PropagationPhase::Capture);
+                    .set_propagation_phase(PropagationPhase::Bubble);
             } else {
                 // set everythinbg to `None`
                 self.canvas_drag_gesture

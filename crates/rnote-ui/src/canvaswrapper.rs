@@ -839,18 +839,39 @@ mod imp {
 
             {
                 // Context menu
+                let context = GestureClick::builder()
+                    .button(gdk::BUTTON_SECONDARY)
+                    .propagation_phase(PropagationPhase::Capture)
+                    .build();
+                context.connect_pressed(clone!(
+                    #[weak(rename_to=wrapper)]
+                    obj,
+                    move |click, _, x, y| {
+                        if click
+                            .current_event()
+                            .is_some_and(|e| e.device_tool().is_some())
+                        {
+                            return;
+                        }
+                        let canvas = wrapper.canvas();
+                        let Some(p) = click.widget().and_then(|w| {
+                            w.compute_point(&canvas, &graphene::Point::new(x as f32, y as f32))
+                        }) else {
+                            return;
+                        };
+                        let (x, y) = (p.x() as f64, p.y() as f64);
+                        if canvas.engine_ref().selection_at_surface_point(x, y) {
+                            click.set_state(EventSequenceState::Claimed);
+                            wrapper.show_context_menu(x, y);
+                        }
+                    }
+                ));
+                self.scroller.add_controller(context);
                 self.touch_long_press_gesture.connect_pressed(clone!(
                     #[weak(rename_to=canvaswrapper)]
                     obj,
                     move |_gesture, x, y| {
-                        let popover = canvaswrapper.contextmenu().popover();
-                        canvaswrapper
-                            .imp()
-                            .last_contextmenu_pos
-                            .set(Some(Vector2::new(x, y)));
-                        popover
-                            .set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 4, 4)));
-                        popover.popup();
+                        canvaswrapper.show_context_menu(x, y);
                     }
                 ));
             }
@@ -910,6 +931,15 @@ impl RnCanvasWrapper {
 
     pub(crate) fn last_contextmenu_pos(&self) -> Option<Vector2> {
         self.imp().last_contextmenu_pos.get()
+    }
+
+    fn show_context_menu(&self, x: f64, y: f64) {
+        let popover = self.contextmenu().popover();
+        self.imp()
+            .last_contextmenu_pos
+            .set(Some(Vector2::new(x, y)));
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 4, 4)));
+        popover.popup();
     }
 
     pub(crate) fn scroller(&self) -> ScrolledWindow {

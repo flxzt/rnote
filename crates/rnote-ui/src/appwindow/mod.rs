@@ -810,6 +810,8 @@ impl RnAppWindow {
         if let Some(canvas) = canvas {
             self.refresh_titles(&canvas);
 
+            canvas.update_cursor();
+
             // Avoids already borrowed
             let pen_style = canvas.engine_ref().current_pen_style_w_override();
             let pen_sounds = canvas.engine_ref().pen_sounds();

@@ -62,6 +62,13 @@
                     <property name="tooltip-text" translatable="yes">Focus Mode</property>
                   </object>
                 </child>
+                <child>
+                  <object class="GtkToggleButton">
+                    <property name="icon-name">changes-prevent-symbolic</property>
+                    <property name="action-name">win.lock-view</property>
+                    <property name="tooltip-text" translatable="yes">Lock Document View (prevents moving and zooming by touch)</property>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

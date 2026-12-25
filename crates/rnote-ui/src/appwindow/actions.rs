@@ -179,6 +179,24 @@ impl RnAppWindow {
         self.add_action(&action_touch_drawing);
         let action_focus_mode = gio::PropertyAction::new("focus-mode", self, "focus-mode");
         self.add_action(&action_focus_mode);
+        // Locks the view (touch panning / pinch zoom) of the active tab's document
+        let action_lock_view =
+            gio::SimpleAction::new_stateful("lock-view", None, &false.to_variant());
+        action_lock_view.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |action, _| {
+                let locked = !action
+                    .state()
+                    .and_then(|s| s.get::<bool>())
+                    .unwrap_or(false);
+                action.set_state(&locked.to_variant());
+                if let Some(wrapper) = appwindow.active_tab_wrapper() {
+                    wrapper.set_view_locked(locked);
+                }
+            }
+        ));
+        self.add_action(&action_lock_view);
         let action_pen_sounds = gio::PropertyAction::new("pen-sounds", self, "pen-sounds");
         self.add_action(&action_pen_sounds);
         let action_snap_positions =

@@ -63,28 +63,30 @@ pub(crate) async fn filedialog_import_file(appwindow: &RnAppWindow) {
     // See the limitations on FileChooserNative
     // https://gtk-rs.org/gtk3-rs/stable/latest/docs/gtk/struct.FileChooserNative.html#win32-details--gtkfilechooserdialognative-win32
     if cfg!(target_os = "windows") {
-        filter.add_pattern("*.xopp");
-        filter.add_pattern("*.pdf");
-        filter.add_pattern("*.svg");
-        filter.add_pattern("*.png");
         filter.add_pattern("*.jpeg");
+        filter.add_pattern("*.pdf");
+        filter.add_pattern("*.png");
+        filter.add_pattern("*.note");
+        filter.add_pattern("*.svg");
         filter.add_pattern("*.txt");
+        filter.add_pattern("*.xopp");
     } else {
-        filter.add_mime_type("application/x-xopp");
-        filter.add_mime_type("application/pdf");
-        filter.add_mime_type("image/svg+xml");
-        filter.add_mime_type("image/png");
         filter.add_mime_type("image/jpeg");
+        filter.add_mime_type("application/pdf");
+        filter.add_mime_type("image/png");
+        filter.add_mime_type("image/svg+xml");
         filter.add_mime_type("text/plain");
+        filter.add_mime_type("application/x-xopp");
     }
-    filter.add_suffix("xopp");
-    filter.add_suffix("pdf");
-    filter.add_suffix("svg");
-    filter.add_suffix("png");
     filter.add_suffix("jpg");
     filter.add_suffix("jpeg");
+    filter.add_suffix("pdf");
+    filter.add_suffix("png");
+    filter.add_suffix("note");
+    filter.add_suffix("svg");
     filter.add_suffix("txt");
-    filter.set_name(Some(&gettext("Jpg, Pdf, Png, Svg, Xopp, Txt")));
+    filter.add_suffix("xopp");
+    filter.set_name(Some(&gettext("Jpg, Pdf, Png, Supernote, Svg, Txt, Xopp")));
 
     let filter_list = gio::ListStore::new::<FileFilter>();
     filter_list.append(&filter);
@@ -678,6 +680,127 @@ pub(crate) async fn dialog_import_xopp_w_prefs(
                         if let Err(e) = tx_import.unbounded_send(Ok(true)) {
                             error!(
                                 "XOPP file imported, but failed to send signal through channel. Err: {e:?}"
+                            );
+                        }
+                    }
+                ));
+
+                match rx_import.next().await {
+                    Some(res) => res,
+                    None => Err(anyhow::anyhow!(
+                        "Channel closed before receiving a response from loader thread."
+                    )),
+                }
+            } else {
+                Ok(false)
+            }
+        }
+        None => Err(anyhow::anyhow!(
+            "Channel closed before receiving a response from dialog."
+        )),
+    }
+}
+
+/// Imports the file as Supernote with an import dialog.
+///
+/// Returns true when the file was imported, else false.
+pub(crate) async fn dialog_import_supernote_w_prefs(
+    appwindow: &RnAppWindow,
+    canvas: &RnCanvas,
+    input_file: gio::File,
+) -> anyhow::Result<bool> {
+    let builder = Builder::from_resource(
+        (String::from(config::APP_IDPATH) + "ui/dialogs/import.ui").as_str(),
+    );
+    let dialog: adw::Dialog = builder.object("dialog_import_supernote_w_prefs").unwrap();
+    let _prefs = appwindow
+        .engine_config()
+        .read()
+        .import_prefs
+        .supernote_import_prefs;
+    let button_cancel: Button = builder.object("import_supernote_button_cancel").unwrap();
+    let button_confirm: Button = builder.object("import_supernote_button_confirm").unwrap();
+
+    // Listen to responses
+
+    let (tx, mut rx_confirm) = futures::channel::mpsc::unbounded::<(bool, bool)>();
+    let tx_cancel = tx.clone();
+    let tx_confirm = tx.clone();
+    let tx_close = tx.clone();
+
+    button_cancel.connect_clicked(clone!(move |_| {
+        if let Err(e) = tx_cancel.unbounded_send((false, false)) {
+            error!(
+                "Supernote import dialog cancelled, but failed to send signal through channel. Err: {e:?}"
+            );
+        }
+    }));
+
+    button_confirm.connect_clicked(clone!(move |_| {
+        if let Err(e) = tx_confirm.unbounded_send((true,false)) {
+            error!(
+                "Supernote import dialog confirmed, but failed to send signal through channel. Err: {e:?}"
+            );
+        }
+    }));
+
+    // Send a cancel response when the dialog is closed
+    dialog.connect_closed(clone!(move |_| {
+        if let Err(e) = tx_close.unbounded_send((false, true)) {
+            error!(
+                "Supernote import dialog closed, but failed to send signal through channel. Err: {e:?}"
+            );
+        }
+    }));
+
+    dialog.set_focus(Some(&button_confirm));
+
+    // Present than wait for a response from the dialog
+    dialog.present(appwindow.root().as_ref());
+
+    match rx_confirm.next().await {
+        Some((confirm, dialog_closed)) => {
+            if !dialog_closed {
+                dialog.close();
+            }
+            if confirm {
+                let (tx_import, mut rx_import) =
+                    futures::channel::mpsc::unbounded::<anyhow::Result<bool>>();
+
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    input_file,
+                    #[weak]
+                    appwindow,
+                    #[weak]
+                    canvas,
+                    async move {
+                        let (bytes, _) = match input_file.load_bytes_future().await {
+                            Ok(res) => res,
+                            Err(err) => {
+                                if let Err(e) = tx_import.unbounded_send(Err(err.into())) {
+                                    error!(
+                                        "Failed to load file, but failed to send signal through channel. Err: {e:?}"
+                                    );
+                                }
+                                return;
+                            }
+                        };
+                        if let Err(e) = canvas
+                            .load_in_supernote_bytes(&appwindow, bytes.to_vec())
+                            .await
+                        {
+                            if let Err(e) = tx_import.unbounded_send(Err(e)) {
+                                error!(
+                                    "Failed to load Supernote, but failed to send signal through channel. Err: {e:?}"
+                                );
+                            }
+                            return;
+                        };
+
+                        if let Err(e) = tx_import.unbounded_send(Ok(true)) {
+                            error!(
+                                "Supernote file imported, but failed to send signal through channel. Err: {e:?}"
                             );
                         }
                     }

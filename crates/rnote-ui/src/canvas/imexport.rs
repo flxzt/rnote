@@ -82,6 +82,26 @@ impl RnCanvas {
         Ok(())
     }
 
+    pub(crate) async fn load_in_supernote_bytes(
+        &self,
+        appwindow: &RnAppWindow,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        let prefs = appwindow
+            .engine_config()
+            .read()
+            .import_prefs
+            .supernote_import_prefs;
+        let engine_snapshot = EngineSnapshot::load_from_supernote_bytes(bytes, prefs).await?;
+        let widget_flags = self.engine_mut().load_snapshot(engine_snapshot);
+        self.emit_handle_widget_flags(widget_flags);
+
+        self.set_output_file(None);
+        self.set_unsaved_changes(true);
+        self.set_empty(false);
+        Ok(())
+    }
+
     /// Loads in bytes from a vector image and imports it.
     ///
     /// `target_pos` is in coordinate space of the doc.

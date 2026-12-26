@@ -749,6 +749,22 @@ impl RnAppWindow {
                     None
                 }
             }
+            FileType::SupernoteFile => {
+                // a new tab for xopp file import
+                let wrapper = self.new_canvas_wrapper();
+                let file_imported = dialogs::import::dialog_import_supernote_w_prefs(
+                    self,
+                    &wrapper.canvas(),
+                    input_file,
+                )
+                .await?;
+                if file_imported {
+                    self.append_wrapper_new_tab(&wrapper);
+                    Some(wrapper)
+                } else {
+                    None
+                }
+            }
             FileType::PdfFile => {
                 let wrapper = self
                     .active_tab_wrapper()

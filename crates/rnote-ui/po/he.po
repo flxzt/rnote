@@ -8,8 +8,9 @@ msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-04 19:10+0100\n"
-"PO-Revision-Date: 2026-06-30 16:30+0000\n"
-"Last-Translator: יובל הרמן <nhajeho1@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 15:51+0000\n"
+"Last-Translator: Yosef Or Boczko <yoseforb@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Hebrew <https://hosted.weblate.org/projects/rnote/repo/he/>\n"
 "Language: he\n"
 "MIME-Version: 1.0\n"
@@ -17,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=4; plural=(n == 1) ? 0 : ((n == 2) ? 1 : ((n > 10 && "
 "n % 10 == 0) ? 2 : 3));\n"
-"X-Generator: Weblate 2026.7.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #: crates/rnote-ui/data/app.desktop.in.in:4
 #: crates/rnote-ui/data/app.metainfo.xml.in.in:9
@@ -171,17 +172,19 @@ msgstr "השלכה של הכול"
 
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:66
 msgid "Recover Drafts"
-msgstr ""
+msgstr "שחזור טיוטות"
 
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:67
 msgid ""
 "Unsaved drafts were found.\n"
 "Should they be recovered?"
 msgstr ""
+"נמצאו טיוטות שלא נשמרו.\n"
+"האם ברצונך לשחזר אותן?"
 
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:79
 msgid "Recover"
-msgstr ""
+msgstr "שחזור"
 
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:84
 msgid "Edit Workspace"
@@ -799,7 +802,7 @@ msgstr "תצורת הצורה"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:126
 msgid "_Style Options"
-msgstr ""
+msgstr "אפשרויות _סגנן"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:142
 msgid "Highlighting"
@@ -911,10 +914,8 @@ msgid "Set the angle of hachure fills"
 msgstr "הגדרת זווית מילויי התיקון הצולב"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:254
-#, fuzzy
-#| msgid "Constraints"
 msgid "_Constraints"
-msgstr "מגבלות"
+msgstr "_מגבלות"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:270
 msgid "Constraints"

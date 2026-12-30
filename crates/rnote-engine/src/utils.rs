@@ -72,14 +72,16 @@ pub fn convert_coord_dpi(coord: Vector2, current_dpi: f64, target_dpi: f64) -> V
 #[cfg(feature = "ui")]
 pub fn affine_to_gsk(affine: &DAffine2) -> gtk4::gsk::Transform {
     let array = affine.to_cols_array_2d();
-    gtk4::gsk::Transform::new().matrix(&gtk4::graphene::Matrix::from_2d(
-        array[0][0],
-        array[0][1],
-        array[1][0],
-        array[1][1],
-        array[2][0],
-        array[2][1],
-    ))
+    // Keeping the transform 2d matters for the Cairo renderer, which is the fallback when there is
+    // no usable GPU. It can't draw general 4x4 matrices and fills them with pink instead.
+    gtk4::gsk::Transform::new().matrix_2d(
+        array[0][0] as f32,
+        array[0][1] as f32,
+        array[1][0] as f32,
+        array[1][1] as f32,
+        array[2][0] as f32,
+        array[2][1] as f32,
+    )
 }
 
 /// Convert an [Aabb] to [`geo::Polygon<f64>`]

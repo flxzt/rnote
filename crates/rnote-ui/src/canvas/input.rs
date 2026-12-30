@@ -85,6 +85,12 @@ pub(crate) fn handle_pointer_controller_event(
             trace!("canvas event ButtonPress - gdk_button: {gdk_button}, is_stylus: {is_stylus}");
 
             if is_stylus {
+                // The tip itself is already in contact at the press coordinates.
+                // A short stroke may move several pixels before the next motion.
+                // Without the fix the first moves of the stylus don't get drawn if stylus is mowed fast.
+                if cfg!(target_os = "linux") && gdk_button == gdk::BUTTON_PRIMARY {
+                    pen_state = PenState::Down;
+                }
                 if gdk_button == gdk::BUTTON_PRIMARY
                     || gdk_button == gdk::BUTTON_SECONDARY
                     || gdk_button == gdk::BUTTON_MIDDLE

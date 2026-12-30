@@ -980,6 +980,10 @@ impl RnCanvas {
         }
     }
 
+    pub(crate) fn text_input_enabled(&self) -> bool {
+        self.imp().text_input_enabled.get()
+    }
+
     pub(crate) fn enable_text_input(&self, text_input: bool) {
         if self.imp().text_input_enabled.get() == text_input {
             return;

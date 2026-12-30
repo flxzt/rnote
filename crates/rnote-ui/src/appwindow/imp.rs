@@ -142,6 +142,7 @@ impl ObjectImpl for RnAppWindow {
             );
         }
 
+        self.setup_shortcuts();
         self.setup_input();
         self.setup_overview();
         self.setup_split_view();
@@ -477,6 +478,12 @@ impl RnAppWindow {
         ) {
             removed_id.remove();
         }
+    }
+
+    fn setup_shortcuts(&self) {
+        self.obj().connect_focus_widget_notify(|window| {
+            crate::shortcuts::ACCEL_INSTALLER.refresh(&window.app());
+        });
     }
 
     fn setup_input(&self) {

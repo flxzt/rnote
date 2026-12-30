@@ -237,6 +237,17 @@ impl RnAppWindow {
         self.application().unwrap().downcast::<RnApp>().unwrap()
     }
 
+    /// Whether character accelerators should be suppressed due to typing in this window
+    pub(crate) fn suppresses_character_accels(&self) -> bool {
+        let gtk_editable_focused = gtk4::prelude::GtkWindowExt::focus(self)
+            .is_some_and(|focus| focus.is::<gtk4::Editable>());
+        let canvas_text_input_enabled = self
+            .active_tab_canvas()
+            .is_some_and(|canvas| canvas.text_input_enabled());
+
+        gtk_editable_focused || canvas_text_input_enabled
+    }
+
     pub(crate) fn overview(&self) -> adw::TabOverview {
         self.imp().overview.get()
     }
@@ -268,7 +279,6 @@ impl RnAppWindow {
         // actions and settings AFTER widget inits
         self.setup_icon_theme();
         self.setup_actions();
-        self.setup_action_accels();
 
         if !self.app().settings_schema_found() {
             // Display an error toast if settings schema could not be found
@@ -388,6 +398,7 @@ impl RnAppWindow {
         }
         if let Some(enable_text_input) = widget_flags.enable_text_input {
             canvas.enable_text_input(enable_text_input);
+            crate::shortcuts::ACCEL_INSTALLER.refresh(&self.app());
         }
     }
 

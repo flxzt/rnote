@@ -19,7 +19,7 @@ msgstr ""
 
 #: crates/rnote-ui/data/app.desktop.in.in:4
 #: crates/rnote-ui/data/app.metainfo.xml.in.in:9
-#: crates/rnote-ui/src/dialogs/mod.rs:35
+#: crates/rnote-ui/src/dialogs/mod.rs:33
 msgid "Sketch and take handwritten notes"
 msgstr ""
 
@@ -29,7 +29,7 @@ msgid "Gnome;GTK;Office;Graphics;Notes;"
 msgstr ""
 
 #: crates/rnote-ui/data/app.desktop.in.in:19
-#: crates/rnote-ui/data/ui/shortcuts.ui:20
+#: crates/rnote-ui/src/shortcuts/registry.rs:248
 msgid "New Window"
 msgstr ""
 
@@ -74,7 +74,7 @@ msgid "Configure action shortcuts"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:5
-#: crates/rnote-ui/data/ui/shortcuts.ui:203
+#: crates/rnote-ui/src/shortcuts/registry.rs:489
 msgid "Clear Document"
 msgstr ""
 
@@ -213,7 +213,7 @@ msgstr ""
 #: crates/rnote-ui/src/dialogs/export.rs:485
 #: crates/rnote-ui/src/dialogs/export.rs:522
 #: crates/rnote-ui/src/dialogs/export.rs:530
-#: crates/rnote-ui/src/dialogs/mod.rs:631
+#: crates/rnote-ui/src/dialogs/mod.rs:620
 msgid "- no directory selected -"
 msgstr ""
 
@@ -751,7 +751,7 @@ msgid "Invert Color Brightness of All Selected Strokes"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/selectorpage.ui:100
-#: crates/rnote-ui/data/ui/shortcuts.ui:272
+#: crates/rnote-ui/src/shortcuts/registry.rs:562
 msgid "Duplicate Selection"
 msgstr ""
 
@@ -929,7 +929,7 @@ msgid "Vertical-Space Tool Configuration"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/toolspage.ui:49
-#: crates/rnote-ui/data/ui/shortcuts.ui:120
+#: crates/rnote-ui/src/shortcuts/registry.rs:583
 msgid "Move View"
 msgstr ""
 
@@ -958,17 +958,17 @@ msgid "Reset Text Attributes"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/typewriterpage.ui:77
-#: crates/rnote-ui/data/ui/shortcuts.ui:233
+#: crates/rnote-ui/src/shortcuts/registry.rs:519
 msgid "Bold"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/typewriterpage.ui:87
-#: crates/rnote-ui/data/ui/shortcuts.ui:239
+#: crates/rnote-ui/src/shortcuts/registry.rs:526
 msgid "Italic"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/typewriterpage.ui:97
-#: crates/rnote-ui/data/ui/shortcuts.ui:245
+#: crates/rnote-ui/src/shortcuts/registry.rs:533
 msgid "Underline"
 msgstr ""
 
@@ -990,6 +990,52 @@ msgstr ""
 
 #: crates/rnote-ui/data/ui/penssidebar/typewriterpage.ui:150
 msgid "Fill"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/capture.ui:4
+msgid "Manage Shortcut"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/capture.ui:40
+msgid "Add"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/capture.ui:46
+msgid "Replace"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/capture.ui:66
+msgid "Bindings"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/rows.ui:16
+msgid "Restore Default"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/rows.ui:40
+#: crates/rnote-ui/data/ui/penshortcutrow.ui:14
+#: crates/rnote-ui/src/shortcuts/dialog/mod.rs:313
+msgid "Disabled"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/rows.ui:47
+msgid "Remove"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/shortcuts.ui:4
+msgid "Keyboard Shortcuts"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/shortcuts.ui:16
+msgid "Search shortcuts"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/shortcuts.ui:39
+msgid "No shortcuts found"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/shortcuts/shortcuts.ui:40
+msgid "Try a different search"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/workspacesbar/workspacesbar.ui:60
@@ -1140,7 +1186,7 @@ msgid "Sidebar on the Right Side"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/appmenu.ui:196
-#: crates/rnote-ui/data/ui/shortcuts.ui:62
+#: crates/rnote-ui/src/shortcuts/registry.rs:297
 msgid "Toggle Fullscreen"
 msgstr ""
 
@@ -1173,20 +1219,19 @@ msgid "C_lear Document"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/canvasmenu.ui:85
-#: crates/rnote-ui/data/ui/shortcuts.ui:144
-#: crates/rnote-ui/data/ui/shortcuts.ui:150
-#: crates/rnote-ui/data/ui/shortcuts.ui:156
+#: crates/rnote-ui/src/shortcuts/registry.rs:432
+#: crates/rnote-ui/src/shortcuts/registry.rs:612
 msgid "Zoom out"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/canvasmenu.ui:94
+#: crates/rnote-ui/src/shortcuts/registry.rs:439
 msgid "Reset Zoom"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/canvasmenu.ui:101
-#: crates/rnote-ui/data/ui/shortcuts.ui:126
-#: crates/rnote-ui/data/ui/shortcuts.ui:132
-#: crates/rnote-ui/data/ui/shortcuts.ui:138
+#: crates/rnote-ui/src/shortcuts/registry.rs:425
+#: crates/rnote-ui/src/shortcuts/registry.rs:605
 msgid "Zoom in"
 msgstr ""
 
@@ -1257,7 +1302,7 @@ msgid "Show/Hide Sidebar"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/mainheader.ui:48
-#: crates/rnote-ui/data/ui/shortcuts.ui:26
+#: crates/rnote-ui/src/shortcuts/registry.rs:255
 msgid "New Tab"
 msgstr ""
 
@@ -1270,7 +1315,7 @@ msgid "Focus Mode"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/mainheader.ui:75
-#: crates/rnote-ui/data/ui/shortcuts.ui:185
+#: crates/rnote-ui/src/shortcuts/registry.rs:461
 msgid "Save Document"
 msgstr ""
 
@@ -1310,12 +1355,8 @@ msgstr ""
 msgid "Toggle"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penshortcutrow.ui:14
-msgid "Disabled"
-msgstr ""
-
 #: crates/rnote-ui/data/ui/settingspanel.ui:41
-#: crates/rnote-ui/data/ui/shortcuts.ui:11
+#: crates/rnote-ui/src/shortcuts/registry.rs:33
 msgid "General"
 msgstr ""
 
@@ -1487,8 +1528,8 @@ msgid "Revert"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:277
-#: crates/rnote-ui/data/ui/shortcuts.ui:176
-#: crates/rnote-ui/src/dialogs/mod.rs:794
+#: crates/rnote-ui/src/dialogs/mod.rs:783
+#: crates/rnote-ui/src/shortcuts/registry.rs:36
 msgid "Document"
 msgstr ""
 
@@ -1650,13 +1691,13 @@ msgid ""
 msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:515
-msgid "Keyboard Ctrl-Space Action"
+msgid "Keyboard Pen Shortcut Action"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:516
 msgid ""
-"Set the action for the keyboard\n"
-"Ctrl plus Space shortcut"
+"Set the action triggered by the\n"
+"keyboard pen shortcut"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:528
@@ -1719,136 +1760,6 @@ msgstr ""
 msgid "Set/lock the action for the eraser"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/shortcuts.ui:14
-msgid "Show Keyboard Shortcuts"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:32
-msgid "Close the Active Tab"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:38
-msgid "Quit the Application"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:44
-msgid "Toggle Tabs Overview"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:50
-msgid "Open the Canvas-Menu"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:56
-msgid "Open the App-Menu"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:70
-msgid "Navigation"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:73
-msgid "Switch to the 'Brush'"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:79
-msgid "Switch to the 'Shaper'"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:85
-msgid "Switch to the 'Typewriter'"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:91
-msgid "Switch to the 'Eraser'"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:97
-msgid "Switch to the 'Selector'"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:103
-msgid "Switch to the 'Tools'"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:109
-msgid "Select Color"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:117
-msgid "View"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:121
-msgid "Alt + Drag"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:162
-msgid "Zoom in/out"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:163
-msgid "Alt + Shift + Drag"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:168
-msgid "Return to Origin Page"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:179
-msgid "Open Document"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:191
-#: crates/rnote-ui/src/dialogs/export.rs:41
-msgid "Save Document As"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:197
-msgid "Snap Positions"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:209
-msgid "Add Page (When in Fixed-Size Layout)"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:215
-msgid "Remove Last Page (When in Fixed-Size Layout)"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:221
-msgid "Print Document"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:227
-#: crates/rnote-ui/src/dialogs/import.rs:93
-msgid "Import File"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:251
-msgid "Drawing"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:254
-msgid "Copy to Clipboard"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:260
-msgid "Cut to Clipboard"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:266
-msgid "Paste Clipboard"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:278
-msgid "Undo"
-msgstr ""
-
-#: crates/rnote-ui/data/ui/shortcuts.ui:284
-msgid "Redo"
-msgstr ""
-
 #: crates/rnote-ui/data/ui/sidebar.ui:52
 msgid "Workspace"
 msgstr ""
@@ -1882,11 +1793,11 @@ msgid "Open Workspace Folder"
 msgstr ""
 
 #: crates/rnote-ui/src/appwindow/actions.rs:888
-#: crates/rnote-ui/src/appwindow/imp.rs:462
+#: crates/rnote-ui/src/appwindow/imp.rs:463
 #: crates/rnote-ui/src/dialogs/export.rs:82
-#: crates/rnote-ui/src/dialogs/mod.rs:129
-#: crates/rnote-ui/src/dialogs/mod.rs:259
-#: crates/rnote-ui/src/dialogs/mod.rs:409
+#: crates/rnote-ui/src/dialogs/mod.rs:118
+#: crates/rnote-ui/src/dialogs/mod.rs:248
+#: crates/rnote-ui/src/dialogs/mod.rs:398
 msgid "Saving document failed"
 msgstr ""
 
@@ -1898,23 +1809,23 @@ msgstr ""
 msgid "Exporting selection failed, nothing selected"
 msgstr ""
 
-#: crates/rnote-ui/src/appwindow/imp.rs:411
+#: crates/rnote-ui/src/appwindow/imp.rs:412
 msgid "Saves are in progress, waiting before closing..."
 msgstr ""
 
-#: crates/rnote-ui/src/appwindow/imp.rs:490
+#: crates/rnote-ui/src/appwindow/imp.rs:499
 msgid "Button 1"
 msgstr ""
 
-#: crates/rnote-ui/src/appwindow/imp.rs:497
+#: crates/rnote-ui/src/appwindow/imp.rs:506
 msgid "Button 2"
 msgstr ""
 
-#: crates/rnote-ui/src/appwindow/imp.rs:504
+#: crates/rnote-ui/src/appwindow/imp.rs:513
 msgid "Button 3"
 msgstr ""
 
-#: crates/rnote-ui/src/appwindow/imp.rs:511
+#: crates/rnote-ui/src/appwindow/imp.rs:520
 msgid "Button 4"
 msgstr ""
 
@@ -1926,7 +1837,7 @@ msgstr ""
 msgid "Unlock"
 msgstr ""
 
-#: crates/rnote-ui/src/appwindow/mod.rs:276
+#: crates/rnote-ui/src/appwindow/mod.rs:275
 msgid ""
 "Settings schema is not installed. App settings could not be loaded and won't "
 "be saved."
@@ -1937,9 +1848,9 @@ msgid "Opening file failed"
 msgstr ""
 
 #: crates/rnote-ui/src/canvas/mod.rs:1046
-#: crates/rnote-ui/src/dialogs/mod.rs:207
-#: crates/rnote-ui/src/dialogs/mod.rs:340
-#: crates/rnote-ui/src/dialogs/mod.rs:440
+#: crates/rnote-ui/src/dialogs/mod.rs:196
+#: crates/rnote-ui/src/dialogs/mod.rs:329
+#: crates/rnote-ui/src/dialogs/mod.rs:429
 msgid "- invalid file name -"
 msgstr ""
 
@@ -1980,6 +1891,11 @@ msgstr ""
 msgid ".rnote"
 msgstr ""
 
+#: crates/rnote-ui/src/dialogs/export.rs:41
+#: crates/rnote-ui/src/shortcuts/registry.rs:468
+msgid "Save Document As"
+msgstr ""
+
 #: crates/rnote-ui/src/dialogs/export.rs:67
 msgid "Saved document successfully"
 msgstr ""
@@ -2014,7 +1930,7 @@ msgstr ""
 #: crates/rnote-ui/src/dialogs/export.rs:351
 #: crates/rnote-ui/src/dialogs/export.rs:775
 #: crates/rnote-ui/src/dialogs/export.rs:1167
-#: crates/rnote-ui/src/dialogs/mod.rs:613
+#: crates/rnote-ui/src/dialogs/mod.rs:602
 msgid "Select"
 msgstr ""
 
@@ -2079,6 +1995,11 @@ msgstr ""
 msgid "Jpg, Pdf, Png, Svg, Xopp, Txt"
 msgstr ""
 
+#: crates/rnote-ui/src/dialogs/import.rs:93
+#: crates/rnote-ui/src/shortcuts/registry.rs:482
+msgid "Import File"
+msgstr ""
+
 #: crates/rnote-ui/src/dialogs/import.rs:187
 #: crates/rnote-ui/src/dialogs/import.rs:414
 msgid "- no file name -"
@@ -2117,234 +2038,234 @@ msgid "Pages:"
 msgstr ""
 
 #. TRANSLATORS: 'Name <email@domain.com>' or 'Name https://website.example'
-#: crates/rnote-ui/src/dialogs/mod.rs:42
+#: crates/rnote-ui/src/dialogs/mod.rs:40
 msgid "translator-credits"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:214
-#: crates/rnote-ui/src/dialogs/mod.rs:347
-#: crates/rnote-ui/src/dialogs/mod.rs:444
+#: crates/rnote-ui/src/dialogs/mod.rs:203
+#: crates/rnote-ui/src/dialogs/mod.rs:336
+#: crates/rnote-ui/src/dialogs/mod.rs:433
 msgid "- invalid save folder name -"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:230
-#: crates/rnote-ui/src/dialogs/mod.rs:362
+#: crates/rnote-ui/src/dialogs/mod.rs:219
+#: crates/rnote-ui/src/dialogs/mod.rs:351
 msgid "The changes will be saved"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:235
-#: crates/rnote-ui/src/dialogs/mod.rs:367
+#: crates/rnote-ui/src/dialogs/mod.rs:224
+#: crates/rnote-ui/src/dialogs/mod.rs:356
 msgid "A new file will be created"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:611
+#: crates/rnote-ui/src/dialogs/mod.rs:600
 msgid "Change Workspace Directory"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:707
+#: crates/rnote-ui/src/dialogs/mod.rs:696
 msgid "Trashing file failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:781
+#: crates/rnote-ui/src/dialogs/mod.rs:770
 msgid "Band-Aid"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:782
+#: crates/rnote-ui/src/dialogs/mod.rs:771
 msgid "Bank"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:783
+#: crates/rnote-ui/src/dialogs/mod.rs:772
 msgid "Bookmark"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:784
+#: crates/rnote-ui/src/dialogs/mod.rs:773
 msgid "Book"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:785
+#: crates/rnote-ui/src/dialogs/mod.rs:774
 msgid "Bread"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:786
+#: crates/rnote-ui/src/dialogs/mod.rs:775
 msgid "Calendar"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:787
+#: crates/rnote-ui/src/dialogs/mod.rs:776
 msgid "Camera"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:788
+#: crates/rnote-ui/src/dialogs/mod.rs:777
 msgctxt "as in computer chip"
 msgid "Chip"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:789
+#: crates/rnote-ui/src/dialogs/mod.rs:778
 msgid "Clock"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:790
+#: crates/rnote-ui/src/dialogs/mod.rs:779
 msgid "Code"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:791
+#: crates/rnote-ui/src/dialogs/mod.rs:780
 msgid "Compose"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:792
+#: crates/rnote-ui/src/dialogs/mod.rs:781
 msgctxt "as in plant"
 msgid "Crop"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:793
+#: crates/rnote-ui/src/dialogs/mod.rs:782
 msgid "Dictionary"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:795
+#: crates/rnote-ui/src/dialogs/mod.rs:784
 msgid "Drinks"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:796
+#: crates/rnote-ui/src/dialogs/mod.rs:785
 msgid "Flag"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:797
+#: crates/rnote-ui/src/dialogs/mod.rs:786
 msgid "Folder"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:798
+#: crates/rnote-ui/src/dialogs/mod.rs:787
 msgid "Footprints"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:799
+#: crates/rnote-ui/src/dialogs/mod.rs:788
 msgid "Gamepad"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:800
+#: crates/rnote-ui/src/dialogs/mod.rs:789
 msgid "Gear"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:801
+#: crates/rnote-ui/src/dialogs/mod.rs:790
 msgid "Globe"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:802
+#: crates/rnote-ui/src/dialogs/mod.rs:791
 msgid "Hammer"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:803
+#: crates/rnote-ui/src/dialogs/mod.rs:792
 msgid "Heart"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:804
+#: crates/rnote-ui/src/dialogs/mod.rs:793
 msgid "Hourglass"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:805
+#: crates/rnote-ui/src/dialogs/mod.rs:794
 msgid "Key"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:806
+#: crates/rnote-ui/src/dialogs/mod.rs:795
 msgid "Language"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:807
+#: crates/rnote-ui/src/dialogs/mod.rs:796
 msgid "Library"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:808
+#: crates/rnote-ui/src/dialogs/mod.rs:797
 msgid "Lightbulb"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:809
+#: crates/rnote-ui/src/dialogs/mod.rs:798
 msgid "Mathematics"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:810
+#: crates/rnote-ui/src/dialogs/mod.rs:799
 msgid "Meeting"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:811
+#: crates/rnote-ui/src/dialogs/mod.rs:800
 msgid "Money"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:812
+#: crates/rnote-ui/src/dialogs/mod.rs:801
 msgid "Musical Note"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:813
+#: crates/rnote-ui/src/dialogs/mod.rs:802
 msgid "Nature"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:814
+#: crates/rnote-ui/src/dialogs/mod.rs:803
 msgid "Open Book"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:815
+#: crates/rnote-ui/src/dialogs/mod.rs:804
 msgid "Paintbrush"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:816
+#: crates/rnote-ui/src/dialogs/mod.rs:805
 msgid "Pencil and Paper"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:817
+#: crates/rnote-ui/src/dialogs/mod.rs:806
 msgid "People"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:818
+#: crates/rnote-ui/src/dialogs/mod.rs:807
 msgid "Person"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:819
+#: crates/rnote-ui/src/dialogs/mod.rs:808
 msgid "Projector"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:820
+#: crates/rnote-ui/src/dialogs/mod.rs:809
 msgid "Science"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:821
+#: crates/rnote-ui/src/dialogs/mod.rs:810
 msgid "Scratchpad"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:822
+#: crates/rnote-ui/src/dialogs/mod.rs:811
 msgid "Shapes"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:823
+#: crates/rnote-ui/src/dialogs/mod.rs:812
 msgid "Shopping"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:824
+#: crates/rnote-ui/src/dialogs/mod.rs:813
 msgid "Speech Bubble"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:825
+#: crates/rnote-ui/src/dialogs/mod.rs:814
 msgid "Speedometer"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:826
+#: crates/rnote-ui/src/dialogs/mod.rs:815
 msgid "Star"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:828
+#: crates/rnote-ui/src/dialogs/mod.rs:817
 msgctxt "as in terminal software"
 msgid "Terminal"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:830
+#: crates/rnote-ui/src/dialogs/mod.rs:819
 msgid "Text"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:831
+#: crates/rnote-ui/src/dialogs/mod.rs:820
 msgid "Travel"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:832
+#: crates/rnote-ui/src/dialogs/mod.rs:821
 msgid "Weather"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/mod.rs:833
+#: crates/rnote-ui/src/dialogs/mod.rs:822
 msgid "Weight"
 msgstr ""
 
@@ -2504,6 +2425,199 @@ msgstr ""
 #: crates/rnote-ui/src/settingspanel/mod.rs:1601
 msgctxt "a cursor type"
 msgid "Beam (Large)"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/dialog/capture.rs:95
+#, rust-format
+msgid "Press a new shortcut for “{}”"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/dialog/capture.rs:178
+#, rust-format
+msgid "Will replace “{}”"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:34
+msgid "Navigation"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:35
+msgid "View"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:37
+msgid "Drawing"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:38
+msgid "Mouse Gestures"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:39
+msgid "Touch Gestures"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:241
+msgid "Show Keyboard Shortcuts"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:262
+msgid "Close the Active Tab"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:269
+msgid "Quit the Application"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:276
+msgid "Toggle Tabs Overview"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:283
+msgid "Open the Canvas-Menu"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:290
+msgid "Open the App-Menu"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:304
+msgid "Visual Debug"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:313
+msgid "Switch to the 'Brush'"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:320
+msgid "Switch to the 'Shaper'"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:327
+msgid "Switch to the 'Typewriter'"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:334
+msgid "Switch to the 'Eraser'"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:341
+msgid "Switch to the 'Selector'"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:348
+msgid "Switch to the 'Tools'"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:355
+msgid "Keyboard Pen Shortcut"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:361
+msgid "Select Color 1"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:368
+msgid "Select Color 2"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:375
+msgid "Select Color 3"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:382
+msgid "Select Color 4"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:389
+msgid "Select Color 5"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:396
+msgid "Select Color 6"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:403
+msgid "Select Color 7"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:410
+msgid "Select Color 8"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:417
+msgid "Select Color 9"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:446
+msgid "Return to Origin Page"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:454
+msgid "Open Document"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:475
+msgid "Print Document"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:496
+msgid "Add Page"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:501
+#: crates/rnote-ui/src/shortcuts/registry.rs:509
+msgid "When in Fixed-Size Layout"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:504
+msgid "Remove Last Page"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:512
+msgid "Snap Positions"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:541
+msgid "Copy to Clipboard"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:548
+msgid "Cut to Clipboard"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:555
+msgid "Paste Clipboard"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:569
+msgid "Undo"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:576
+msgid "Redo"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:588
+#: crates/rnote-ui/src/shortcuts/registry.rs:595
+msgid "Mouse drag"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:590
+#: crates/rnote-ui/src/shortcuts/registry.rs:597
+msgid "Zoom in/out"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:602
+msgid "Mouse wheel"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:610
+msgid "Two-finger stretch"
+msgstr ""
+
+#: crates/rnote-ui/src/shortcuts/registry.rs:617
+msgid "Two-finger pinch"
 msgstr ""
 
 #: crates/rnote-ui/src/workspacebrowser/filerow/actions/duplicate.rs:41

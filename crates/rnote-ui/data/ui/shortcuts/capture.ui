@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="RnShortcutCaptureDialog" parent="AdwDialog">
+    <property name="title" translatable="yes">Manage Shortcut</property>
+    <property name="content-width">440</property>
+    <child>
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar"></object>
+        </child>
+        <property name="content">
+          <object class="GtkBox" id="capture_body">
+            <property name="orientation">vertical</property>
+            <property name="spacing">12</property>
+            <property name="valign">center</property>
+            <property name="height-request">240</property>
+            <property name="margin-top">24</property>
+            <property name="margin-bottom">24</property>
+            <property name="margin-start">24</property>
+            <property name="margin-end">24</property>
+            <child>
+              <object class="GtkLabel" id="prompt">
+                <property name="justify">center</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="capture">
+                <property name="spacing">12</property>
+                <property name="valign">center</property>
+                <property name="visible">false</property>
+                <child>
+                  <object class="AdwShortcutLabel" id="accel_label">
+                    <property name="hexpand">true</property>
+                    <property name="halign">start</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="add_button">
+                    <property name="label" translatable="yes">Add</property>
+                    <property name="sensitive">false</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="replace_button">
+                    <property name="label" translatable="yes">Replace</property>
+                    <property name="sensitive">false</property>
+                    <style>
+                      <class name="suggested-action" />
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="warning">
+                <property name="halign">start</property>
+                <property name="visible">false</property>
+                <style>
+                  <class name="dim-label" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="AdwPreferencesGroup" id="group">
+                <property name="title" translatable="yes">Bindings</property>
+                <property name="visible">false</property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

@@ -722,6 +722,26 @@ pub(crate) async fn dialog_trash_file(appwindow: &RnAppWindow, current_file: &gi
     }
 }
 
+pub(crate) async fn dialog_remove_workspace(appwindow: &RnAppWindow) {
+    let builder = Builder::from_resource(
+        (String::from(config::APP_IDPATH) + "ui/dialogs/dialogs.ui").as_str(),
+    );
+    let dialog: adw::AlertDialog = builder.object("dialog_remove_workspace").unwrap();
+
+    match dialog.choose_future(Some(appwindow)).await.as_str() {
+        "remove" => {
+            appwindow
+                .sidebar()
+                .workspacebrowser()
+                .workspacesbar()
+                .remove_selected_workspace();
+        }
+        _ => {
+            // Cancel
+        }
+    }
+}
+
 const WORKSPACELISTENTRY_ICONS_LIST: &[&str] = &[
     "workspacelistentryicon-bandaid-symbolic",
     "workspacelistentryicon-bank-symbolic",

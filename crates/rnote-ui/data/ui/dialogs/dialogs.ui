@@ -235,4 +235,14 @@ Should they be recovered?</property>
       <response id="trash" appearance="destructive" translatable="yes">Trash</response>
     </responses>
   </object>
+  <object class="AdwAlertDialog" id="dialog_remove_workspace">
+    <property name="heading" translatable="yes">Remove Workspace</property>
+    <property name="body" translatable="yes">Are you sure you want to remove this workspace? It will be removed from the workspace list, but its folder and files will not be deleted.</property>
+    <property name="default-response">cancel</property>
+    <property name="close-response">cancel</property>
+    <responses>
+      <response id="cancel" translatable="yes">Cancel</response>
+      <response id="remove" appearance="destructive" translatable="yes">Remove</response>
+    </responses>
+  </object>
 </interface>

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-14 16:27+0100\n"
+"POT-Creation-Date: 2026-12-04 19:10+0100\n"
 "PO-Revision-Date: 2026-06-30 16:29+0000\n"
 "Last-Translator: Fuan200 <juandiazfdez1992@gmail.com>\n"
 "Language-Team: Spanish <https://hosted.weblate.org/projects/rnote/repo/es/>\n"
@@ -574,8 +574,8 @@ msgid "Enter the PDF password"
 msgstr "Introduzca la contraseña del PDF"
 
 #: crates/rnote-ui/data/ui/penssidebar/brushpage.ui:26
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:198
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
 msgid "Solid"
 msgstr "Sólido"
 
@@ -782,7 +782,7 @@ msgid "Delete Selection"
 msgstr "Eliminar selección"
 
 #: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:20
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:339
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:334
 msgid "Shape Builders"
 msgstr "Constructores de forma"
 
@@ -798,134 +798,134 @@ msgstr "Rugoso"
 msgid "Shape Configuration"
 msgstr "Configuración de forma"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:131
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:126
 msgid "_Style Options"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:147
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:142
 msgid "Highlighting"
 msgstr "Resaltado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:150
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:145
 msgid "Highlight-Mode"
 msgstr "Modo de resaltado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:146
 msgid "Fade active color"
 msgstr "Desvanecer color activo"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:156
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:151
 msgid "Highlight-Opacity"
 msgstr "Opacidad de resaltado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:157
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:152
 msgid "Modify the highlight opacity (%)"
 msgstr "Modificar la opacidad de resaltado (%s)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:176
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:171
 msgid "Smooth Style"
 msgstr "Estilo suave"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:174
 msgid "Line Cap"
 msgstr "Remate de línea"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:175
 msgid "Choose a line cap"
 msgstr "Elegir un remate de línea"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:184
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:179
 msgid "Straight"
 msgstr "Derecho"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:185
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:180
 msgid "Round"
 msgstr "Redondo"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:193
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:188
 msgid "Line Style"
 msgstr "Estilo de línea"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:189
 msgid "Choose a line style"
 msgstr "Elegir un estilo de línea"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:199
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:194
 msgid "Dotted"
 msgstr "Punteada"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:200
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:195
 msgid "Dashed (narrow)"
 msgstr "Rayada (angosta)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:201
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:196
 msgid "Dashed (equidistant)"
 msgstr "Rayada (equidistante)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:202
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:197
 msgid "Dashed (wide)"
 msgstr "Rayada (ancha)"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:214
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:209
 msgid "Rough Style"
 msgstr "Estilo rugoso"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:217
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:212
 msgid "Fill Style"
 msgstr "Estilo de relleno"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:213
 msgid "Choose a fill style"
 msgstr "Elegir un estilo de relleno"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:218
 msgid "Hachure"
 msgstr "Plumeado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:224
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:219
 msgid "Zig-Zag"
 msgstr "Zigzag"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:225
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:220
 msgid "Zig-Zag Line"
 msgstr "Línea en Zig-Zag"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:226
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:221
 msgid "Crosshatch"
 msgstr "Rayas cruzadas"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:227
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:222
 #: crates/rnote-ui/data/ui/settingspanel.ui:374
 msgid "Dots"
 msgstr "Puntos"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:228
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:223
 msgid "Dashed"
 msgstr "Rayada"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:236
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:231
 msgid "Hachure Angle"
 msgstr "Ángulo de plumeado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:237
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:232
 msgid "Set the angle of hachure fills"
 msgstr "Establecer el ángulo de los rellenos del plumeado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:259
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:254
 #, fuzzy
 #| msgid "Constraints"
 msgid "_Constraints"
 msgstr "Restricciones"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:275
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:270
 msgid "Constraints"
 msgstr "Restricciones"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:286
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:281
 msgid "Enabled"
 msgstr "Activado"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:287
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:282
 #, fuzzy
 #| msgid ""
 #| "Hold Ctrl to temporarily enable/disable\n"
@@ -937,15 +937,15 @@ msgstr ""
 "Mantenga presionada la tecla Ctrl para temporalmente habilitar/deshabilitar\n"
 "restricciones cuando este interruptor está apagado/encendido"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:288
 msgid "1:1"
 msgstr "1:1"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:293
 msgid "3:2"
 msgstr "3:2"
 
-#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:303
+#: crates/rnote-ui/data/ui/penssidebar/shaperpage.ui:298
 msgid "Golden Ratio (1:1.618)"
 msgstr "Proporción áurea (1:1.618)"
 
@@ -1063,109 +1063,115 @@ msgid "Developer _Menu"
 msgstr "_Menú del desarrollador"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:47
-msgid "Visual _Debugging"
+#, fuzzy
+#| msgid "Visual _Debugging"
+msgid "_Visual Debugging"
 msgstr "_Depuración visual"
 
 #: crates/rnote-ui/data/ui/appmenu.ui:51
+msgid "_Interactive Debugging (GTK Inspector)"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/appmenu.ui:55
 msgid "Export Engine _State"
 msgstr "Exportar _estado del motor"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:55
+#: crates/rnote-ui/data/ui/appmenu.ui:59
 msgid "Export Engine _Config"
 msgstr "Exportar _configuración del motor"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:61
+#: crates/rnote-ui/data/ui/appmenu.ui:65
 msgid "De_veloper Mode"
 msgstr "Modo de de_sarrollo"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:66
+#: crates/rnote-ui/data/ui/appmenu.ui:70
 msgid "New _Window"
 msgstr "_Ventana nueva"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:72
+#: crates/rnote-ui/data/ui/appmenu.ui:76
 msgid "_New"
 msgstr "_Nuevo"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:76
+#: crates/rnote-ui/data/ui/appmenu.ui:80
 msgid "_Open"
 msgstr "_Abrir"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:80
+#: crates/rnote-ui/data/ui/appmenu.ui:84
 msgid "_Save"
 msgstr "_Guardar"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:84
+#: crates/rnote-ui/data/ui/appmenu.ui:88
 msgid "Save _As"
 msgstr "Guardar _como"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:90
+#: crates/rnote-ui/data/ui/appmenu.ui:94
 msgid "_Print"
 msgstr "_Imprimir"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:94
+#: crates/rnote-ui/data/ui/appmenu.ui:98
 msgid "_Import File"
 msgstr "_Importar archivo"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:98
+#: crates/rnote-ui/data/ui/appmenu.ui:102
 msgid "_Clipboard"
 msgstr "_Portapapeles"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:100
+#: crates/rnote-ui/data/ui/appmenu.ui:104
 #: crates/rnote-ui/data/ui/contextmenu.ui:10
 msgid "_Copy"
 msgstr "_Copiar"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:104
+#: crates/rnote-ui/data/ui/appmenu.ui:108
 #: crates/rnote-ui/data/ui/contextmenu.ui:14
 msgid "C_ut"
 msgstr "Cor_tar"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:108
+#: crates/rnote-ui/data/ui/appmenu.ui:112
 #: crates/rnote-ui/data/ui/contextmenu.ui:18
 msgid "_Paste"
 msgstr "_Pegar"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:113
+#: crates/rnote-ui/data/ui/appmenu.ui:117
 msgid "_Export…"
 msgstr "_Exportar…"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:115
+#: crates/rnote-ui/data/ui/appmenu.ui:119
 msgid "Export _Document"
 msgstr "Exportar _documento"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:119
+#: crates/rnote-ui/data/ui/appmenu.ui:123
 msgid "Export Document _Pages"
 msgstr "Exportar _páginas del documento"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:123
+#: crates/rnote-ui/data/ui/appmenu.ui:127
 msgid "Export _Selection"
 msgstr "Exportar _selección"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:130
+#: crates/rnote-ui/data/ui/appmenu.ui:134
 msgid "Se_ttings"
 msgstr "Con_figuración"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:134
+#: crates/rnote-ui/data/ui/appmenu.ui:138
 msgid "_Keyboard Shortcuts"
 msgstr "Atajos del _teclado"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:138
+#: crates/rnote-ui/data/ui/appmenu.ui:142
 msgid "_Donate 💝"
 msgstr "_Donar 💝"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:142
+#: crates/rnote-ui/data/ui/appmenu.ui:146
 msgid "A_bout Rnote"
 msgstr "A_cerca de Rnote"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:173
+#: crates/rnote-ui/data/ui/appmenu.ui:177
 msgid "Sidebar on the Left Side"
 msgstr "Barra lateral a la izquierda"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:182
+#: crates/rnote-ui/data/ui/appmenu.ui:186
 msgid "Sidebar on the Right Side"
 msgstr "Barra lateral a la derecha"
 
-#: crates/rnote-ui/data/ui/appmenu.ui:192
+#: crates/rnote-ui/data/ui/appmenu.ui:196
 #: crates/rnote-ui/data/ui/shortcuts.ui:62
 msgid "Toggle Fullscreen"
 msgstr "Conmutar la pantalla completa"
@@ -1594,7 +1600,7 @@ msgid "Lines"
 msgstr "Líneas"
 
 #: crates/rnote-ui/data/ui/settingspanel.ui:373
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:706
 msgid "Grid"
 msgstr "Cuadrícula"
 
@@ -1960,7 +1966,7 @@ msgstr "Crear carpeta nueva"
 msgid "Open Workspace Folder"
 msgstr "Abrir carpeta de área de trabajo"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:881
+#: crates/rnote-ui/src/appwindow/actions.rs:888
 #: crates/rnote-ui/src/appwindow/imp.rs:462
 #: crates/rnote-ui/src/dialogs/export.rs:82
 #: crates/rnote-ui/src/dialogs/mod.rs:129
@@ -1969,11 +1975,11 @@ msgstr "Abrir carpeta de área de trabajo"
 msgid "Saving document failed"
 msgstr "No se ha podido guardar el documento"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:972
+#: crates/rnote-ui/src/appwindow/actions.rs:979
 msgid "Printing document failed"
 msgstr "Fallo en la impresión del documento"
 
-#: crates/rnote-ui/src/appwindow/actions.rs:1049
+#: crates/rnote-ui/src/appwindow/actions.rs:1056
 msgid "Exporting selection failed, nothing selected"
 msgstr "Error al exportar la selección, no hay nada seleccionado"
 
@@ -2434,67 +2440,67 @@ msgstr "Tiempo"
 msgid "Weight"
 msgstr "Peso"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:668
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:664
 msgid "Miscellaneous"
 msgstr "Varios"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:677
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:673
 msgid "Coordinate Systems"
 msgstr "Sistemas de coordenadas"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:685
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:681
 msgid "Ellipses"
 msgstr "Elipsis"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:692
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:688
 msgid "Curves & Paths"
 msgstr "Curvas y trazados"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:703
 msgid "Arrow"
 msgstr "Flecha"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:704
 msgid "Line"
 msgstr "Línea"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:705
 msgid "Rectangle"
 msgstr "Rectángulo"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:707
 msgid "2D coordinate system"
 msgstr "Sistema de coordenadas 2D"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:708
 msgid "3D coordinate system"
 msgstr "Sistema de coordenadas 3D"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:709
 msgid "2D single quadrant coordinate system"
 msgstr "Sistema de coordenadas de un cuadrante en 2D"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:710
 msgid "Ellipse"
 msgstr "Elipse"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:711
 msgid "Ellipse with foci"
 msgstr "Elipse con focos"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:716
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:712
 msgid "Quadratic bezier curve"
 msgstr "Curva cuadrática de Bézier"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:717
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:713
 msgid "Cubic bezier curve"
 msgstr "Curva cúbica de Bézier"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:718
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:714
 msgid "Polyline"
 msgstr "Polilínea"
 
-#: crates/rnote-ui/src/penssidebar/shaperpage.rs:719
+#: crates/rnote-ui/src/penssidebar/shaperpage.rs:715
 msgid "Polygon"
 msgstr "Polígono"
 

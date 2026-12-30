@@ -78,6 +78,10 @@ impl Svg {
             &svg_data_wrapped,
             &usvg::Options {
                 fontdb: Arc::clone(&USVG_FONTDB),
+                image_href_resolver: usvg::ImageHrefResolver {
+                    resolve_string: Box::new(|_, _| None),
+                    ..Default::default()
+                },
                 ..Default::default()
             },
         )?;

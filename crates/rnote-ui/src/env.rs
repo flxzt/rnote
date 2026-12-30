@@ -137,8 +137,7 @@ pub(crate) fn setup_env() -> anyhow::Result<()> {
             unsafe { std::env::set_var("GSK_RENDERER", "vulkan") };
         }
 
-        // Without DirectComposition GSK falls back to the cairo software
-        // renderer, where strokes and images render as flat coloured (pink) boxes.
+        // Without DirectComposition GSK falls back to the cairo software renderer.
         if std::env::var_os("GDK_DEBUG").is_none() {
             unsafe { std::env::set_var("GDK_DEBUG", "dcomp") };
         }

@@ -52,6 +52,8 @@ mod imp {
         #[template_child]
         pub(crate) general_regular_cursor_picker_menubutton: TemplateChild<MenuButton>,
         #[template_child]
+        pub(crate) general_show_cursor_tool_indicator_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub(crate) general_show_drawing_cursor_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub(crate) general_drawing_cursor_picker_row: TemplateChild<adw::ActionRow>,
@@ -395,6 +397,10 @@ impl RnSettingsPanel {
 
     pub(crate) fn general_drawing_cursor_picker(&self) -> RnIconPicker {
         self.imp().general_drawing_cursor_picker.clone()
+    }
+
+    pub(crate) fn general_show_cursor_tool_indicator_row(&self) -> adw::SwitchRow {
+        self.imp().general_show_cursor_tool_indicator_row.clone()
     }
 
     pub(crate) fn general_show_scrollbars_row(&self) -> adw::SwitchRow {

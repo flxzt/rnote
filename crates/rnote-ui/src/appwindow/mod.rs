@@ -807,6 +807,14 @@ impl RnAppWindow {
         self.overlays().penssidebar().tools_page().refresh_ui(self);
         self.sidebar().settings_panel().refresh_ui(self);
 
+        // Sync the lock-view action state with the active tab's document
+        if let Some(action) = self.lookup_action("lock-view")
+            && let Ok(action) = action.downcast::<gio::SimpleAction>()
+        {
+            let locked = self.active_tab_wrapper().is_some_and(|w| w.view_locked());
+            action.set_state(&locked.to_variant());
+        }
+
         if let Some(canvas) = canvas {
             self.refresh_titles(&canvas);
 

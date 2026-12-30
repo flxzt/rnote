@@ -33,6 +33,7 @@ mod imp {
         pub(crate) canvas_touch_drawing_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(crate) show_scrollbars: Cell<bool>,
         pub(crate) block_pinch_zoom: Cell<bool>,
+        pub(crate) view_locked: Cell<bool>,
         pub(crate) inertial_scrolling: Cell<bool>,
         pub(crate) pointer_pos: Cell<Option<Vector2>>,
         pub(crate) last_contextmenu_pos: Cell<Option<Vector2>>,
@@ -132,6 +133,7 @@ mod imp {
                 canvas_touch_drawing_handler: RefCell::new(None),
                 show_scrollbars: Cell::new(false),
                 block_pinch_zoom: Cell::new(false),
+                view_locked: Cell::new(false),
                 inertial_scrolling: Cell::new(true),
                 pointer_pos: Cell::new(None),
                 last_contextmenu_pos: Cell::new(None),
@@ -248,6 +250,9 @@ mod imp {
                     glib::ParamSpecBoolean::builder("inertial-scrolling")
                         .default_value(true)
                         .build(),
+                    glib::ParamSpecBoolean::builder("view-locked")
+                        .default_value(false)
+                        .build(),
                 ]
             });
             PROPERTIES.as_ref()
@@ -258,6 +263,7 @@ mod imp {
                 "show-scrollbars" => self.show_scrollbars.get().to_value(),
                 "block-pinch-zoom" => self.block_pinch_zoom.get().to_value(),
                 "inertial-scrolling" => self.inertial_scrolling.get().to_value(),
+                "view-locked" => self.view_locked.get().to_value(),
                 _ => unimplemented!(),
             }
         }
@@ -288,6 +294,16 @@ mod imp {
                     self.inertial_scrolling.replace(inertial_scrolling);
                     self.canvas_kinetic_scrolling_update();
                 }
+                "view-locked" => {
+                    let view_locked = value
+                        .get::<bool>()
+                        .expect("The value needs to be of type `bool`");
+
+                    self.view_locked.replace(view_locked);
+                    self.canvas_kinetic_scrolling_update();
+                    self.canvas_zoom_gesture_update();
+                    self.canvas_drag_gesture_update();
+                }
                 _ => unimplemented!(),
             }
         }
@@ -297,7 +313,10 @@ mod imp {
 
     impl RnCanvasWrapper {
         fn canvas_zoom_gesture_update(&self) {
-            if !self.block_pinch_zoom.get() && !self.canvas.touch_drawing() {
+            if !self.block_pinch_zoom.get()
+                && !self.canvas.touch_drawing()
+                && !self.view_locked.get()
+            {
                 self.canvas_zoom_gesture
                     .set_propagation_phase(PropagationPhase::Capture);
             } else {
@@ -308,8 +327,21 @@ mod imp {
 
         fn canvas_kinetic_scrolling_update(&self) {
             self.scroller.set_kinetic_scrolling(
-                !self.canvas.touch_drawing() && self.inertial_scrolling.get(),
+                !self.canvas.touch_drawing()
+                    && self.inertial_scrolling.get()
+                    && !self.view_locked.get(),
             );
+        }
+
+        /// Disables touch / pointer dragging of the canvas when the view is locked.
+        fn canvas_drag_gesture_update(&self) {
+            if self.view_locked.get() {
+                self.canvas_drag_gesture
+                    .set_propagation_phase(PropagationPhase::None);
+            } else {
+                self.canvas_drag_gesture
+                    .set_propagation_phase(PropagationPhase::Bubble);
+            }
         }
 
         fn workaround_disable_kinetic_scrolling(&self) {
@@ -892,6 +924,14 @@ impl RnCanvasWrapper {
     #[allow(unused)]
     pub(crate) fn set_block_pinch_zoom(&self, block_pinch_zoom: bool) {
         self.set_property("block-pinch-zoom", block_pinch_zoom);
+    }
+
+    pub(crate) fn view_locked(&self) -> bool {
+        self.property::<bool>("view-locked")
+    }
+
+    pub(crate) fn set_view_locked(&self, view_locked: bool) {
+        self.set_property("view-locked", view_locked);
     }
 
     #[allow(unused)]

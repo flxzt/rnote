@@ -803,9 +803,33 @@ impl Engine {
         self.store.selection_keys_unordered().is_empty()
     }
 
-    pub fn change_selection_stroke_colors(&mut self, stroke_color: Color) -> WidgetFlags {
+    pub fn selection_at_surface_point(&self, x: f64, y: f64) -> bool {
+        self.store.selection_bounds().is_some_and(|bounds| {
+            let b = self.camera.transform_bounds(bounds);
+            (b.mins.x - 4. ..=b.maxs.x + 4.).contains(&x)
+                && (b.mins.y - 4. ..=b.maxs.y + 4.).contains(&y)
+        })
+    }
+
+    pub fn selection_stroke_color(&self) -> Option<Color> {
         self.store
-            .change_stroke_colors(&self.store.selection_keys_as_rendered(), stroke_color)
+            .selection_keys_as_rendered()
+            .into_iter()
+            .find_map(|key| self.store.get_stroke_ref(key)?.selection_color())
+    }
+
+    pub fn change_selection_stroke_colors(&mut self, stroke_color: Color) -> WidgetFlags {
+        let mut keys = self.store.selection_keys_as_rendered();
+        keys.retain(|&key| {
+            self.store
+                .get_stroke_ref(key)
+                .and_then(|s| s.selection_color())
+                .is_some_and(|c| !c.approx_eq_f32(stroke_color))
+        });
+        if keys.is_empty() {
+            return WidgetFlags::default();
+        }
+        self.store.change_stroke_colors(&keys, stroke_color)
             | self.record(Instant::now())
             | self.update_content_rendering_current_viewport()
     }

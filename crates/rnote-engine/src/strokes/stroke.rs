@@ -206,6 +206,15 @@ impl Transformable for Stroke {
 }
 
 impl Stroke {
+    pub(crate) fn selection_color(&self) -> Option<Color> {
+        match self {
+            Self::BrushStroke(s) => Some(s.style.stroke_color().unwrap_or(Color::TRANSPARENT)),
+            Self::ShapeStroke(s) => Some(s.style.stroke_color().unwrap_or(Color::TRANSPARENT)),
+            Self::TextStroke(s) => Some(s.text_style.color),
+            Self::BitmapImage(_) | Self::VectorImage(_) => None,
+        }
+    }
+
     /// The default offset in surface coords when importing a stroke.
     pub const IMPORT_OFFSET_DEFAULT: Vector2 = Vector2::splat(32.);
 

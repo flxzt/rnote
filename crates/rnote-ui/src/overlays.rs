@@ -173,10 +173,14 @@ impl RnOverlays {
                             appwindow.handle_widget_flags(widget_flags, &canvas);
                         }
                         PenStyle::Selector => {
+                            if canvas.engine_ref().nothing_selected() {
+                                return;
+                            }
                             let widget_flags = canvas
                                 .engine_mut()
                                 .change_selection_stroke_colors(stroke_color);
                             appwindow.handle_widget_flags(widget_flags, &canvas);
+                            return;
                         }
                         PenStyle::Brush | PenStyle::Shaper | PenStyle::Eraser | PenStyle::Tools => {
                         }
@@ -206,9 +210,13 @@ impl RnOverlays {
 
                     match stroke_style {
                         PenStyle::Selector => {
+                            if canvas.engine_ref().nothing_selected() {
+                                return;
+                            }
                             let widget_flags =
                                 canvas.engine_mut().change_selection_fill_colors(fill_color);
                             appwindow.handle_widget_flags(widget_flags, &canvas);
+                            return;
                         }
                         PenStyle::Typewriter
                         | PenStyle::Brush

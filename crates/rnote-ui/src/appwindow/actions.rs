@@ -14,7 +14,7 @@ use rnote_compose::SplitOrder;
 use rnote_compose::penevent::ShortcutKey;
 use rnote_engine::document::format::MeasureUnit;
 use rnote_engine::engine::StrokeContent;
-use rnote_engine::ext::GraphenePointExt;
+use rnote_engine::ext::{GdkRGBAExt, GraphenePointExt};
 use rnote_engine::pens::PenStyle;
 use rnote_engine::strokes::resize::{ImageSizeOption, Resize};
 use rnote_engine::strokes::textstroke::TextAttribute;
@@ -91,6 +91,8 @@ impl RnAppWindow {
         self.add_action(&action_selection_duplicate);
         let action_selection_invert_color = gio::SimpleAction::new("selection-invert-color", None);
         self.add_action(&action_selection_invert_color);
+        let action_selection_color = gio::SimpleAction::new("selection-stroke-color", None);
+        self.add_action(&action_selection_color);
         let action_selection_select_all = gio::SimpleAction::new("selection-select-all", None);
         self.add_action(&action_selection_select_all);
         let action_selection_deselect_all = gio::SimpleAction::new("selection-deselect-all", None);
@@ -514,6 +516,44 @@ impl RnAppWindow {
                 };
                 let widget_flags = canvas.engine_mut().duplicate_selection();
                 appwindow.handle_widget_flags(widget_flags, &canvas);
+            }
+        ));
+
+        action_selection_color.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                let Some(canvas) = appwindow.active_tab_canvas() else {
+                    return;
+                };
+                let Some(color) = canvas.engine_ref().selection_stroke_color() else {
+                    return;
+                };
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    appwindow,
+                    #[weak]
+                    canvas,
+                    async move {
+                        let chooser = gtk4::ColorDialog::builder()
+                            .title(gettext("Select Color"))
+                            .modal(true)
+                            .with_alpha(true)
+                            .build();
+                        let initial = gdk::RGBA::from_compose_color(color);
+                        if let Ok(chosen) = chooser
+                            .choose_rgba_future(Some(&appwindow), Some(&initial))
+                            .await
+                            && appwindow.active_tab_canvas().as_ref() == Some(&canvas)
+                        {
+                            let flags = canvas
+                                .engine_mut()
+                                .change_selection_stroke_colors(chosen.into_compose_color());
+                            appwindow.handle_widget_flags(flags, &canvas);
+                            appwindow.overlays().colorpicker().deselect_setters();
+                        }
+                    }
+                ));
             }
         ));
 

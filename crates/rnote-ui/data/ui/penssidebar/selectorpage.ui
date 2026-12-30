@@ -57,6 +57,17 @@
         <property name="spacing">6</property>
 
         <child>
+          <object class="GtkButton" id="selection_stroke_color_button">
+            <property name="tooltip_text" translatable="yes">Select Color</property>
+            <property name="action-name">win.selection-stroke-color</property>
+            <property name="icon-name">preferences-color-symbolic</property>
+            <style>
+              <class name="flat" />
+            </style>
+          </object>
+        </child>
+
+        <child>
           <object class="GtkToggleButton" id="resize_lock_aspectratio_togglebutton">
             <property name="tooltip_text" translatable="yes">Lock Aspect Ratio While Resizing the Selection</property>
             <property name="icon-name">selection-resize-lock-aspectratio-symbolic</property>

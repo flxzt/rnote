@@ -397,6 +397,100 @@ impl Composer<SmoothOptions> for crate::Shape {
     }
 }
 
+enum CapSweep {
+    Back,
+    Front,
+}
+
+/// Appends a circular cap arc around `center`, starting at `start`.
+///
+/// `axial` is the axial component of the offset normal used at this cap.
+/// The offset normals are at `+/-acos(axial)` around the segment direction.
+/// Start caps sweep around the back and end caps around the front.
+fn append_cap_arc(
+    path: &mut kurbo::BezPath,
+    center: kurbo::Point,
+    start: kurbo::Point,
+    radius: f64,
+    axial: f64,
+    cap_sweep: CapSweep,
+) {
+    let start_angle = (start - center).angle();
+    let theta = axial.acos();
+
+    let sweep = match cap_sweep {
+        CapSweep::Back => 2.0 * theta - std::f64::consts::TAU,
+        CapSweep::Front => -2.0 * theta,
+    };
+
+    let arc = kurbo::Arc::new(center, (radius, radius), start_angle, sweep, 0.0);
+    path.extend(arc.append_iter(0.1));
+}
+
+#[derive(Clone, Copy)]
+struct Offsets {
+    positive_start: kurbo::Point,
+    positive_end: kurbo::Point,
+    negative_start: kurbo::Point,
+    negative_end: kurbo::Point,
+    axial: f64,
+}
+
+/// Computes the two offset edges tangent to the endpoint circles of a line segment.
+///
+/// Using tangent edges instead of perpendicular offsets keeps joins smooth when
+/// the width changes between segments.
+fn line_offsets(
+    line: &Line,
+    i: usize,
+    n_lines: usize,
+    start_width: f64,
+    end_width: f64,
+) -> Offsets {
+    let t_start = i as f64 / n_lines as f64;
+    let t_end = (i + 1) as f64 / n_lines as f64;
+
+    let start_radius = 0.5 * (start_width + (end_width - start_width) * t_start);
+    let end_radius = 0.5 * (start_width + (end_width - start_width) * t_end);
+
+    let segment = line.end - line.start;
+    let segment_length = segment.length();
+
+    let segment_direction = segment / segment_length;
+    let segment_normal = segment_direction.perp();
+
+    // Each tangent point is `center + radius * normal`, where `normal` is the unit normal of the
+    // tangent line. The line through both tangent points is perpendicular to `normal`, so
+    // dot(normal, segment_direction) = (start_radius - end_radius) / segment_length.
+    //
+    // That is the axial component of `normal`.
+    // The lateral component follows from |normal| = 1 and is +/-sqrt(1 - axial^2).
+
+    let axial = (start_radius - end_radius) / segment_length;
+
+    let (positive_normal, negative_normal, cap_axial) = if axial.abs() < 1.0 {
+        let lateral = (1.0 - axial * axial).sqrt();
+
+        (
+            segment_direction * axial + segment_normal * lateral,
+            segment_direction * axial - segment_normal * lateral,
+            axial,
+        )
+    } else {
+        // The endpoint circles overlap or are internally tangent, so no external tangent exists.
+        // Fall back to perpendicular offsets.
+        (segment_normal, -segment_normal, 0.0)
+    };
+
+    Offsets {
+        positive_start: (line.start + positive_normal * start_radius).to_kurbo_point(),
+        positive_end: (line.end + positive_normal * end_radius).to_kurbo_point(),
+        negative_start: (line.start + negative_normal * start_radius).to_kurbo_point(),
+        negative_end: (line.end + negative_normal * end_radius).to_kurbo_point(),
+        axial: cap_axial,
+    }
+}
+
 /// Composes lines with variable width. Must be drawn with only a fill.
 fn compose_lines_variable_width(
     lines: &[Line],
@@ -404,89 +498,66 @@ fn compose_lines_variable_width(
     end_width: f64,
     _options: &SmoothOptions,
 ) -> kurbo::BezPath {
-    // The lines variable is ghosted here, to make sure we can only use the filtered
-    let lines = lines
-        .iter()
-        .filter(|line| (line.end - line.start).length() > 0.0)
-        .collect::<Vec<&Line>>();
+    let lines: Vec<_> = lines.iter().filter(|line| line.start != line.end).collect();
     let n_lines = lines.len();
     if n_lines == 0 {
         return kurbo::BezPath::new();
     }
 
-    let (pos_offset_coords, neg_offset_coords): (Vec<_>, Vec<_>) = lines
-        .iter()
-        .enumerate()
-        .flat_map(|(i, line)| {
-            let line_start_width = start_width
-                + (end_width - start_width) * (f64::from(i as i32) / f64::from(n_lines as u32));
-            let line_end_width = start_width
-                + (end_width - start_width) * (f64::from(i as i32 + 1) / f64::from(n_lines as u32));
-
-            let dir_orth_unit = (line.end - line.start).orth_unit();
-
-            [
-                (
-                    line.start + dir_orth_unit * line_start_width * 0.5,
-                    line.start - dir_orth_unit * line_start_width * 0.5,
-                ),
-                (
-                    line.end + dir_orth_unit * line_end_width * 0.5,
-                    line.end - dir_orth_unit * line_end_width * 0.5,
-                ),
-            ]
-        })
-        .unzip();
+    // Interpolate the stroke width and compute each segment's tangent offsets.
+    let mut offsets = Vec::with_capacity(n_lines);
+    for (i, line) in lines.iter().enumerate() {
+        offsets.push(line_offsets(line, i, n_lines, start_width, end_width));
+    }
 
     let first_line = lines.first().unwrap();
     let last_line = lines.last().unwrap();
-    let start_dir_unit = (first_line.end - first_line.start).normalize();
-    let end_dir_unit = (last_line.end - last_line.start).normalize();
-    let start_pos_offset_coord = pos_offset_coords.first().unwrap().to_owned();
-    let end_pos_offset_coord = pos_offset_coords.last().unwrap().to_owned();
-    let start_neg_offset_coord = neg_offset_coords.first().unwrap().to_owned();
-    let end_neg_offset_coord = neg_offset_coords.last().unwrap().to_owned();
+    let first_offsets = offsets.first().unwrap();
+    let last_offsets = offsets.last().unwrap();
 
-    let mut bez_path = kurbo::BezPath::new();
+    let mut bez_path = kurbo::BezPath::with_capacity(4 * n_lines + 8);
 
     // Start cap
-    if start_width > 0.0 && start_pos_offset_coord != start_neg_offset_coord {
-        bez_path.move_to(start_neg_offset_coord.to_kurbo_point());
-        bez_path.curve_to(
-            (start_neg_offset_coord - start_dir_unit * start_width * (2.0 / 3.0)).to_kurbo_point(),
-            (start_pos_offset_coord - start_dir_unit * start_width * (2.0 / 3.0)).to_kurbo_point(),
-            start_pos_offset_coord.to_kurbo_point(),
+    if start_width > 0.0 && first_offsets.positive_start != first_offsets.negative_start {
+        bez_path.move_to(first_offsets.negative_start);
+        append_cap_arc(
+            &mut bez_path,
+            first_line.start.to_kurbo_point(),
+            first_offsets.negative_start,
+            0.5 * start_width,
+            first_offsets.axial,
+            CapSweep::Back,
         );
     } else {
-        bez_path.move_to(start_pos_offset_coord.to_kurbo_point());
+        bez_path.move_to(first_offsets.positive_start);
     }
 
     // Positive offset path
-    bez_path.extend(
-        pos_offset_coords
-            .into_iter()
-            .map(|c| kurbo::PathEl::LineTo(c.to_kurbo_point())),
-    );
+    for o in &offsets {
+        bez_path.line_to(o.positive_start);
+        bez_path.line_to(o.positive_end);
+    }
 
     // End cap
-    if end_width > 0.0 && end_pos_offset_coord != end_neg_offset_coord {
-        bez_path.curve_to(
-            (end_pos_offset_coord + end_dir_unit * end_width * (2.0 / 3.0)).to_kurbo_point(),
-            (end_neg_offset_coord + end_dir_unit * end_width * (2.0 / 3.0)).to_kurbo_point(),
-            end_neg_offset_coord.to_kurbo_point(),
+    if end_width > 0.0 && last_offsets.positive_end != last_offsets.negative_end {
+        append_cap_arc(
+            &mut bez_path,
+            last_line.end.to_kurbo_point(),
+            last_offsets.positive_end,
+            0.5 * end_width,
+            last_offsets.axial,
+            CapSweep::Front,
         );
     } else {
-        bez_path.line_to(end_neg_offset_coord.to_kurbo_point());
+        bez_path.line_to(last_offsets.negative_end);
     }
 
     // Negative offset path (needs to be reversed)
-    bez_path.extend(
-        neg_offset_coords
-            .into_iter()
-            .rev()
-            .map(|c| kurbo::PathEl::LineTo(c.to_kurbo_point())),
-    );
-    bez_path.close_path();
+    for o in offsets.iter().rev() {
+        bez_path.line_to(o.negative_end);
+        bez_path.line_to(o.negative_start);
+    }
 
+    bez_path.close_path();
     bez_path
 }

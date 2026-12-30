@@ -52,9 +52,13 @@ impl RnAppWindow {
             .get_no_changes()
             .build();
 
-        // block pinch zoom
         app_settings
-            .bind("block-pinch-zoom", self, "block-pinch-zoom")
+            .bind("disable-zoom-gesture", self, "disable-zoom-gesture")
+            .get_no_changes()
+            .build();
+
+        app_settings
+            .bind("disable-rotation-gesture", self, "disable-rotation-gesture")
             .get_no_changes()
             .build();
 

@@ -137,9 +137,13 @@
       <default>true</default>
       <summary>Whether the user is righthanded (or lefthanded)</summary>
     </key>
-    <key name="block-pinch-zoom" type="b">
+    <key name="disable-zoom-gesture" type="b">
       <default>false</default>
-      <summary>block pinch to zoom</summary>
+      <summary>disable the zoom gesture</summary>
+    </key>
+    <key name="disable-rotation-gesture" type="b">
+      <default>false</default>
+      <summary>disable the rotation gesture</summary>
     </key>
     <key name="respect-borders" type="b">
       <default>false</default>

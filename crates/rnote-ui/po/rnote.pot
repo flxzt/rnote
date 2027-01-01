@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rnote\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 19:10+0100\n"
+"POT-Creation-Date: 2027-01-01 20:28+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -94,6 +94,7 @@ msgstr ""
 #: crates/rnote-ui/data/ui/dialogs/export.ui:428
 #: crates/rnote-ui/data/ui/dialogs/import.ui:15
 #: crates/rnote-ui/data/ui/dialogs/import.ui:210
+#: crates/rnote-ui/data/ui/dialogs/import.ui:281
 #: crates/rnote-ui/src/workspacebrowser/widgethelper.rs:31
 msgid "Cancel"
 msgstr ""
@@ -122,7 +123,7 @@ msgstr ""
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:24
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:42
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:60
-#: crates/rnote-ui/src/dialogs/export.rs:43
+#: crates/rnote-ui/src/dialogs/export.rs:29
 msgid "Save"
 msgstr ""
 
@@ -210,9 +211,9 @@ msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/dialogs.ui:191
 #: crates/rnote-ui/data/ui/dialogs/export.ui:294
-#: crates/rnote-ui/src/dialogs/export.rs:485
-#: crates/rnote-ui/src/dialogs/export.rs:522
-#: crates/rnote-ui/src/dialogs/export.rs:530
+#: crates/rnote-ui/src/dialogs/export.rs:468
+#: crates/rnote-ui/src/dialogs/export.rs:505
+#: crates/rnote-ui/src/dialogs/export.rs:513
 #: crates/rnote-ui/src/dialogs/mod.rs:631
 msgid "- no directory selected -"
 msgstr ""
@@ -234,15 +235,15 @@ msgid "Trash"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:5
-#: crates/rnote-ui/src/dialogs/export.rs:349
+#: crates/rnote-ui/src/dialogs/export.rs:383
 msgid "Export Document"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:21
 #: crates/rnote-ui/data/ui/dialogs/export.ui:192
 #: crates/rnote-ui/data/ui/dialogs/export.ui:434
-#: crates/rnote-ui/src/dialogs/export.rs:1257
-#: crates/rnote-ui/src/dialogs/export.rs:1318
+#: crates/rnote-ui/src/dialogs/export.rs:1237
+#: crates/rnote-ui/src/dialogs/export.rs:1298
 msgid "Export"
 msgstr ""
 
@@ -259,14 +260,14 @@ msgstr ""
 #. force the user to pick another file
 #: crates/rnote-ui/data/ui/dialogs/export.ui:86
 #: crates/rnote-ui/data/ui/dialogs/export.ui:499
-#: crates/rnote-ui/src/dialogs/export.rs:136
-#: crates/rnote-ui/src/dialogs/export.rs:158
-#: crates/rnote-ui/src/dialogs/export.rs:165
-#: crates/rnote-ui/src/dialogs/export.rs:251
-#: crates/rnote-ui/src/dialogs/export.rs:898
-#: crates/rnote-ui/src/dialogs/export.rs:921
-#: crates/rnote-ui/src/dialogs/export.rs:928
-#: crates/rnote-ui/src/dialogs/export.rs:1016
+#: crates/rnote-ui/src/dialogs/export.rs:122
+#: crates/rnote-ui/src/dialogs/export.rs:144
+#: crates/rnote-ui/src/dialogs/export.rs:151
+#: crates/rnote-ui/src/dialogs/export.rs:237
+#: crates/rnote-ui/src/dialogs/export.rs:882
+#: crates/rnote-ui/src/dialogs/export.rs:905
+#: crates/rnote-ui/src/dialogs/export.rs:912
+#: crates/rnote-ui/src/dialogs/export.rs:1000
 msgid "- no file selected -"
 msgstr ""
 
@@ -326,19 +327,19 @@ msgstr ""
 #: crates/rnote-ui/data/ui/dialogs/export.ui:137
 #: crates/rnote-ui/data/ui/dialogs/export.ui:350
 #: crates/rnote-ui/data/ui/dialogs/export.ui:550
-#: crates/rnote-ui/src/dialogs/export.rs:368
-#: crates/rnote-ui/src/dialogs/export.rs:793
-#: crates/rnote-ui/src/dialogs/export.rs:1186
+#: crates/rnote-ui/src/dialogs/export.rs:348
+#: crates/rnote-ui/src/dialogs/export.rs:768
+#: crates/rnote-ui/src/dialogs/export.rs:1162
 msgid "Svg"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:138
-#: crates/rnote-ui/src/dialogs/export.rs:379
+#: crates/rnote-ui/src/dialogs/export.rs:359
 msgid "Pdf"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:139
-#: crates/rnote-ui/src/dialogs/export.rs:390
+#: crates/rnote-ui/src/dialogs/export.rs:370
 msgid "Xopp"
 msgstr ""
 
@@ -366,7 +367,7 @@ msgid "Vertical First"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:176
-#: crates/rnote-ui/src/dialogs/export.rs:773
+#: crates/rnote-ui/src/dialogs/export.rs:799
 msgid "Export Document Pages"
 msgstr ""
 
@@ -390,15 +391,15 @@ msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:351
 #: crates/rnote-ui/data/ui/dialogs/export.ui:551
-#: crates/rnote-ui/src/dialogs/export.rs:804
-#: crates/rnote-ui/src/dialogs/export.rs:1197
+#: crates/rnote-ui/src/dialogs/export.rs:779
+#: crates/rnote-ui/src/dialogs/export.rs:1173
 msgid "Png"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:352
 #: crates/rnote-ui/data/ui/dialogs/export.ui:552
-#: crates/rnote-ui/src/dialogs/export.rs:817
-#: crates/rnote-ui/src/dialogs/export.rs:1210
+#: crates/rnote-ui/src/dialogs/export.rs:792
+#: crates/rnote-ui/src/dialogs/export.rs:1186
 msgid "Jpeg"
 msgstr ""
 
@@ -427,7 +428,7 @@ msgid "Set the quality of the Jpeg image (1 - 100)"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/export.ui:418
-#: crates/rnote-ui/src/dialogs/export.rs:1165
+#: crates/rnote-ui/src/dialogs/export.rs:1199
 msgid "Export Selection"
 msgstr ""
 
@@ -449,7 +450,8 @@ msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/import.ui:21
 #: crates/rnote-ui/data/ui/dialogs/import.ui:216
-#: crates/rnote-ui/src/dialogs/import.rs:95
+#: crates/rnote-ui/data/ui/dialogs/import.ui:287
+#: crates/rnote-ui/src/dialogs/import.rs:56
 msgid "Import"
 msgstr ""
 
@@ -534,22 +536,35 @@ msgid "Set the preferred DPI for the Xournal++ file"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/dialogs/import.ui:271
+msgid "Import Supernote File"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/dialogs/import.ui:316
+msgid "Supernote File Import Preferences"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/dialogs/import.ui:321
+#: crates/rnote-ui/data/ui/settingspanel.ui:371
+msgid "None"
+msgstr ""
+
+#: crates/rnote-ui/data/ui/dialogs/import.ui:334
 msgid "is password protected"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/dialogs/import.ui:274
+#: crates/rnote-ui/data/ui/dialogs/import.ui:337
 msgid "Encrypted PDF"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/dialogs/import.ui:277
+#: crates/rnote-ui/data/ui/dialogs/import.ui:340
 msgid "_Cancel"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/dialogs/import.ui:278
+#: crates/rnote-ui/data/ui/dialogs/import.ui:341
 msgid "_Unlock"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/dialogs/import.ui:289
+#: crates/rnote-ui/data/ui/dialogs/import.ui:352
 msgid "Enter the PDF password"
 msgstr ""
 
@@ -1225,7 +1240,7 @@ msgid "Fill Color"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/filerow.ui:61
-#: crates/rnote-ui/src/dialogs/import.rs:39
+#: crates/rnote-ui/src/dialogs/import.rs:28
 msgid "Open"
 msgstr ""
 
@@ -1540,10 +1555,6 @@ msgstr ""
 msgid "Choose a background pattern"
 msgstr ""
 
-#: crates/rnote-ui/data/ui/settingspanel.ui:371
-msgid "None"
-msgstr ""
-
 #: crates/rnote-ui/data/ui/settingspanel.ui:372
 msgid "Lines"
 msgstr ""
@@ -1800,7 +1811,7 @@ msgid "Open Document"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/shortcuts.ui:191
-#: crates/rnote-ui/src/dialogs/export.rs:41
+#: crates/rnote-ui/src/dialogs/export.rs:27
 msgid "Save Document As"
 msgstr ""
 
@@ -1821,7 +1832,7 @@ msgid "Print Document"
 msgstr ""
 
 #: crates/rnote-ui/data/ui/shortcuts.ui:227
-#: crates/rnote-ui/src/dialogs/import.rs:93
+#: crates/rnote-ui/src/dialogs/import.rs:54
 msgid "Import File"
 msgstr ""
 
@@ -1883,7 +1894,7 @@ msgstr ""
 
 #: crates/rnote-ui/src/appwindow/actions.rs:888
 #: crates/rnote-ui/src/appwindow/imp.rs:462
-#: crates/rnote-ui/src/dialogs/export.rs:82
+#: crates/rnote-ui/src/dialogs/export.rs:68
 #: crates/rnote-ui/src/dialogs/mod.rs:129
 #: crates/rnote-ui/src/dialogs/mod.rs:259
 #: crates/rnote-ui/src/dialogs/mod.rs:409
@@ -1975,144 +1986,135 @@ msgstr ""
 msgid "Inserting text failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:34
-#: crates/rnote-ui/src/dialogs/import.rs:31
-msgid ".rnote"
-msgstr ""
-
-#: crates/rnote-ui/src/dialogs/export.rs:67
+#: crates/rnote-ui/src/dialogs/export.rs:53
 msgid "Saved document successfully"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:293
+#: crates/rnote-ui/src/dialogs/export.rs:279
 msgid "Exporting document failed, no file selected"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:308
+#: crates/rnote-ui/src/dialogs/export.rs:294
 msgid "Exporting document failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:314
+#: crates/rnote-ui/src/dialogs/export.rs:300
 msgid "Exported document successfully"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:315
-#: crates/rnote-ui/src/dialogs/export.rs:745
-#: crates/rnote-ui/src/dialogs/export.rs:1107
+#: crates/rnote-ui/src/dialogs/export.rs:301
+#: crates/rnote-ui/src/dialogs/export.rs:728
+#: crates/rnote-ui/src/dialogs/export.rs:1091
 msgid "View in file manager"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:323
-#: crates/rnote-ui/src/dialogs/export.rs:329
-#: crates/rnote-ui/src/dialogs/export.rs:749
-#: crates/rnote-ui/src/dialogs/export.rs:755
-#: crates/rnote-ui/src/dialogs/export.rs:1115
-#: crates/rnote-ui/src/dialogs/export.rs:1121
+#: crates/rnote-ui/src/dialogs/export.rs:309
+#: crates/rnote-ui/src/dialogs/export.rs:315
+#: crates/rnote-ui/src/dialogs/export.rs:732
+#: crates/rnote-ui/src/dialogs/export.rs:738
+#: crates/rnote-ui/src/dialogs/export.rs:1099
+#: crates/rnote-ui/src/dialogs/export.rs:1105
 msgid "Failed to view the file in the file manager"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:351
-#: crates/rnote-ui/src/dialogs/export.rs:775
-#: crates/rnote-ui/src/dialogs/export.rs:1167
+#: crates/rnote-ui/src/dialogs/export.rs:385
+#: crates/rnote-ui/src/dialogs/export.rs:801
+#: crates/rnote-ui/src/dialogs/export.rs:1201
 #: crates/rnote-ui/src/dialogs/mod.rs:613
 msgid "Select"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:726
+#: crates/rnote-ui/src/dialogs/export.rs:709
 msgid "Exporting document pages failed, no directory selected"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:738
+#: crates/rnote-ui/src/dialogs/export.rs:721
 msgid "Exporting document pages failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:744
+#: crates/rnote-ui/src/dialogs/export.rs:727
 msgid "Exported document pages successfully"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1089
+#: crates/rnote-ui/src/dialogs/export.rs:1073
 msgid "Exporting selection failed, no file selected"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1100
+#: crates/rnote-ui/src/dialogs/export.rs:1084
 msgid "Exporting selection failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1106
+#: crates/rnote-ui/src/dialogs/export.rs:1090
 msgid "Exported selection successfully"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1243
-#: crates/rnote-ui/src/dialogs/export.rs:1304
+#: crates/rnote-ui/src/dialogs/export.rs:1223
+#: crates/rnote-ui/src/dialogs/export.rs:1284
 msgid "Json"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1255
+#: crates/rnote-ui/src/dialogs/export.rs:1235
 msgid "Export Engine State"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1274
+#: crates/rnote-ui/src/dialogs/export.rs:1254
 msgid "Exporting engine state failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1278
+#: crates/rnote-ui/src/dialogs/export.rs:1258
 msgid "Exported engine state successfully"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1316
+#: crates/rnote-ui/src/dialogs/export.rs:1296
 msgid "Export Engine Config"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1335
+#: crates/rnote-ui/src/dialogs/export.rs:1315
 msgid "Exporting engine config failed"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/export.rs:1339
+#: crates/rnote-ui/src/dialogs/export.rs:1319
 msgid "Exported engine config successfully"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:37
+#: crates/rnote-ui/src/dialogs/import.rs:26
 msgid "Open File"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:87
-msgid "Jpg, Pdf, Png, Svg, Xopp, Txt"
-msgstr ""
-
-#: crates/rnote-ui/src/dialogs/import.rs:187
-#: crates/rnote-ui/src/dialogs/import.rs:414
+#: crates/rnote-ui/src/dialogs/import.rs:148
+#: crates/rnote-ui/src/dialogs/import.rs:375
 msgid "- no file name -"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:421
+#: crates/rnote-ui/src/dialogs/import.rs:382
 msgid "- no title -"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:426
+#: crates/rnote-ui/src/dialogs/import.rs:387
 msgid "- no author -"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:433
+#: crates/rnote-ui/src/dialogs/import.rs:394
 msgid "- no modification date -"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:439
+#: crates/rnote-ui/src/dialogs/import.rs:400
 msgid "File name:"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:440
+#: crates/rnote-ui/src/dialogs/import.rs:401
 msgid "Title:"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:441
+#: crates/rnote-ui/src/dialogs/import.rs:402
 msgid "Author:"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:442
+#: crates/rnote-ui/src/dialogs/import.rs:403
 msgid "Modification date:"
 msgstr ""
 
-#: crates/rnote-ui/src/dialogs/import.rs:443
+#: crates/rnote-ui/src/dialogs/import.rs:404
 msgid "Pages:"
 msgstr ""
 
@@ -2666,4 +2668,16 @@ msgstr ""
 #: crates/rnote-ui/src/utils.rs:286
 msgctxt "part of string representation of a color"
 msgid "white"
+msgstr ""
+
+#: crates/rnote-ui/src/utils.rs:307
+msgid "Folders"
+msgstr ""
+
+#: crates/rnote-ui/src/utils.rs:322
+msgid "Rnote"
+msgstr ""
+
+#: crates/rnote-ui/src/utils.rs:355
+msgid "Jpg, Pdf, Png, Supernote, Svg, Txt, Xopp"
 msgstr ""

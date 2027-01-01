@@ -10,6 +10,7 @@ pub(crate) enum FileType {
     VectorImageFile,
     BitmapImageFile,
     XoppFile,
+    SupernoteFile,
     PdfFile,
     PlaintextFile,
     Unsupported,
@@ -81,6 +82,9 @@ impl FileType {
                     }
                     "txt" => {
                         return Self::PlaintextFile;
+                    }
+                    "note" => {
+                        return Self::SupernoteFile;
                     }
                     _ => {}
                 }

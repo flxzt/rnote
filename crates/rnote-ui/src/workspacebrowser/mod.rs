@@ -523,24 +523,35 @@ fn create_notes_sorter() -> MultiSorter {
 }
 
 fn create_files_filter() -> EveryFilter {
-    let file_filter = FileFilter::new();
-    file_filter.add_mime_type("application/pdf");
-    file_filter.add_mime_type("application/x-xopp");
-    file_filter.add_mime_type("image/svg+xml");
-    file_filter.add_mime_type("image/png");
-    file_filter.add_mime_type("image/jpeg");
-    file_filter.add_mime_type("text/plain");
-    file_filter.add_suffix("pdf");
-    file_filter.add_suffix("xopp");
-    file_filter.add_suffix("svg");
-    file_filter.add_suffix("png");
-    file_filter.add_suffix("jpg");
-    file_filter.add_suffix("jpeg");
-    file_filter.add_suffix("txt");
+    let filter = FileFilter::new();
+    if cfg!(target_os = "windows") {
+        filter.add_pattern("*.jpeg");
+        filter.add_pattern("*.pdf");
+        filter.add_pattern("*.png");
+        filter.add_pattern("*.note");
+        filter.add_pattern("*.svg");
+        filter.add_pattern("*.txt");
+        filter.add_pattern("*.xopp");
+    } else {
+        filter.add_mime_type("image/jpeg");
+        filter.add_mime_type("application/pdf");
+        filter.add_mime_type("image/png");
+        filter.add_mime_type("image/svg+xml");
+        filter.add_mime_type("text/plain");
+        filter.add_mime_type("application/x-xopp");
+    }
+    filter.add_suffix("jpg");
+    filter.add_suffix("jpeg");
+    filter.add_suffix("pdf");
+    filter.add_suffix("png");
+    filter.add_suffix("note");
+    filter.add_suffix("svg");
+    filter.add_suffix("txt");
+    filter.add_suffix("xopp");
     let hidden_filter = create_hidden_filter();
 
     let every_filter = EveryFilter::new();
-    every_filter.append(file_filter);
+    every_filter.append(filter);
     every_filter.append(hidden_filter);
     every_filter
 }

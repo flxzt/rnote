@@ -125,6 +125,17 @@ impl Default for XoppImportPrefs {
     }
 }
 
+/// Supernote `.note` file import preferences.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename = "supernote_import_prefs")]
+pub struct SupernoteImportPrefs {}
+
+impl Default for SupernoteImportPrefs {
+    fn default() -> Self {
+        Self {}
+    }
+}
+
 /// Import preferences.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(default, rename = "import_prefs")]
@@ -135,6 +146,9 @@ pub struct ImportPrefs {
     /// Xournal++ `.xopp` file import preferences
     #[serde(rename = "xopp_import_prefs")]
     pub xopp_import_prefs: XoppImportPrefs,
+    /// Supernote `.note` file import preferences
+    #[serde(rename = "supernote_import_prefs")]
+    pub supernote_import_prefs: SupernoteImportPrefs,
 }
 
 impl Engine {

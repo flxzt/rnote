@@ -3,6 +3,7 @@
 // Imports
 use crate::RnStrokeContentPreview;
 use crate::canvas::{self, RnCanvas};
+use crate::utils::create_gtk_notes_filter;
 use crate::{RnAppWindow, config};
 use adw::prelude::*;
 use gettextrs::gettext;
@@ -19,24 +20,9 @@ use std::rc::Rc;
 use tracing::{debug, error};
 
 pub(crate) async fn dialog_save_doc_as(appwindow: &RnAppWindow, canvas: &RnCanvas) {
-    // note : mimetypes are not supported with the native file picker on windows
-    // See the limitations on FileChooserNative
-    // https://gtk-rs.org/gtk3-rs/stable/latest/docs/gtk/struct.FileChooserNative.html#win32-details--gtkfilechooserdialognative-win32
-    let filter = FileFilter::new();
-    if cfg!(target_os = "windows") {
-        filter.add_pattern("*.rnote");
-    } else {
-        filter.add_mime_type("application/rnote");
-    }
-    if cfg!(target_os = "macos") {
-        filter.add_suffix("rnote");
-    }
-    filter.set_name(Some(&gettext(".rnote")));
-
-    // create the list of filters
+    let filter = create_gtk_notes_filter();
     let filter_list = gio::ListStore::new::<FileFilter>();
     filter_list.append(&filter);
-
     let filedialog = FileDialog::builder()
         .title(gettext("Save Document As"))
         .modal(true)
@@ -345,12 +331,6 @@ fn create_filedialog_export_doc(
     canvas: &RnCanvas,
     doc_export_prefs: &DocExportPrefs,
 ) -> FileDialog {
-    let filedialog = FileDialog::builder()
-        .title(gettext("Export Document"))
-        .modal(true)
-        .accept_label(gettext("Select"))
-        .build();
-
     let filter = FileFilter::new();
     // note : mimetypes are not supported with the native file picker on windows
     // See the limitations on FileChooserNative
@@ -396,15 +376,18 @@ fn create_filedialog_export_doc(
         Some(&canvas::OUTPUT_FILE_NEW_TITLE),
         Some(&(String::from(".") + &file_ext)),
     );
-
     let filter_list = gio::ListStore::new::<FileFilter>();
     filter_list.append(&filter);
-    filedialog.set_filters(Some(&filter_list));
 
-    filedialog.set_default_filter(Some(&filter));
-    filedialog.set_initial_name(Some(&file_name));
+    let filedialog = FileDialog::builder()
+        .title(gettext("Export Document"))
+        .modal(true)
+        .accept_label(gettext("Select"))
+        .initial_name(&file_name)
+        .filters(&filter_list)
+        .default_filter(&filter)
+        .build();
     filedialog.set_initial_folder(get_initial_folder_for_export(appwindow, canvas).as_ref());
-
     filedialog
 }
 
@@ -769,14 +752,6 @@ fn create_filedialog_export_doc_pages(
     canvas: &RnCanvas,
     doc_pages_export_prefs: &DocPagesExportPrefs,
 ) -> FileDialog {
-    let filedialog = FileDialog::builder()
-        .title(gettext("Export Document Pages"))
-        .modal(true)
-        .accept_label(gettext("Select"))
-        .build();
-
-    filedialog.set_initial_folder(get_initial_folder_for_export(appwindow, canvas).as_ref());
-
     let filter = FileFilter::new();
     // We always need to be able to select folders
     filter.add_mime_type("inode/directory");
@@ -817,8 +792,17 @@ fn create_filedialog_export_doc_pages(
             filter.set_name(Some(&gettext("Jpeg")));
         }
     }
+    let filter_list = gio::ListStore::new::<FileFilter>();
+    filter_list.append(&filter);
 
-    filedialog.set_default_filter(Some(&filter));
+    let filedialog = FileDialog::builder()
+        .title(gettext("Export Document Pages"))
+        .modal(true)
+        .accept_label(gettext("Select"))
+        .filters(&filter_list)
+        .default_filter(&filter)
+        .build();
+    filedialog.set_initial_folder(get_initial_folder_for_export(appwindow, canvas).as_ref());
 
     filedialog
 }
@@ -1161,14 +1145,6 @@ fn create_filedialog_export_selection(
     canvas: &RnCanvas,
     selection_export_prefs: &SelectionExportPrefs,
 ) -> FileDialog {
-    let filedialog = FileDialog::builder()
-        .title(gettext("Export Selection"))
-        .modal(true)
-        .accept_label(gettext("Select"))
-        .build();
-
-    filedialog.set_initial_folder(get_initial_folder_for_export(appwindow, canvas).as_ref());
-
     let filter = FileFilter::new();
     // note : mimetypes are not supported with the native file picker on windows
     // See the limitations on FileChooserNative
@@ -1216,14 +1192,18 @@ fn create_filedialog_export_selection(
         Some(&canvas::OUTPUT_FILE_NEW_TITLE),
         Some(&(String::from(" - Selection") + "." + &file_ext)),
     );
-
     let filter_list = gio::ListStore::new::<FileFilter>();
     filter_list.append(&filter);
-    filedialog.set_filters(Some(&filter_list));
 
-    filedialog.set_default_filter(Some(&filter));
-    filedialog.set_initial_name(Some(&file_name));
-
+    let filedialog = FileDialog::builder()
+        .title(gettext("Export Selection"))
+        .modal(true)
+        .accept_label(gettext("Select"))
+        .initial_name(&file_name)
+        .filters(&filter_list)
+        .default_filter(&filter)
+        .build();
+    filedialog.set_initial_folder(get_initial_folder_for_export(appwindow, canvas).as_ref());
     filedialog
 }
 

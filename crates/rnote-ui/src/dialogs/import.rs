@@ -2,13 +2,14 @@
 
 // Imports
 use crate::canvas::RnCanvas;
+use crate::utils::{create_gtk_import_file_filter, create_gtk_notes_filter};
 use crate::{RnAppWindow, config};
 use adw::prelude::*;
 use anyhow::anyhow;
 use futures::StreamExt;
 use gettextrs::gettext;
-use gtk4::{Builder, Button, FileDialog, FileFilter, Label, ToggleButton, gio, glib, glib::clone};
-use gtk4::{graphene, gsk};
+use gtk4::{Builder, Button, FileDialog, Label, ToggleButton, gio, glib, glib::clone};
+use gtk4::{FileFilter, graphene, gsk};
 use hayro::hayro_syntax;
 use num_traits::ToPrimitive;
 use p2d::math::Vector2;
@@ -18,21 +19,9 @@ use tracing::{debug, error};
 
 /// Opens a new rnote save file in a new tab
 pub(crate) async fn filedialog_open_doc(appwindow: &RnAppWindow) {
-    let filter = FileFilter::new();
-    // note : mimetypes are not supported with the native file picker on windows
-    // See the limitations on FileChooserNative
-    // https://gtk-rs.org/gtk3-rs/stable/latest/docs/gtk/struct.FileChooserNative.html#win32-details--gtkfilechooserdialognative-win32
-    if cfg!(target_os = "windows") {
-        filter.add_pattern("*.rnote");
-    } else {
-        filter.add_mime_type("application/rnote");
-    }
-    filter.add_suffix("rnote");
-    filter.set_name(Some(&gettext(".rnote")));
-
+    let filter = create_gtk_notes_filter();
     let filter_list = gio::ListStore::new::<FileFilter>();
     filter_list.append(&filter);
-
     let filedialog = FileDialog::builder()
         .title(gettext("Open File"))
         .modal(true)
@@ -58,39 +47,9 @@ pub(crate) async fn filedialog_open_doc(appwindow: &RnAppWindow) {
 }
 
 pub(crate) async fn filedialog_import_file(appwindow: &RnAppWindow) {
-    let filter = FileFilter::new();
-    // note : mimetypes are not supported with the native file picker on windows
-    // See the limitations on FileChooserNative
-    // https://gtk-rs.org/gtk3-rs/stable/latest/docs/gtk/struct.FileChooserNative.html#win32-details--gtkfilechooserdialognative-win32
-    if cfg!(target_os = "windows") {
-        filter.add_pattern("*.jpeg");
-        filter.add_pattern("*.pdf");
-        filter.add_pattern("*.png");
-        filter.add_pattern("*.note");
-        filter.add_pattern("*.svg");
-        filter.add_pattern("*.txt");
-        filter.add_pattern("*.xopp");
-    } else {
-        filter.add_mime_type("image/jpeg");
-        filter.add_mime_type("application/pdf");
-        filter.add_mime_type("image/png");
-        filter.add_mime_type("image/svg+xml");
-        filter.add_mime_type("text/plain");
-        filter.add_mime_type("application/x-xopp");
-    }
-    filter.add_suffix("jpg");
-    filter.add_suffix("jpeg");
-    filter.add_suffix("pdf");
-    filter.add_suffix("png");
-    filter.add_suffix("note");
-    filter.add_suffix("svg");
-    filter.add_suffix("txt");
-    filter.add_suffix("xopp");
-    filter.set_name(Some(&gettext("Jpg, Pdf, Png, Supernote, Svg, Txt, Xopp")));
-
+    let filter = create_gtk_import_file_filter();
     let filter_list = gio::ListStore::new::<FileFilter>();
     filter_list.append(&filter);
-
     let dialog = FileDialog::builder()
         .title(gettext("Import File"))
         .modal(true)

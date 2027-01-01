@@ -2,8 +2,8 @@
 use crate::FileType;
 use anyhow::Context;
 use futures::AsyncWriteExt;
-use gettextrs::pgettext;
-use gtk4::{gdk, gio, prelude::*};
+use gettextrs::{gettext, pgettext};
+use gtk4::{CustomFilter, CustomSorter, FileFilter, MultiSorter, gdk, gio, prelude::*};
 use palette::convert::IntoColor;
 use path_absolutize::Absolutize;
 use rnote_compose::Color;
@@ -299,4 +299,93 @@ pub(crate) fn path_walk_up_until_exists(path: impl AsRef<Path>) -> anyhow::Resul
             .ok_or_else(|| anyhow::anyhow!("Path {} has no parent", path.display()))?;
     }
     Ok(path)
+}
+
+pub(crate) fn create_gtk_folders_filter() -> FileFilter {
+    let filter = FileFilter::new();
+    filter.add_mime_type("inode/directory");
+    filter.set_name(Some(&gettext("Folders")));
+    filter
+}
+
+pub(crate) fn create_gtk_notes_filter() -> FileFilter {
+    let filter = FileFilter::new();
+    // note : mimetypes are not supported with the native file picker on windows
+    // See the limitations on FileChooserNative
+    // https://gtk-rs.org/gtk3-rs/stable/latest/docs/gtk/struct.FileChooserNative.html#win32-details--gtkfilechooserdialognative-win32
+    if cfg!(target_os = "windows") {
+        filter.add_pattern("*.rnote");
+    } else {
+        filter.add_mime_type("application/rnote");
+    }
+    filter.add_suffix("rnote");
+    filter.set_name(Some(&gettext("Rnote")));
+    filter
+}
+
+pub(crate) fn create_gtk_import_file_filter() -> FileFilter {
+    let filter = FileFilter::new();
+    // note : mimetypes are not supported with the native file picker on windows
+    // See the limitations on FileChooserNative
+    // https://gtk-rs.org/gtk3-rs/stable/latest/docs/gtk/struct.FileChooserNative.html#win32-details--gtkfilechooserdialognative-win32
+    if cfg!(target_os = "windows") {
+        filter.add_pattern("*.jpeg");
+        filter.add_pattern("*.pdf");
+        filter.add_pattern("*.png");
+        filter.add_pattern("*.note");
+        filter.add_pattern("*.svg");
+        filter.add_pattern("*.txt");
+        filter.add_pattern("*.xopp");
+    } else {
+        filter.add_mime_type("image/jpeg");
+        filter.add_mime_type("application/pdf");
+        filter.add_mime_type("image/png");
+        filter.add_mime_type("image/svg+xml");
+        filter.add_mime_type("text/plain");
+        filter.add_mime_type("application/x-xopp");
+    }
+    filter.add_suffix("jpg");
+    filter.add_suffix("jpeg");
+    filter.add_suffix("pdf");
+    filter.add_suffix("png");
+    filter.add_suffix("note");
+    filter.add_suffix("svg");
+    filter.add_suffix("txt");
+    filter.add_suffix("xopp");
+    filter.set_name(Some(&gettext("Jpg, Pdf, Png, Supernote, Svg, Txt, Xopp")));
+    filter
+}
+
+pub(crate) fn create_gtk_hidden_filter() -> CustomFilter {
+    CustomFilter::new(|file| {
+        let fileinfo = file.downcast_ref::<gio::FileInfo>().unwrap();
+        let name = fileinfo.name();
+        !name
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.starts_with('.'))
+            .unwrap_or(false)
+    })
+}
+
+pub(crate) fn create_gtk_human_numeric_sorter() -> MultiSorter {
+    let human_numeric_sorter = CustomSorter::new(move |obj1, obj2| {
+        let first_fileinfo = obj1.clone().downcast::<gio::FileInfo>().unwrap();
+        let first_file = first_fileinfo.attribute_object("standard::file").unwrap();
+        let first_file = first_file.downcast::<gio::File>().unwrap();
+        let first_display_name = first_file.basename().unwrap();
+        let first_display_name = first_display_name.to_str().unwrap_or_default();
+
+        let second_fileinfo = obj2.clone().downcast::<gio::FileInfo>().unwrap();
+        let second_file = second_fileinfo.attribute_object("standard::file").unwrap();
+        let second_file = second_file.downcast::<gio::File>().unwrap();
+        let second_display_name = second_file.basename().unwrap();
+        let second_display_name = second_display_name.to_str().unwrap_or_default();
+
+        numeric_sort::cmp(first_display_name, second_display_name).into()
+    });
+
+    let sorter = MultiSorter::default();
+    sorter.append(human_numeric_sorter);
+    sorter
 }

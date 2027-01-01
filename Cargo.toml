@@ -86,6 +86,7 @@ serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
 slotmap = { version = "1.1", features = ["serde"] }
 smol = "2.0"
+supernoteff = "0.1.0"
 svg = "0.18.0"
 tempfile = "3.27"
 thiserror = "2.0"

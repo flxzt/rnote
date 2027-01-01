@@ -6,17 +6,20 @@ pub(crate) mod workspacesbar;
 
 // Re-exports
 pub(crate) use filerow::RnFileRow;
-pub(crate) use gtk4::{EveryFilter, FlattenListModel, ListHeader};
 pub(crate) use workspacesbar::RnWorkspacesBar;
 
 // Imports
 use crate::appwindow::RnAppWindow;
+use crate::utils::{
+    create_gtk_folders_filter, create_gtk_hidden_filter, create_gtk_human_numeric_sorter,
+    create_gtk_import_file_filter, create_gtk_notes_filter,
+};
+use gtk4::EveryFilter;
 use gtk4::{
-    Button, CompositeTemplate, ConstantExpression, CustomFilter, CustomSorter, DirectoryList,
-    FileFilter, FilterChange, FilterListModel, Grid, Label, ListItem, ListView, MultiSorter,
-    PropertyExpression, ScrolledWindow, Separator, SignalListItemFactory, SingleSelection,
-    SortListModel, SorterChange, Widget, gdk, gio, glib, glib::clone, glib::closure, prelude::*,
-    subclass::prelude::*,
+    Button, CompositeTemplate, ConstantExpression, DirectoryList, FilterChange, FilterListModel,
+    FlattenListModel, Grid, Label, ListHeader, ListItem, ListView, PropertyExpression,
+    ScrolledWindow, Separator, SignalListItemFactory, SingleSelection, SortListModel, SorterChange,
+    Widget, gdk, gio, glib, glib::clone, glib::closure, prelude::*, subclass::prelude::*,
 };
 use std::path::PathBuf;
 use tracing::warn;
@@ -226,12 +229,12 @@ impl RnWorkspaceBrowser {
     fn setup_files_list(&self, appwindow: &RnAppWindow) {
         let imp = self.imp();
 
-        let folders_filter = create_folders_filter();
-        let notes_filter = create_notes_filter();
-        let files_filter = create_files_filter();
-        let folders_sorter = create_folders_sorter();
-        let notes_sorter = create_notes_sorter();
-        let files_sorter = create_files_sorter();
+        let folders_filter = create_workspacebrowser_folders_filter();
+        let folders_sorter = create_gtk_human_numeric_sorter();
+        let notes_filter = create_workspacebrowser_notes_filter();
+        let notes_sorter = create_gtk_human_numeric_sorter();
+        let import_filter = create_workspacebrowser_import_file_filter();
+        let import_sorter = create_gtk_human_numeric_sorter();
 
         let folders_list_model = SortListModel::new(
             Some(FilterListModel::new(
@@ -250,9 +253,9 @@ impl RnWorkspaceBrowser {
         let files_list_model = SortListModel::new(
             Some(FilterListModel::new(
                 Some(imp.dir_list.clone()),
-                Some(files_filter.clone()),
+                Some(import_filter.clone()),
             )),
-            Some(files_sorter.clone()),
+            Some(import_sorter.clone()),
         );
         let combined_list = gio::ListStore::new::<SortListModel>();
         combined_list.append(&folders_list_model);
@@ -284,16 +287,16 @@ impl RnWorkspaceBrowser {
             #[weak]
             notes_sorter,
             #[weak]
-            files_filter,
+            import_filter,
             #[weak]
-            files_sorter,
+            import_sorter,
             move |_, _, _, _| {
                 folders_filter.changed(FilterChange::Different);
                 folders_sorter.changed(SorterChange::Different);
                 notes_filter.changed(FilterChange::Different);
                 notes_sorter.changed(SorterChange::Different);
-                files_filter.changed(FilterChange::Different);
-                files_sorter.changed(SorterChange::Different);
+                import_filter.changed(FilterChange::Different);
+                import_sorter.changed(SorterChange::Different);
             }
         ));
 
@@ -309,9 +312,9 @@ impl RnWorkspaceBrowser {
             #[weak]
             notes_sorter,
             #[weak]
-            files_filter,
+            import_filter,
             #[weak]
-            files_sorter,
+            import_sorter,
             move |listview, position| {
                 let file_info = listview
                     .model()
@@ -339,8 +342,8 @@ impl RnWorkspaceBrowser {
                 folders_sorter.changed(SorterChange::Different);
                 notes_filter.changed(FilterChange::Different);
                 notes_sorter.changed(SorterChange::Different);
-                files_filter.changed(FilterChange::Different);
-                files_sorter.changed(SorterChange::Different);
+                import_filter.changed(FilterChange::Different);
+                import_sorter.changed(SorterChange::Different);
             }
         ));
 
@@ -487,119 +490,23 @@ fn create_files_list_header_factory(_appwindow: &RnAppWindow) -> SignalListItemF
     factory
 }
 
-fn create_folders_filter() -> EveryFilter {
-    let file_filter = FileFilter::new();
-    file_filter.add_mime_type("inode/directory");
-    let hidden_filter = create_hidden_filter();
-
-    let every_filter = EveryFilter::new();
-    every_filter.append(file_filter);
-    every_filter.append(hidden_filter);
-    every_filter
+fn create_workspacebrowser_folders_filter() -> EveryFilter {
+    let filter = EveryFilter::new();
+    filter.append(create_gtk_folders_filter());
+    filter.append(create_gtk_hidden_filter());
+    filter
 }
 
-fn create_folders_sorter() -> MultiSorter {
-    let sorter = MultiSorter::default();
-    sorter.append(create_human_numeric_sorter());
-    sorter
+fn create_workspacebrowser_notes_filter() -> EveryFilter {
+    let filter = EveryFilter::new();
+    filter.append(create_gtk_notes_filter());
+    filter.append(create_gtk_hidden_filter());
+    filter
 }
 
-fn create_notes_filter() -> EveryFilter {
-    let file_filter = FileFilter::new();
-    file_filter.add_mime_type("application/rnote");
-    file_filter.add_suffix("rnote");
-    let hidden_filter = create_hidden_filter();
-
-    let every_filter = EveryFilter::new();
-    every_filter.append(file_filter);
-    every_filter.append(hidden_filter);
-    every_filter
-}
-
-fn create_notes_sorter() -> MultiSorter {
-    let sorter = MultiSorter::default();
-    sorter.append(create_human_numeric_sorter());
-    sorter
-}
-
-fn create_files_filter() -> EveryFilter {
-    let file_filter = FileFilter::new();
-    file_filter.add_mime_type("application/pdf");
-    file_filter.add_mime_type("application/x-xopp");
-    file_filter.add_mime_type("image/svg+xml");
-    file_filter.add_mime_type("image/png");
-    file_filter.add_mime_type("image/jpeg");
-    file_filter.add_mime_type("text/plain");
-    file_filter.add_suffix("pdf");
-    file_filter.add_suffix("xopp");
-    file_filter.add_suffix("svg");
-    file_filter.add_suffix("png");
-    file_filter.add_suffix("jpg");
-    file_filter.add_suffix("jpeg");
-    file_filter.add_suffix("txt");
-    let hidden_filter = create_hidden_filter();
-
-    let every_filter = EveryFilter::new();
-    every_filter.append(file_filter);
-    every_filter.append(hidden_filter);
-    every_filter
-}
-
-fn create_files_sorter() -> MultiSorter {
-    let sorter = MultiSorter::default();
-    sorter.append(create_human_numeric_sorter());
-    sorter
-}
-
-fn create_hidden_filter() -> CustomFilter {
-    CustomFilter::new(|file| {
-        let fileinfo = file.downcast_ref::<gio::FileInfo>().unwrap();
-        let name = fileinfo.name();
-
-        !name
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|s| s.starts_with('.'))
-            .unwrap_or(false)
-    })
-}
-
-/// Sorts by if file is a folder
-#[allow(unused)]
-fn create_sorter_order_folder() -> CustomSorter {
-    CustomSorter::new(move |obj1, obj2| {
-        let first_fileinfo = obj1.clone().downcast::<gio::FileInfo>().unwrap();
-        let first_filetype = first_fileinfo.file_type();
-        let second_fileinfo = obj2.clone().downcast::<gio::FileInfo>().unwrap();
-        let second_filetype = second_fileinfo.file_type();
-
-        if first_filetype == gio::FileType::Directory && second_filetype != gio::FileType::Directory
-        {
-            gtk4::Ordering::Smaller
-        } else if first_filetype != gio::FileType::Directory
-            && second_filetype == gio::FileType::Directory
-        {
-            gtk4::Ordering::Larger
-        } else {
-            gtk4::Ordering::Equal
-        }
-    })
-}
-
-fn create_human_numeric_sorter() -> CustomSorter {
-    CustomSorter::new(move |obj1, obj2| {
-        let first_fileinfo = obj1.clone().downcast::<gio::FileInfo>().unwrap();
-        let first_file = first_fileinfo.attribute_object("standard::file").unwrap();
-        let first_file = first_file.downcast::<gio::File>().unwrap();
-        let first_display_name = first_file.basename().unwrap();
-        let first_display_name = first_display_name.to_str().unwrap_or_default();
-
-        let second_fileinfo = obj2.clone().downcast::<gio::FileInfo>().unwrap();
-        let second_file = second_fileinfo.attribute_object("standard::file").unwrap();
-        let second_file = second_file.downcast::<gio::File>().unwrap();
-        let second_display_name = second_file.basename().unwrap();
-        let second_display_name = second_display_name.to_str().unwrap_or_default();
-
-        numeric_sort::cmp(first_display_name, second_display_name).into()
-    })
+fn create_workspacebrowser_import_file_filter() -> EveryFilter {
+    let filter = EveryFilter::new();
+    filter.append(create_gtk_import_file_filter());
+    filter.append(create_gtk_hidden_filter());
+    filter
 }

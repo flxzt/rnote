@@ -6,15 +6,21 @@ use kurbo::Shape;
 use p2d::bounding_volume::Aabb;
 use p2d::glamx::DAffine2;
 use p2d::math::Vector2;
-use piet::{RenderContext, TextLayout, TextLayoutBuilder};
+use parley::{FontContext, LayoutContext, PositionedLayoutItem, StyleProperty};
 use rnote_compose::Transformable;
 use rnote_compose::ext::{AabbExt, DAffine2Ext, Vector2Ext};
 use rnote_compose::shapes::Shapeable;
+use rnote_compose::utils::convert_pixmap_rgba_to_cairo_argb;
 use rnote_compose::{Color, color};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
-use tracing::error;
+use std::sync::{LazyLock, RwLock};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
+use vello_cpu::RenderContext;
+
+static FONT_CX: LazyLock<RwLock<FontContext>> = LazyLock::new(|| RwLock::new(FontContext::new()));
+static LAYOUT_CX: LazyLock<RwLock<LayoutContext<Color>>> =
+    LazyLock::new(|| RwLock::new(LayoutContext::new()));
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename = "font_style")]
@@ -31,20 +37,11 @@ impl Default for FontStyle {
     }
 }
 
-impl From<piet::FontStyle> for FontStyle {
-    fn from(piet_font_style: piet::FontStyle) -> Self {
-        match piet_font_style {
-            piet::FontStyle::Regular => Self::Regular,
-            piet::FontStyle::Italic => Self::Italic,
-        }
-    }
-}
-
-impl From<FontStyle> for piet::FontStyle {
+impl From<FontStyle> for parley::FontStyle {
     fn from(font_style: FontStyle) -> Self {
         match font_style {
-            FontStyle::Regular => piet::FontStyle::Regular,
-            FontStyle::Italic => piet::FontStyle::Italic,
+            FontStyle::Regular => parley::FontStyle::Normal,
+            FontStyle::Italic => parley::FontStyle::Italic,
         }
     }
 }
@@ -62,24 +59,13 @@ pub enum TextAlignment {
     Fill,
 }
 
-impl From<piet::TextAlignment> for TextAlignment {
-    fn from(value: piet::TextAlignment) -> Self {
-        match value {
-            piet::TextAlignment::Start => Self::Start,
-            piet::TextAlignment::End => Self::End,
-            piet::TextAlignment::Center => Self::Center,
-            piet::TextAlignment::Justified => Self::Fill,
-        }
-    }
-}
-
-impl From<TextAlignment> for piet::TextAlignment {
+impl From<TextAlignment> for parley::Alignment {
     fn from(value: TextAlignment) -> Self {
         match value {
-            TextAlignment::Start => piet::TextAlignment::Start,
-            TextAlignment::Center => piet::TextAlignment::Center,
-            TextAlignment::End => piet::TextAlignment::End,
-            TextAlignment::Fill => piet::TextAlignment::Justified,
+            TextAlignment::Start => parley::Alignment::Start,
+            TextAlignment::Center => parley::Alignment::Center,
+            TextAlignment::End => parley::Alignment::End,
+            TextAlignment::Fill => parley::Alignment::Justify,
         }
     }
 }
@@ -110,53 +96,25 @@ pub enum TextAttribute {
     Strikethrough(bool),
 }
 
-impl From<piet::TextAttribute> for TextAttribute {
-    fn from(value: piet::TextAttribute) -> Self {
+impl<'a> From<TextAttribute> for StyleProperty<'a, Color> {
+    fn from(value: TextAttribute) -> Self {
         match value {
-            piet::TextAttribute::FontFamily(font_family) => {
-                Self::FontFamily(font_family.name().to_string())
+            TextAttribute::FontFamily(family) => StyleProperty::FontFamily(
+                parley::FontFamily::Single(parley::FontFamilyName::Named(family.into())),
+            ),
+            TextAttribute::FontSize(size) => StyleProperty::FontSize(size as f32),
+            TextAttribute::FontWeight(weight) => {
+                StyleProperty::FontWeight(parley::FontWeight::new(weight as f32))
             }
-            piet::TextAttribute::FontSize(font_size) => Self::FontSize(font_size),
-            piet::TextAttribute::Weight(font_weight) => Self::FontWeight(font_weight.to_raw()),
-            piet::TextAttribute::TextColor(color) => Self::TextColor(Color::from(color)),
-            piet::TextAttribute::Style(font_style) => Self::Style(font_style.into()),
-            piet::TextAttribute::Underline(underline) => Self::Underline(underline),
-            piet::TextAttribute::Strikethrough(strikethrough) => Self::Strikethrough(strikethrough),
+            TextAttribute::TextColor(color) => StyleProperty::Brush(color),
+            TextAttribute::Style(font_style) => StyleProperty::FontStyle(font_style.into()),
+            TextAttribute::Underline(v) => StyleProperty::Underline(v),
+            TextAttribute::Strikethrough(v) => StyleProperty::Strikethrough(v),
         }
     }
 }
 
 impl TextAttribute {
-    pub fn try_into_piet<T>(self, piet_text: &mut T) -> anyhow::Result<piet::TextAttribute>
-    where
-        T: piet::Text,
-    {
-        match self {
-            TextAttribute::FontFamily(font_family) => piet_text
-                .font_family(font_family.as_str())
-                .map(piet::TextAttribute::FontFamily)
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "query piet font family returned None for font family '{font_family}"
-                    )
-                }),
-            TextAttribute::FontSize(font_size) => Ok(piet::TextAttribute::FontSize(font_size)),
-            TextAttribute::FontWeight(font_weight) => Ok(piet::TextAttribute::Weight(
-                piet::FontWeight::new(font_weight),
-            )),
-            TextAttribute::TextColor(color) => {
-                Ok(piet::TextAttribute::TextColor(piet::Color::from(color)))
-            }
-            TextAttribute::Style(style) => {
-                Ok(piet::TextAttribute::Style(piet::FontStyle::from(style)))
-            }
-            TextAttribute::Underline(underline) => Ok(piet::TextAttribute::Underline(underline)),
-            TextAttribute::Strikethrough(strikethrough) => {
-                Ok(piet::TextAttribute::Strikethrough(strikethrough))
-            }
-        }
-    }
-
     fn same_variant(&self, other: &TextAttribute) -> bool {
         match (self, other) {
             (TextAttribute::FontFamily(_), TextAttribute::FontFamily(_))
@@ -193,10 +151,10 @@ pub struct TextStyle {
     pub font_style: FontStyle,
     #[serde(rename = "color")]
     pub color: Color,
-    #[serde(rename = "max_width")]
-    max_width: Option<f64>,
     #[serde(rename = "alignment")]
     pub alignment: TextAlignment,
+    #[serde(rename = "max_width")]
+    max_width: Option<f64>,
 
     #[serde(rename = "ranged_text_attributes")]
     pub ranged_text_attributes: Vec<RangedTextAttribute>,
@@ -210,8 +168,8 @@ impl Default for TextStyle {
             font_weight: Self::FONT_WEIGHT_DEFAULT,
             font_style: FontStyle::default(),
             color: Self::FONT_COLOR_DEFAULT,
-            max_width: None,
             alignment: TextAlignment::Start,
+            max_width: None,
             ranged_text_attributes: vec![],
         }
     }
@@ -232,208 +190,13 @@ impl TextStyle {
     pub fn set_max_width(&mut self, max_width: Option<f64>) {
         self.max_width = max_width.map(|w| w.max(0.));
     }
-
-    pub fn build_text_layout<T>(
-        &self,
-        piet_text: &mut T,
-        text: String,
-    ) -> anyhow::Result<T::TextLayout>
-    where
-        T: piet::Text,
-    {
-        let font_family = piet_text
-            .font_family(&self.font_family)
-            .unwrap_or(piet::FontFamily::SERIF);
-
-        let mut text_layout_builder = piet_text
-            .new_text_layout(text)
-            .font(font_family, self.font_size)
-            .alignment(self.alignment.into())
-            .default_attribute(piet::TextAttribute::Weight(piet::FontWeight::new(
-                self.font_weight,
-            )))
-            .default_attribute(piet::TextAttribute::Style(self.font_style.into()))
-            .text_color(self.color.into());
-
-        if let Some(max_width) = self.max_width {
-            text_layout_builder = text_layout_builder.max_width(max_width);
-        }
-
-        // We need to sort the ranges before adding them to the text layout, else attributes might be skipped.
-        // The cairo backend asserts for it in debug builds.
-        //
-        // see https://docs.rs/piet/latest/piet/trait.TextLayoutBuilder.html#tymethod.range_attribute
-        let mut ranged_text_attributes = self.ranged_text_attributes.clone();
-        ranged_text_attributes.sort_unstable_by_key(|first| first.range.start);
-
-        // Apply ranged attributes
-        for (range, piet_attr) in ranged_text_attributes
-            .into_iter()
-            .filter_map(|ranged_attr| {
-                Some((
-                    ranged_attr.range,
-                    ranged_attr.attribute.try_into_piet(piet_text).ok()?,
-                ))
-            })
-        {
-            text_layout_builder = text_layout_builder.range_attribute(range, piet_attr);
-        }
-
-        text_layout_builder
-            .build()
-            .map_err(|e| anyhow::anyhow!("Building piet text layout failed, Err: {e:?}"))
-    }
-
-    pub fn untransformed_size<T>(&self, piet_text: &mut T, text: String) -> anyhow::Result<Vector2>
-    where
-        T: piet::Text,
-    {
-        let text_layout = self.build_text_layout(piet_text, text)?;
-        let size = text_layout.size();
-        Ok(Vector2::new(size.width, size.height))
-    }
-
-    /// The cursors line metric relative to the textstroke bounds.
-    pub fn lines<T>(&self, piet_text: &mut T, text: String) -> anyhow::Result<Vec<piet::LineMetric>>
-    where
-        T: piet::Text,
-    {
-        let text_layout = self.build_text_layout(piet_text, text)?;
-
-        Ok((0..text_layout.line_count())
-            .map(|line| text_layout.line_metric(line).unwrap())
-            .collect::<Vec<piet::LineMetric>>())
-    }
-
-    /// The cursors line metric relative to the textstroke bounds.
-    ///
-    /// Index must be at a grapheme boundary.
-    pub fn cursor_line_metric<T>(
-        &self,
-        piet_text: &mut T,
-        text: String,
-        index: usize,
-    ) -> anyhow::Result<piet::LineMetric>
-    where
-        T: piet::Text,
-    {
-        let lines = self.lines(piet_text, text)?;
-        let cur_line = piet::util::line_number_for_position(&lines, index);
-
-        Ok(lines[cur_line].to_owned())
-    }
-
-    pub fn cursor_hittest_position<T>(
-        &self,
-        piet_text: &mut T,
-        text: String,
-        cursor: &GraphemeCursor,
-    ) -> anyhow::Result<piet::HitTestPosition>
-    where
-        T: piet::Text,
-    {
-        let text_layout = self.build_text_layout(piet_text, text)?;
-
-        Ok(text_layout.hit_test_text_position(cursor.cur_cursor()))
-    }
-
-    pub fn get_selection_rects_for_cursors(
-        &self,
-        text: String,
-        cursor: &GraphemeCursor,
-        selection_cursor: &GraphemeCursor,
-    ) -> anyhow::Result<Vec<kurbo::Rect>> {
-        let text_layout = self
-            .build_text_layout(&mut piet_cairo::CairoText::new(), text)
-            .map_err(|e| anyhow::anyhow!("Building text layout failed, Err: {e:?}"))?;
-
-        let range = if selection_cursor.cur_cursor() >= cursor.cur_cursor() {
-            cursor.cur_cursor()..selection_cursor.cur_cursor()
-        } else {
-            selection_cursor.cur_cursor()..cursor.cur_cursor()
-        };
-
-        Ok(text_layout.rects_for_range(range))
-    }
-
-    /// Draw the cursor.
-    pub fn draw_cursor(
-        &self,
-        cx: &mut impl piet::RenderContext,
-        text: String,
-        cursor: &GraphemeCursor,
-        affine: &DAffine2,
-        camera: &Camera,
-    ) -> anyhow::Result<()> {
-        const CURSOR_COLOR: piet::Color = color::GNOME_DARKS[2];
-        const CURSOR_OUTLINE_COLOR: piet::Color = color::GNOME_BRIGHTS[0];
-        let text_cursor_width = 2.0 / camera.total_zoom();
-
-        if let Ok(cursor_line_metric) =
-            self.cursor_line_metric(cx.text(), text.clone(), cursor.cur_cursor())
-        {
-            let x_pos = self
-                .cursor_hittest_position(cx.text(), text, cursor)?
-                .point
-                .x;
-
-            let text_cursor = affine.to_kurbo()
-                * kurbo::Line::new(
-                    kurbo::Point::new(x_pos, cursor_line_metric.y_offset),
-                    kurbo::Point::new(
-                        x_pos,
-                        cursor_line_metric.y_offset + cursor_line_metric.height,
-                    ),
-                );
-
-            cx.stroke_styled(
-                text_cursor,
-                &CURSOR_OUTLINE_COLOR,
-                text_cursor_width,
-                &piet::StrokeStyle::default().line_cap(piet::LineCap::Butt),
-            );
-            cx.stroke_styled(
-                text_cursor,
-                &CURSOR_COLOR,
-                text_cursor_width * 0.8,
-                &piet::StrokeStyle::default().line_cap(piet::LineCap::Butt),
-            );
-        }
-
-        Ok(())
-    }
-
-    pub fn draw_text_selection(
-        &self,
-        cx: &mut impl piet::RenderContext,
-        text: String,
-        cursor: &GraphemeCursor,
-        selection_cursor: &GraphemeCursor,
-        affine: &DAffine2,
-        camera: &Camera,
-    ) {
-        const OUTLINE_COLOR: piet::Color = color::GNOME_BLUES[2];
-        const FILL_COLOR: piet::Color = color::GNOME_BLUES[1].with_a8(25);
-        let outline_width = 1.5 / camera.total_zoom();
-
-        if let Ok(selection_rects) =
-            self.get_selection_rects_for_cursors(text, cursor, selection_cursor)
-        {
-            for selection_rect in selection_rects {
-                let outline = affine.to_kurbo() * selection_rect.to_path(0.5);
-
-                cx.fill(&outline, &FILL_COLOR);
-                cx.stroke(&outline, &OUTLINE_COLOR, outline_width);
-            }
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename = "textstroke")]
 pub struct TextStroke {
     #[serde(rename = "text")]
-    pub text: String,
+    text: String,
     /// The affine transformation of the text stroke.
     ///
     /// The translation part is the position of the upper left corner
@@ -442,7 +205,7 @@ pub struct TextStroke {
         alias = "transform",
         with = "rnote_compose::serialize::glam_daffine2_f64_dp3"
     )]
-    pub affine: DAffine2,
+    affine: DAffine2,
     #[serde(rename = "text_style")]
     pub text_style: TextStyle,
 }
@@ -473,48 +236,35 @@ impl Transformable for TextStroke {
 
 impl Shapeable for TextStroke {
     fn bounds(&self) -> Aabb {
-        let untransformed_size = self
-            .text_style
-            .untransformed_size(&mut piet_cairo::CairoText::new(), self.text.clone())
-            .unwrap_or(Vector2::splat(self.text_style.font_size))
-            .maxs(&Vector2::splat(1.));
-
-        self.affine
-            .transform_aabb(Aabb::new(Vector2::ZERO, untransformed_size))
+        let layout = self.build_text_layout();
+        let size = Vector2::new(
+            (layout.full_width() as f64).max(self.text_style.max_width().unwrap_or(0.)),
+            layout.height() as f64,
+        )
+        .maxs(&Vector2::splat(1.));
+        self.affine.transform_aabb(Aabb::new(Vector2::ZERO, size))
     }
 
     fn hitboxes(&self) -> Vec<Aabb> {
-        let text_layout = match self
-            .text_style
-            .build_text_layout(&mut piet_cairo::CairoText::new(), self.text.clone())
-        {
-            Ok(text_layout) => text_layout,
-            Err(e) => {
-                error!("Building text layout failed while calculating the hitboxes, Err: {e:?}");
-                return vec![self.bounds()];
-            }
-        };
-
-        let mut hitboxes: Vec<Aabb> = text_layout
-            .rects_for_range(0..self.text.len())
+        let layout = self.build_text_layout();
+        let selection = parley::Selection::new(
+            parley::Cursor::from_byte_index(&layout, 0, parley::Affinity::Downstream),
+            parley::Cursor::from_byte_index(&layout, self.text.len(), parley::Affinity::Upstream),
+        );
+        selection
+            .geometry(&layout)
             .into_iter()
-            .map(|rect| self.affine.transform_aabb(Aabb::from_kurbo_rect(rect)))
-            .collect();
-
-        let text_size = text_layout.size();
-
-        if hitboxes.is_empty() {
-            hitboxes.push(self.affine.transform_aabb(Aabb::new_positive(
-                Vector2::ZERO,
-                Vector2::new(text_size.width, text_size.height).maxs(&Vector2::splat(1.)),
-            )))
-        }
-
-        hitboxes
+            .map(|(b, _)| {
+                self.affine.transform_aabb(Aabb::new(
+                    Vector2::new(b.x0, b.y0),
+                    Vector2::new(b.x1, b.y1),
+                ))
+            })
+            .collect()
     }
 
     fn outline_path(&self) -> kurbo::BezPath {
-        self.bounds().to_kurbo_rect().to_path(0.25)
+        self.bounds().to_kurbo_rect().into_path(0.1)
     }
 }
 
@@ -523,28 +273,211 @@ impl Content for TextStroke {
 }
 
 impl Drawable for TextStroke {
-    fn draw(&self, cx: &mut impl RenderContext, _image_scale: f64) -> anyhow::Result<()> {
-        cx.save().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    fn pos(&self) -> Vector2 {
+        self.bounds().mins
+    }
 
-        if let Ok(text_layout) = self
-            .text_style
-            .build_text_layout(cx.text(), self.text.clone())
-        {
-            cx.transform(self.affine.to_kurbo());
-            cx.draw_text(&text_layout, kurbo::Point::ZERO)
+    fn extents(&self) -> Vector2 {
+        self.bounds().extents()
+    }
+
+    fn draw(&self, cx: &mut RenderContext, _image_scale: f64) -> anyhow::Result<()> {
+        let state = cx.save_current_state();
+        let mut resources = vello_cpu::Resources::new();
+        let layout = self.build_text_layout();
+        cx.set_transform(*cx.transform() * self.affine.to_kurbo());
+
+        for line in layout.lines() {
+            for item in line.items() {
+                match item {
+                    PositionedLayoutItem::GlyphRun(glyph_run) => {
+                        let run = glyph_run.run();
+                        let style = glyph_run.style();
+                        let normalized_coords = run
+                            .normalized_coords()
+                            .iter()
+                            .map(|c| c.to_bits())
+                            .collect::<Vec<i16>>();
+
+                        cx.set_paint(style.brush);
+                        cx.glyph_run(&mut resources, run.font())
+                            .font_size(run.font_size())
+                            .hint(true)
+                            .normalized_coords(&normalized_coords)
+                            .fill_glyphs(glyph_run.positioned_glyphs().map(|glyph| {
+                                vello_cpu::Glyph {
+                                    id: glyph.id,
+                                    x: glyph.x,
+                                    y: glyph.y,
+                                }
+                            }));
+                        if let Some(decoration) = &style.underline {
+                            let offset = decoration
+                                .offset
+                                .unwrap_or(run.font_metrics().underline_offset);
+                            let size = decoration.size.unwrap_or(run.font_metrics().underline_size);
+                            draw_decoration(cx, decoration.brush, &glyph_run, offset, size);
+                        }
+                        if let Some(decoration) = &style.strikethrough {
+                            let offset = decoration
+                                .offset
+                                .unwrap_or(run.font_metrics().strikethrough_offset);
+                            let size = decoration
+                                .size
+                                .unwrap_or(run.font_metrics().strikethrough_size);
+                            draw_decoration(cx, decoration.brush, &glyph_run, offset, size);
+                        }
+                    }
+                    PositionedLayoutItem::InlineBox(inline_box) => {
+                        let (x0, y0) = (inline_box.x as f64, inline_box.y as f64);
+                        let (x1, y1) =
+                            (x0 + inline_box.width as f64, y0 + inline_box.height as f64);
+                        cx.set_paint(self.text_style.color);
+                        cx.fill_rect(&kurbo::Rect::new(x0, y0, x1, y1));
+                    }
+                }
+            }
         }
 
-        cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        cx.restore_state(state);
+        Ok(())
+    }
+
+    fn draw_to_cairo(&self, cx: &cairo::Context, image_scale: f64) -> anyhow::Result<()> {
+        // TODO: retain rich text instead of rasterizing the entire text.
+        let pos = <Self as Drawable>::pos(self);
+        let extents = self.extents();
+        let width = extents.x.ceil() as u16;
+        let height = extents.y.ceil() as u16;
+        let mut vello_target = vello_cpu::Pixmap::new(width, height);
+        let mut vello_resources = vello_cpu::Resources::new();
+        let mut vello_cx = RenderContext::new(width, height);
+        vello_cx.set_transform(DAffine2::from_translation(-pos).to_kurbo());
+        self.draw(&mut vello_cx, image_scale)?;
+        vello_cx.flush();
+        vello_cx.render(&mut vello_target, &mut vello_resources);
+        let data = convert_pixmap_rgba_to_cairo_argb(vello_target.data_as_u8_slice().to_vec());
+
+        let mut cairo_surface = cairo::ImageSurface::create_for_data(
+            data,
+            cairo::Format::ARgb32,
+            width as i32,
+            height as i32,
+            4 * width as i32,
+        )?;
+        cx.set_source_surface(&mut cairo_surface, pos.x, pos.y)?;
+        cx.paint()?;
         Ok(())
     }
 }
 
 impl TextStroke {
-    pub fn new(text: String, upper_left_pos: Vector2, text_style: TextStyle) -> Self {
+    pub const CURSOR_COLOR: Color = color::GNOME_DARKS[2];
+    pub const CURSOR_OUTLINE_COLOR: Color = color::GNOME_BRIGHTS[0];
+    pub const CURSOR_WIDTH: f64 = 3.0;
+
+    pub fn new(text: String, pos: Vector2, text_style: TextStyle) -> Self {
         Self {
             text,
-            affine: DAffine2::from_translation(upper_left_pos),
+            affine: DAffine2::from_translation(pos),
             text_style,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    fn build_text_layout(&self) -> parley::Layout<Color> {
+        let mut layout_cx = LAYOUT_CX.write().expect("Lock poisoning is unrecoverable");
+        let mut font_cx = FONT_CX.write().expect("Lock poisoning is unrecoverable");
+
+        let mut builder = layout_cx.ranged_builder(&mut font_cx, &self.text, 1., true);
+        builder.push_default(StyleProperty::Brush(self.text_style.color));
+        builder.push_default(StyleProperty::FontFamily(parley::FontFamily::Single(
+            parley::FontFamilyName::Named(self.text_style.font_family.clone().into()),
+        )));
+        builder.push_default(StyleProperty::FontSize(self.text_style.font_size as f32));
+        builder.push_default(StyleProperty::FontWeight(parley::FontWeight::new(
+            self.text_style.font_weight as f32,
+        )));
+        builder.push_default(StyleProperty::FontStyle(self.text_style.font_style.into()));
+
+        // We need to sort the ranges before adding them to the text layout, else attributes might be skipped.
+        let mut ranged_text_attributes = self.text_style.ranged_text_attributes.clone();
+        ranged_text_attributes.sort_unstable_by_key(|first| first.range.start);
+
+        // Apply ranged attributes
+        for attr in ranged_text_attributes {
+            builder.push(attr.attribute, attr.range);
+        }
+
+        let mut layout = builder.build(&self.text);
+        layout.break_all_lines(self.text_style.max_width.map(|v| v as f32));
+        layout.align(
+            self.text_style.alignment.into(),
+            parley::AlignmentOptions::default(),
+        );
+        layout
+    }
+
+    /// Draw the cursor.
+    pub fn draw_cursor(
+        &self,
+        cx: &mut RenderContext,
+        cursor: &GraphemeCursor,
+        camera: &Camera,
+    ) -> anyhow::Result<()> {
+        let width = Self::CURSOR_WIDTH / camera.total_zoom();
+        let inset = -width * 0.8;
+        let layout = self.build_text_layout();
+        let (cursor_outer, cursor_inner) = {
+            let bbox = parley::Cursor::from_byte_index(
+                &layout,
+                cursor.cur_cursor(),
+                parley::Affinity::Downstream,
+            )
+            .geometry(&layout, width as f32);
+            let rect = kurbo::Rect::from_points(
+                kurbo::Point::new(bbox.x0, bbox.y0),
+                kurbo::Point::new(bbox.x1, bbox.y1),
+            );
+            let outer = self.affine.to_kurbo() * rect.into_path(0.1);
+            let inner = self.affine.to_kurbo()
+                * rect
+                    .inset(kurbo::Insets::uniform_xy(inset, 0.))
+                    .into_path(0.1);
+            (outer, inner)
+        };
+
+        cx.set_paint(Self::CURSOR_OUTLINE_COLOR);
+        cx.fill_path(&cursor_outer);
+        cx.set_paint(Self::CURSOR_COLOR);
+        cx.fill_path(&cursor_inner);
+
+        Ok(())
+    }
+
+    pub fn draw_text_selection(
+        &self,
+        cx: &mut RenderContext,
+        cursor: &GraphemeCursor,
+        selection_cursor: &GraphemeCursor,
+        camera: &Camera,
+    ) {
+        const OUTLINE_COLOR: Color = color::GNOME_BLUES[2];
+        const FILL_COLOR: Color = color::GNOME_BLUES[1].with_a8(25);
+        let outline_width = 1.5 / camera.total_zoom();
+        let layout = self.build_text_layout();
+
+        for rect in selection_rects(&layout, cursor, selection_cursor) {
+            let outline = self.affine.to_kurbo() * rect.into_path(0.1);
+
+            cx.set_paint(FILL_COLOR);
+            cx.fill_path(&outline);
+            cx.set_paint(OUTLINE_COLOR);
+            cx.set_stroke(kurbo::Stroke::new(outline_width));
+            cx.stroke_path(&outline);
         }
     }
 
@@ -555,23 +488,15 @@ impl TextStroke {
     /// Get a cursor matching best for the given coordinate.
     ///
     /// `coord` must be in global coordinate space.
-    pub fn get_cursor_for_global_coord(&self, coord: Vector2) -> anyhow::Result<GraphemeCursor> {
-        let text_layout = self
-            .text_style
-            .build_text_layout(&mut piet_cairo::CairoText::new(), self.text.clone())
-            .map_err(|e| anyhow::anyhow!("Building text layout failed, Err: {e:?}"))?;
-        let hit_test_point = text_layout.hit_test_point(
-            self.affine
-                .inverse()
-                .transform_point2(coord)
-                .to_kurbo_point(),
-        );
-
-        Ok(GraphemeCursor::new(
-            hit_test_point.idx,
-            self.text.len(),
-            true,
-        ))
+    pub fn get_cursor_for_global_coord(&self, coord: Vector2) -> GraphemeCursor {
+        let layout = self.build_text_layout();
+        let coord = self
+            .affine
+            .inverse()
+            .transform_point2(coord)
+            .to_kurbo_point();
+        let cursor = parley::Cursor::from_point(&layout, coord.x as f32, coord.y as f32);
+        GraphemeCursor::new(cursor.index(), self.text.len(), true)
     }
 
     pub fn insert_text_after_cursor(&mut self, text: &str, cursor: &mut GraphemeCursor) {
@@ -587,6 +512,7 @@ impl TextStroke {
         if !self.text.is_empty() && self.text.len() >= cursor.cur_cursor() {
             let cur_pos = cursor.cur_cursor();
 
+            // Can't panic, we are providing the entire text
             if let Some(prev_pos) = cursor.prev_boundary(&self.text, 0).unwrap() {
                 self.text.replace_range(prev_pos..cur_pos, "");
 
@@ -606,6 +532,7 @@ impl TextStroke {
         if !self.text.is_empty() && self.text.len() > cursor.cur_cursor() {
             let cur_pos = cursor.cur_cursor();
 
+            // Can't panic, we are providing the entire text
             if let Some(next_pos) = cursor.clone().next_boundary(&self.text, 0).unwrap() {
                 self.text.replace_range(cur_pos..next_pos, "");
 
@@ -880,12 +807,12 @@ impl TextStroke {
     }
 
     pub fn move_cursor_back(&self, cursor: &mut GraphemeCursor) {
-        // Can't fail, we are providing the entire text
+        // Can't panic, we are providing the entire text
         cursor.prev_boundary(&self.text, 0).unwrap();
     }
 
     pub fn move_cursor_forward(&self, cursor: &mut GraphemeCursor) {
-        // Can't fail, we are providing the entire text
+        // Can't panic, we are providing the entire text
         cursor.next_boundary(&self.text, 0).unwrap();
     }
 
@@ -914,118 +841,94 @@ impl TextStroke {
     }
 
     pub fn move_cursor_line_start(&self, cursor: &mut GraphemeCursor) {
-        if let Ok(lines) = self
-            .text_style
-            .lines(&mut piet_cairo::CairoText::new(), self.text.clone())
-            && let Ok(hittest_position) = self.text_style.cursor_hittest_position(
-                &mut piet_cairo::CairoText::new(),
-                self.text.clone(),
-                cursor,
-            )
-        {
-            cursor.set_cursor(lines[hittest_position.line].start_offset);
-        }
+        let layout = self.build_text_layout();
+        let Some(cluster) = parley::Cluster::from_byte_index(&layout, cursor.cur_cursor()) else {
+            return;
+        };
+        cursor.set_cursor(cluster.line().text_range().start);
     }
 
     pub fn move_cursor_line_end(&self, cursor: &mut GraphemeCursor) {
-        if let Ok(lines) = self
-            .text_style
-            .lines(&mut piet_cairo::CairoText::new(), self.text.clone())
-            && let Ok(hittest_position) = self.text_style.cursor_hittest_position(
-                &mut piet_cairo::CairoText::new(),
-                self.text.clone(),
-                cursor,
-            )
-        {
-            let line_metric = &lines[hittest_position.line];
-            let mut offset = line_metric.end_offset;
-
-            // Move cursor in front of new line characters if they exist.
-            if offset > line_metric.start_offset
-                && (self.text.chars().nth(offset - 1) == Some('\n'))
-            {
-                offset -= 1;
-            }
-
-            if offset > line_metric.start_offset
-                && (self.text.chars().nth(offset - 1) == Some('\r'))
-            {
-                offset -= 1;
-            }
-
-            cursor.set_cursor(offset);
-        }
+        let layout = self.build_text_layout();
+        let Some(cluster) = parley::Cluster::from_byte_index(&layout, cursor.cur_cursor()) else {
+            return;
+        };
+        cursor.set_cursor(cluster.line().text_range().end);
     }
 
     pub fn move_cursor_line_down(&self, cursor: &mut GraphemeCursor) {
-        if let Ok(text_layout) = self
-            .text_style
-            .build_text_layout(&mut piet_cairo::CairoText::new(), self.text.clone())
-            && let Ok(lines) = self
-                .text_style
-                .lines(&mut piet_cairo::CairoText::new(), self.text.clone())
-            && let Ok(hittest_position) = self.text_style.cursor_hittest_position(
-                &mut piet_cairo::CairoText::new(),
-                self.text.clone(),
-                cursor,
-            )
-        {
-            let next_line = (hittest_position.line + 1).min(lines.len().saturating_sub(1));
+        let layout = self.build_text_layout();
 
-            if next_line != hittest_position.line {
-                // offset the cursor in the next line based on the hit of the x offset of the current cursor,
-                // it matches intuition best when fonts are not monospace.
-                let hit_test_point = text_layout.hit_test_point(kurbo::Point::new(
-                    hittest_position.point.x,
-                    lines[next_line].y_offset + lines[next_line].height * 0.5,
-                ));
-
-                cursor.set_cursor(hit_test_point.idx);
+        for (line, next_line) in layout.lines().tuple_windows() {
+            if line.text_range().contains(&cursor.cur_cursor()) {
+                let Some(cluster) = parley::Cluster::from_byte_index(&layout, cursor.cur_cursor())
+                else {
+                    break;
+                };
+                let Some(x) = cluster.visual_offset() else {
+                    break;
+                };
+                let y = (next_line.metrics().block_min_coord + next_line.metrics().block_max_coord)
+                    / 2.;
+                let idx = parley::Cursor::from_point(&layout, x, y).index();
+                cursor.set_cursor(idx);
+                break;
             }
         }
     }
 
     pub fn move_cursor_line_up(&self, cursor: &mut GraphemeCursor) {
-        if let Ok(text_layout) = self
-            .text_style
-            .build_text_layout(&mut piet_cairo::CairoText::new(), self.text.clone())
-            && let Ok(lines) = self
-                .text_style
-                .lines(&mut piet_cairo::CairoText::new(), self.text.clone())
-            && let Ok(hittest_position) = self.text_style.cursor_hittest_position(
-                &mut piet_cairo::CairoText::new(),
-                self.text.clone(),
-                cursor,
-            )
-        {
-            let prev_line = hittest_position.line.saturating_sub(1);
+        let layout = self.build_text_layout();
 
-            if prev_line != hittest_position.line {
-                let hit_test_point = text_layout.hit_test_point(kurbo::Point::new(
-                    hittest_position.point.x,
-                    lines[prev_line].y_offset + lines[prev_line].height * 0.5,
-                ));
-
-                cursor.set_cursor(hit_test_point.idx);
+        for (prev_line, line) in layout.lines().tuple_windows() {
+            if line.text_range().contains(&cursor.cur_cursor()) {
+                let Some(cluster) = parley::Cluster::from_byte_index(&layout, cursor.cur_cursor())
+                else {
+                    break;
+                };
+                let Some(x) = cluster.visual_offset() else {
+                    break;
+                };
+                let y = (prev_line.metrics().block_min_coord + prev_line.metrics().block_max_coord)
+                    / 2.;
+                let idx = parley::Cursor::from_point(&layout, x, y).index();
+                cursor.set_cursor(idx);
+                break;
             }
         }
     }
 }
 
+fn draw_decoration(
+    cx: &mut RenderContext,
+    color: Color,
+    glyph_run: &parley::GlyphRun<'_, Color>,
+    offset: f32,
+    size: f32,
+) {
+    let x0 = glyph_run.offset();
+    let x1 = x0 + glyph_run.advance();
+    let y0 = glyph_run.baseline() - offset;
+    let y1 = y0 + size;
+    let rect = kurbo::Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64);
+    cx.set_paint(color);
+    cx.fill_rect(&rect);
+}
+
 fn get_intersecting_attrs_for_range(
     range: &Range<usize>,
-    ranged_text_attributes: Vec<RangedTextAttribute>,
+    attrs: Vec<RangedTextAttribute>,
 ) -> (Vec<RangedTextAttribute>, Vec<RangedTextAttribute>) {
-    ranged_text_attributes
+    attrs
         .into_iter()
         .partition(|attr| attr.range.end > range.start && attr.range.start < range.end)
 }
 
 fn remove_intersecting_attrs_in_range(
     range: &Range<usize>,
-    intersecting_attrs: Vec<RangedTextAttribute>,
+    attrs: Vec<RangedTextAttribute>,
 ) -> Vec<RangedTextAttribute> {
-    intersecting_attrs
+    attrs
         .into_iter()
         .flat_map(|mut attr| {
             if attr.range.start <= range.start && attr.range.end >= range.end {
@@ -1052,4 +955,24 @@ fn remove_intersecting_attrs_in_range(
         // Filter out any that became empty or are contained in the given range
         .filter(|attr| !attr.range.is_empty())
         .collect::<Vec<RangedTextAttribute>>()
+}
+
+fn selection_rects(
+    layout: &parley::Layout<Color>,
+    cur_cursor: &GraphemeCursor,
+    selection_cursor: &GraphemeCursor,
+) -> impl Iterator<Item = kurbo::Rect> {
+    let range = if selection_cursor.cur_cursor() >= cur_cursor.cur_cursor() {
+        cur_cursor.cur_cursor()..selection_cursor.cur_cursor()
+    } else {
+        selection_cursor.cur_cursor()..cur_cursor.cur_cursor()
+    };
+    let selection = parley::Selection::new(
+        parley::Cursor::from_byte_index(layout, range.start, parley::Affinity::Downstream),
+        parley::Cursor::from_byte_index(layout, range.end, parley::Affinity::Downstream),
+    );
+    selection
+        .geometry(layout)
+        .into_iter()
+        .map(|(b, _)| kurbo::Rect::new(b.x0, b.y0, b.x1, b.y1))
 }

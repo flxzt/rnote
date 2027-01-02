@@ -427,13 +427,14 @@ impl Engine {
             let result = || -> anyhow::Result<Vec<u8>> {
                 let doc_svg = doc_content
                     .gen_svg(
+                        Engine::STROKE_EXPORT_IMAGE_SCALE,
                         doc_export_prefs.with_background,
                         doc_export_prefs.with_pattern,
                         doc_export_prefs.optimize_printing,
                         DocExportPrefs::MARGIN,
                     )?
                     .ok_or(anyhow::anyhow!("Generating doc svg failed, returned None."))?;
-                Ok(doc_svg.to_document().into_bytes())
+                Ok(doc_svg.as_svg_document().into_bytes())
             };
 
             if oneshot_sender.send(result()).is_err() {
@@ -496,11 +497,11 @@ impl Engine {
                         cairo_cx.translate(-page_bounds.mins[0], -page_bounds.mins[1]);
                         page_content.draw_to_cairo(
                             &cairo_cx,
+                            Engine::STROKE_EXPORT_IMAGE_SCALE,
                             doc_export_prefs.with_background,
                             doc_export_prefs.with_pattern,
                             doc_export_prefs.optimize_printing,
                             DocExportPrefs::MARGIN,
-                            Engine::STROKE_EXPORT_IMAGE_SCALE,
                         )?;
                         cairo_cx.show_page().map_err(|e| {
                             anyhow::anyhow!(
@@ -700,6 +701,7 @@ impl Engine {
                     .map(|(i, page_content)| {
                         let page_svg = page_content
                             .gen_svg(
+                                doc_pages_export_prefs.bitmap_scalefactor,
                                 doc_pages_export_prefs.with_background,
                                 doc_pages_export_prefs.with_pattern,
                                 doc_pages_export_prefs.optimize_printing,
@@ -708,7 +710,7 @@ impl Engine {
                             .ok_or(anyhow::anyhow!(
                                 "Generating Svg for page {i} failed, returned None."
                             ))?;
-                        Ok(page_svg.to_document().into_bytes())
+                        Ok(page_svg.as_svg_document().into_bytes())
                     })
                     .collect()
             };
@@ -752,6 +754,7 @@ impl Engine {
                     .map(|(i, page_content)| {
                         page_content
                             .gen_svg(
+                                doc_pages_export_prefs.bitmap_scalefactor,
                                 doc_pages_export_prefs.with_background,
                                 doc_pages_export_prefs.with_pattern,
                                 doc_pages_export_prefs.optimize_printing,
@@ -760,7 +763,7 @@ impl Engine {
                             .ok_or(anyhow::anyhow!(
                                 "Generating Svg for page {i} failed, returned None."
                             ))?
-                            .gen_image(doc_pages_export_prefs.bitmap_scalefactor)?
+                            .render_as_image(doc_pages_export_prefs.bitmap_scalefactor)?
                             .into_encoded_bytes(
                                 image_format,
                                 Some(doc_pages_export_prefs.jpeg_quality),
@@ -813,6 +816,7 @@ impl Engine {
                     return Ok(None);
                 };
                 let Some(svg) = content.gen_svg(
+                    selection_export_prefs.bitmap_scalefactor,
                     selection_export_prefs.with_background,
                     selection_export_prefs.with_pattern,
                     selection_export_prefs.optimize_printing,
@@ -822,7 +826,7 @@ impl Engine {
                     return Ok(None);
                 };
 
-                Ok(Some(svg.to_document().into_bytes()))
+                Ok(Some(svg.as_svg_document().into_bytes()))
             };
             if oneshot_sender.send(result()).is_err() {
                 error!(
@@ -853,6 +857,7 @@ impl Engine {
                     return Ok(None);
                 };
                 let Some(svg) = content.gen_svg(
+                    selection_export_prefs.bitmap_scalefactor,
                     selection_export_prefs.with_background,
                     selection_export_prefs.with_pattern,
                     selection_export_prefs.optimize_printing,
@@ -872,7 +877,7 @@ impl Engine {
                 };
 
                 Ok(Some(
-                    svg.gen_image(selection_export_prefs.bitmap_scalefactor)?
+                    svg.render_as_image(selection_export_prefs.bitmap_scalefactor)?
                         .into_encoded_bytes(
                             image_format,
                             Some(selection_export_prefs.jpeg_quality),
@@ -910,6 +915,7 @@ impl Engine {
             let result = || -> Result<Option<Vec<u8>>, anyhow::Error> {
                 let svg = content
                     .gen_svg(
+                    selection_export_prefs.bitmap_scalefactor,
                         selection_export_prefs.with_background,
                         selection_export_prefs.with_pattern,
                         selection_export_prefs.optimize_printing,
@@ -924,10 +930,10 @@ impl Engine {
                     SelectionExportFormat::Jpeg => image::ImageFormat::Jpeg,
                 };
 
-                let image = svg.gen_image(1.0)?;
+                let image = svg.render_as_image(1.0)?;
                 let (resize_width, resize_height) = {
-                    let width = image.pixel_width;
-                    let height = image.pixel_height;
+                    let width = image.pixel_width();
+                    let height = image.pixel_height();
                     let ratio = if width >= height {
                         // Landscape
                         width as f64 / size as f64

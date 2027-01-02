@@ -24,7 +24,7 @@ use crate::pens::PenMode;
 use crate::pens::{Pen, PenStyle};
 use crate::store::StrokeKey;
 use crate::store::render_comp::{self, RenderCompState};
-use crate::strokes::content::GeneratedContentImages;
+use crate::strokes::content::RenderedContent;
 use crate::strokes::textstroke::{TextAttribute, TextStyle};
 use crate::{Camera, Document, PenHolder, StrokeStore};
 use crate::{SelectionCollision, WidgetFlags};
@@ -131,7 +131,7 @@ pub enum EngineTask {
         /// The stroke key.
         key: StrokeKey,
         /// The generated images.
-        images: GeneratedContentImages,
+        images: RenderedContent,
         /// The image scale-factor the render task was using while generating the images.
         image_scale: f64,
     },
@@ -143,7 +143,7 @@ pub enum EngineTask {
         /// The stroke key
         key: StrokeKey,
         /// The generated images
-        images: GeneratedContentImages,
+        images: RenderedContent,
     },
     /// Requests that the typewriter cursor should be blinked/toggled
     BlinkTypewriterCursor,

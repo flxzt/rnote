@@ -116,8 +116,8 @@ where
     fn new_zero() -> Self;
     /// New Aabb, ensuring its mins, maxs are valid (maxs >= mins)
     fn new_positive(start: Vector2, end: Vector2) -> Self;
-    /// Asserts the Aabb is valid
-    fn assert_valid(&self) -> anyhow::Result<()>;
+    /// Ensure the Aabb is valid (maxs >= mins)
+    fn ensure_valid(&mut self);
     /// Translates the Aabb by a translation
     fn translate(&self, offset: Vector2) -> Self;
     /// Shrinks the aabb to the nearest integer of its vertices
@@ -142,8 +142,6 @@ where
     fn scale(&self, scale: f64) -> Self;
     /// Scales the Aabb by the scale vector
     fn scale_non_uniform(&self, scale: Vector2) -> Self;
-    /// Ensures the Aabb is positive (maxs >= mins)
-    fn ensure_positive(&mut self);
     /// Splits the Aabb horizontally in the center
     fn hsplit(&self) -> [Self; 2];
     /// Splits the Aabb vertically in the center
@@ -189,18 +187,12 @@ impl AabbExt for Aabb {
         }
     }
 
-    fn assert_valid(&self) -> anyhow::Result<()> {
-        if self.extents().x < 0.0
-            || self.extents().y < 0.0
-            || self.maxs.x < self.mins.x
-            || self.maxs.y < self.mins.y
-        {
-            Err(anyhow::anyhow!(
-                "Assert bounds valid failed, invalid bounds `{:?}`.",
-                self,
-            ))
-        } else {
-            Ok(())
+    fn ensure_valid(&mut self) {
+        if self.mins.x > self.maxs.x {
+            std::mem::swap(&mut self.mins.x, &mut self.maxs.x);
+        }
+        if self.mins.y > self.maxs.y {
+            std::mem::swap(&mut self.mins.y, &mut self.maxs.y);
         }
     }
 
@@ -277,15 +269,6 @@ impl AabbExt for Aabb {
 
     fn scale_non_uniform(&self, scale: Vector2) -> Aabb {
         Aabb::new(self.mins * scale, self.maxs * scale)
-    }
-
-    fn ensure_positive(&mut self) {
-        if self.mins.x > self.maxs.x {
-            std::mem::swap(&mut self.mins.x, &mut self.maxs.x);
-        }
-        if self.mins.y > self.maxs.y {
-            std::mem::swap(&mut self.mins.y, &mut self.maxs.y);
-        }
     }
 
     fn hsplit(&self) -> [Self; 2] {
@@ -432,6 +415,8 @@ where
     fn to_kurbo(self) -> kurbo::Affine;
     /// converting from kurbo affine
     fn from_kurbo(affine: kurbo::Affine) -> Self;
+    /// converting to cairo transformation matrix
+    fn to_cairo(self) -> cairo::Matrix;
     /// Transforms the Aabb vertices and calculates a new that contains them.
     fn transform_aabb(&self, aabb: Aabb) -> Aabb;
     /// Append a translation to the transform.
@@ -462,6 +447,18 @@ impl DAffine2Ext for DAffine2 {
         Self::from_cols_array(&[
             matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5],
         ])
+    }
+
+    fn to_cairo(self) -> cairo::Matrix {
+        let array = self.to_cols_array_2d();
+        cairo::Matrix::new(
+            array[0][0],
+            array[0][1],
+            array[1][0],
+            array[1][1],
+            array[2][0],
+            array[2][1],
+        )
     }
 
     fn transform_aabb(&self, aabb: Aabb) -> Aabb {

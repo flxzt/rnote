@@ -6,7 +6,7 @@ use crate::pens::PenStyle;
 use crate::store::StrokeKey;
 use crate::store::chrono_comp::StrokeLayer;
 use crate::strokes::{BitmapImage, Stroke, VectorImage};
-use crate::strokes::{Resize, resize::ImageSizeOption, resize::calculate_resize_ratio};
+use crate::strokes::{ResizeConstraints, resize::ImageSizeOption, resize::calculate_resize_ratio};
 use crate::{Engine, WidgetFlags};
 use futures::channel::oneshot;
 use p2d::math::Vector2;
@@ -149,7 +149,7 @@ impl Engine {
     ) -> oneshot::Receiver<anyhow::Result<VectorImage>> {
         let (oneshot_sender, oneshot_receiver) = oneshot::channel::<anyhow::Result<VectorImage>>();
 
-        let resize_struct = Resize {
+        let resize_struct = ResizeConstraints {
             width: self.document.config.format.width(),
             height: self.document.config.format.height(),
             layout_fixed_width: self.document.config.layout.is_fixed_width(),
@@ -189,7 +189,7 @@ impl Engine {
     ) -> oneshot::Receiver<anyhow::Result<BitmapImage>> {
         let (oneshot_sender, oneshot_receiver) = oneshot::channel::<anyhow::Result<BitmapImage>>();
 
-        let resize_struct = Resize {
+        let resize_struct = ResizeConstraints {
             width: self.document.config.format.width(),
             height: self.document.config.format.height(),
             layout_fixed_width: self.document.config.layout.is_fixed_width(),

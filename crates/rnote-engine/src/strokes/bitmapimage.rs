@@ -1,43 +1,37 @@
 // Imports
-use super::resize::{ImageSizeOption, calculate_resize_ratio};
+use super::resize::ImageSizeOption;
 use super::{Content, Stroke};
 use crate::Drawable;
 use crate::Image;
 use crate::document::Format;
 use crate::engine::import::{PdfImportPageSpacing, PdfImportPrefs};
+use crate::strokes::resize::calculate_resize_ratio;
 use anyhow::anyhow;
-use hayro::{hayro_interpret, hayro_syntax, vello_cpu};
+use hayro::{hayro_interpret, hayro_syntax};
 use kurbo::Shape;
 use p2d::bounding_volume::Aabb;
-use p2d::glamx::DAffine2;
 use p2d::math::Vector2;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use rnote_compose::Transformable;
-use rnote_compose::ext::{AabbExt, DAffine2Ext};
-use rnote_compose::shapes::Rectangle;
+use rnote_compose::ext::AabbExt;
 use rnote_compose::shapes::Shapeable;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 use std::sync::Arc;
+use vello_cpu::RenderContext;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename = "bitmapimage")]
 pub struct BitmapImage {
     /// The bitmap image.
-    ///
-    /// The bounds field of the image should not be used to determine the stroke bounds.
-    /// Use rectangle.bounds() instead.
     #[serde(rename = "image")]
-    pub image: Image,
-    #[serde(rename = "rectangle")]
-    pub rectangle: Rectangle,
+    image: Image,
 }
 
 impl Default for BitmapImage {
     fn default() -> Self {
         Self {
             image: Image::default(),
-            rectangle: Rectangle::default(),
         }
     }
 }
@@ -47,83 +41,74 @@ impl Content for BitmapImage {
 }
 
 impl Drawable for BitmapImage {
-    fn draw(&self, cx: &mut impl piet::RenderContext, _image_scale: f64) -> anyhow::Result<()> {
-        let piet_image_format = piet::ImageFormat::from(self.image.memory_format);
+    fn pos(&self) -> Vector2 {
+        self.image.pos()
+    }
 
-        cx.save().map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        cx.transform(self.rectangle.affine.to_kurbo());
+    fn extents(&self) -> Vector2 {
+        self.image.extents()
+    }
 
-        let piet_image = cx
-            .make_image(
-                self.image.pixel_width as usize,
-                self.image.pixel_height as usize,
-                &self.image.data,
-                piet_image_format,
-            )
-            .map_err(|e| {
-                anyhow::anyhow!("Make piet image in BitmapImage draw impl failed, Err: {e:?}")
-            })?;
-        let dest_rect = self.rectangle.cuboid.local_aabb().to_kurbo_rect();
-        cx.draw_image(&piet_image, dest_rect, piet::InterpolationMode::Bilinear);
-        cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    fn draw(&self, cx: &mut RenderContext, image_scale: f64) -> anyhow::Result<()> {
+        self.image.draw(cx, image_scale)
+    }
 
-        Ok(())
+    fn draw_to_cairo(&self, cx: &cairo::Context, image_scale: f64) -> anyhow::Result<()> {
+        self.image.draw_to_cairo(cx, image_scale)
     }
 }
 
 impl Shapeable for BitmapImage {
     fn bounds(&self) -> Aabb {
-        self.rectangle.bounds()
+        self.image.bounds()
     }
 
     fn hitboxes(&self) -> Vec<Aabb> {
-        vec![self.bounds()]
+        vec![self.image.bounds()]
     }
 
     fn outline_path(&self) -> kurbo::BezPath {
-        self.bounds().to_kurbo_rect().to_path(0.25)
+        self.image.bounds().to_kurbo_rect().into_path(0.1)
     }
 }
 
 impl Transformable for BitmapImage {
     fn translate(&mut self, offset: Vector2) {
-        self.rectangle.translate(offset);
+        self.image.translate(offset);
     }
 
     fn rotate(&mut self, angle: f64, center: Vector2) {
-        self.rectangle.rotate(angle, center);
+        self.image.rotate(angle, center);
     }
 
     fn scale(&mut self, scale: Vector2) {
-        self.rectangle.scale(scale);
+        self.image.scale(scale);
     }
 }
 
 impl BitmapImage {
+    pub fn new(image: Image) -> Self {
+        Self { image }
+    }
+
     pub fn from_image_bytes(
         bytes: &[u8],
         pos: Vector2,
         size_option: ImageSizeOption,
     ) -> Result<Self, anyhow::Error> {
-        let image = Image::try_from_encoded_bytes(bytes)?;
-        let initial_size = Vector2::new(image.pixel_width as f64, image.pixel_height as f64);
-        let (size, resize_ratio) = match size_option {
-            ImageSizeOption::RespectOriginalSize => (initial_size, 1.0f64),
-            ImageSizeOption::ImposeSize(given_size) => (given_size, 1.0f64),
-            ImageSizeOption::ResizeImage(resize_struct) => (
-                initial_size,
-                calculate_resize_ratio(resize_struct, initial_size, pos),
-            ),
+        let mut image = Image::try_from_encoded_image(bytes)?;
+        let intrinsic_size = Vector2::new(image.pixel_width() as f64, image.pixel_height() as f64);
+        let scale: Vector2 = match size_option {
+            ImageSizeOption::RespectOriginalSize => Vector2::ONE,
+            ImageSizeOption::ImposeSize(given_size) => given_size / intrinsic_size,
+            ImageSizeOption::ResizeImage(constraints) => {
+                Vector2::splat(calculate_resize_ratio(constraints, intrinsic_size, pos))
+            }
         };
-        let mut transform = DAffine2::IDENTITY;
-        transform.append_scale_mut(Vector2::splat(resize_ratio));
-        transform.append_translation_mut(pos + size * resize_ratio * 0.5);
-        let rectangle = Rectangle {
-            cuboid: p2d::shape::Cuboid::new(size * 0.5),
-            affine: transform,
-        };
+        image.scale(scale);
+        image.translate(pos);
 
-        Ok(Self { image, rectangle })
+        Ok(Self { image })
     }
 
     pub fn from_pdf_bytes(

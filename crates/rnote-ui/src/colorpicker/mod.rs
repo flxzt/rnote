@@ -64,9 +64,9 @@ mod imp {
         fn default() -> Self {
             Self {
                 stroke_color: RefCell::new(gdk::RGBA::from_compose_color(
-                    *super::STROKE_COLOR_DEFAULT,
+                    super::STROKE_COLOR_DEFAULT,
                 )),
-                fill_color: RefCell::new(gdk::RGBA::from_compose_color(*super::FILL_COLOR_DEFAULT)),
+                fill_color: RefCell::new(gdk::RGBA::from_compose_color(super::FILL_COLOR_DEFAULT)),
                 color_dialog: glib::WeakRef::new(),
 
                 active_colors_box: TemplateChild::default(),
@@ -421,10 +421,8 @@ impl Default for RnColorPicker {
     }
 }
 
-pub(crate) static STROKE_COLOR_DEFAULT: Lazy<Color> =
-    Lazy::new(|| Color::from(color::GNOME_DARKS[4]));
-pub(crate) static FILL_COLOR_DEFAULT: Lazy<Color> =
-    Lazy::new(|| Color::from(color::GNOME_BLUES[1]));
+pub(crate) const STROKE_COLOR_DEFAULT: Color = color::GNOME_DARKS[4];
+pub(crate) const FILL_COLOR_DEFAULT: Color = color::GNOME_BLUES[1];
 
 impl RnColorPicker {
     pub(crate) fn new() -> Self {

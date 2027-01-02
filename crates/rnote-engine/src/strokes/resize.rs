@@ -11,11 +11,11 @@ pub enum ImageSizeOption {
     /// Use the given size
     ImposeSize(Vector2),
     /// Resize the image with various constraints
-    ResizeImage(Resize),
+    ResizeImage(ResizeConstraints),
 }
 
 #[derive(Debug)]
-pub struct Resize {
+pub struct ResizeConstraints {
     /// width of a page
     pub width: f64,
     /// height of a page
@@ -32,26 +32,20 @@ pub struct Resize {
     pub respect_borders: bool,
 }
 
-// helper functions for calculating resizing factors
-
 /// Calculate where the next border of the page is
 /// based on the current `position` and the `size` of
 /// the page length
 ///
 /// in conjunction with the ratio min value, may
 /// fail if the position is very close to a page border
-fn helper_calculate_page_next_limit(position: &f64, size: &f64) -> f64 {
+fn calculate_page_next_limit(position: &f64, size: &f64) -> f64 {
     ((position / size).floor() + 1.0f64) * size
 }
 
 /// Helper function to calculate ratios : min ratio for
 /// the image to go from `current_position` to `current_size`
 /// exactly
-fn helper_calculate_fit_ratio(
-    max_position: &f64,
-    current_position: &f64,
-    current_size: &f64,
-) -> f64 {
+fn calculate_fit_ratio(max_position: &f64, current_position: &f64, current_size: &f64) -> f64 {
     (max_position - current_position) / current_size
 }
 
@@ -67,43 +61,47 @@ fn helper_calculate_fit_ratio(
 /// `pos_left_top_canvas` is the position of the top-left corner of
 /// the image in documents coordinates
 pub fn calculate_resize_ratio(
-    resize: Resize,
+    constraints: ResizeConstraints,
     initial_size_image: Vector2,
     pos_left_top_canvas: Vector2,
 ) -> f64 {
-    let next_page_x = helper_calculate_page_next_limit(&pos_left_top_canvas.x, &resize.width);
-    let next_page_y = helper_calculate_page_next_limit(&pos_left_top_canvas.y, &resize.height);
+    let next_page_x = calculate_page_next_limit(&pos_left_top_canvas.x, &constraints.width);
+    let next_page_y = calculate_page_next_limit(&pos_left_top_canvas.y, &constraints.height);
 
     // compile all ratio in a vec
     let ratios = [
         // check that we do not go out of the canvas view in the x direction
-        helper_calculate_fit_ratio(
-            &resize.max_viewpoint.unwrap_or(Vector2::splat(1.)).x,
+        calculate_fit_ratio(
+            &constraints.max_viewpoint.unwrap_or(Vector2::splat(1.)).x,
             &pos_left_top_canvas.x,
             &initial_size_image.x,
         ),
         // check that we do not go out of view in the y direction
-        helper_calculate_fit_ratio(
-            &resize.max_viewpoint.unwrap_or(Vector2::splat(1.)).y,
+        calculate_fit_ratio(
+            &constraints.max_viewpoint.unwrap_or(Vector2::splat(1.)).y,
             &pos_left_top_canvas.y,
             &initial_size_image.y,
         ),
         // check if we go out of the page on the right on fixed layout
-        helper_calculate_fit_ratio(&resize.width, &pos_left_top_canvas.x, &initial_size_image.x),
+        calculate_fit_ratio(
+            &constraints.width,
+            &pos_left_top_canvas.x,
+            &initial_size_image.x,
+        ),
         // check if we have to respect borders
-        helper_calculate_fit_ratio(&next_page_y, &pos_left_top_canvas.y, &initial_size_image.y), // vertical border (cut in the y direction)
-        helper_calculate_fit_ratio(&next_page_x, &pos_left_top_canvas.x, &initial_size_image.x), // horizontal border (cut in the x direction)
+        calculate_fit_ratio(&next_page_y, &pos_left_top_canvas.y, &initial_size_image.y), // vertical border (cut in the y direction)
+        calculate_fit_ratio(&next_page_x, &pos_left_top_canvas.x, &initial_size_image.x), // horizontal border (cut in the x direction)
     ];
 
-    let is_provided_viewport = resize.max_viewpoint.is_some();
+    let is_provided_viewport = constraints.max_viewpoint.is_some();
 
     // apply rules
     let apply_ratios = vec![
-        is_provided_viewport & resize.restrain_to_viewport, //canvas in the x direction
-        is_provided_viewport & resize.restrain_to_viewport, //canvas in the y direction
-        resize.layout_fixed_width, //do not go over the page on the right for fixed layout
-        resize.respect_borders,    //do not go over the page on the bottom for all layouts
-        resize.respect_borders,    //do not go over the page on the right for all layouts
+        is_provided_viewport & constraints.restrain_to_viewport, //canvas in the x direction
+        is_provided_viewport & constraints.restrain_to_viewport, //canvas in the y direction
+        constraints.layout_fixed_width, //do not go over the page on the right for fixed layout
+        constraints.respect_borders,    //do not go over the page on the bottom for all layouts
+        constraints.respect_borders,    //do not go over the page on the right for all layouts
     ];
 
     ratios

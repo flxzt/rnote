@@ -16,7 +16,7 @@ use rnote_engine::document::format::MeasureUnit;
 use rnote_engine::engine::StrokeContent;
 use rnote_engine::ext::GraphenePointExt;
 use rnote_engine::pens::PenStyle;
-use rnote_engine::strokes::resize::{ImageSizeOption, Resize};
+use rnote_engine::strokes::resize::{ImageSizeOption, ResizeConstraints};
 use rnote_engine::strokes::textstroke::TextAttribute;
 use rnote_engine::{Camera, Engine};
 use std::path::PathBuf;
@@ -563,12 +563,9 @@ impl RnAppWindow {
                 let Some(canvas) = appwindow.active_tab_canvas() else {
                     return;
                 };
-                let widget_flags =
-                    canvas
-                        .engine_mut()
-                        .text_selection_toggle_attribute(TextAttribute::FontWeight(
-                            piet::FontWeight::BOLD.to_raw(),
-                        ));
+                let widget_flags = canvas
+                    .engine_mut()
+                    .text_selection_toggle_attribute(TextAttribute::FontWeight(700));
                 appwindow.handle_widget_flags(widget_flags, &canvas)
             }
         ));
@@ -954,11 +951,11 @@ impl RnAppWindow {
                     cairo_cx.translate(-page_bounds.mins[0], -page_bounds.mins[1]);
                     if let Err(e) = page_content.draw_to_cairo(
                         &cairo_cx,
+                        Engine::STROKE_EXPORT_IMAGE_SCALE,
                         draw_background,
                         draw_pattern,
                         optimize_printing,
                         margin,
-                        Engine::STROKE_EXPORT_IMAGE_SCALE,
                     ) {
                         error!("Drawing page no: {page_no} while printing failed, Err: {e:?}");
                     }
@@ -1328,7 +1325,7 @@ impl RnAppWindow {
                                 match crate::utils::str_from_u8_nul_utf8(&acc) {
                                     Ok(json_string) => {
                                         let resize_argument =
-                                            ImageSizeOption::ResizeImage(Resize {
+                                            ImageSizeOption::ResizeImage(ResizeConstraints {
                                                 width: canvas
                                                     .engine_ref()
                                                     .document

@@ -108,8 +108,8 @@ impl Rectangle {
     }
 
     /// Construct from bounds.
-    pub fn from_p2d_aabb(mut bounds: Aabb) -> Self {
-        bounds.ensure_positive();
+    pub fn from_bounds(mut bounds: Aabb) -> Self {
+        bounds.ensure_valid();
         let cuboid = Cuboid::new(bounds.half_extents());
         let affine = DAffine2::from_translation(bounds.center());
 

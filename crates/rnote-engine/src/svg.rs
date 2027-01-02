@@ -1,14 +1,15 @@
 // Imports
-use crate::image::{Image, ImageMemoryFormat, convert_image_bgra_to_rgba};
+use crate::{Drawable, Image};
 use anyhow::Context;
 use once_cell::sync::Lazy;
-use p2d::bounding_volume::{Aabb, BoundingVolume};
+use p2d::bounding_volume::Aabb;
 use p2d::math::Vector2;
-use piet::RenderContext;
-use rnote_compose::ext::AabbExt;
-use rnote_compose::shapes::Rectangle;
+use rand::prelude::RngExt;
 use std::sync::Arc;
-use svg::Node;
+use vello_cpu::RenderContext;
+
+/// Matches when a XML header is present
+const XML_HEADER_REGEX: &str = r"<\?xml[^\?>]*\?>";
 
 /// Usvg font database
 pub static USVG_FONTDB: Lazy<Arc<usvg::fontdb::Database>> = Lazy::new(|| {
@@ -20,34 +21,129 @@ pub static USVG_FONTDB: Lazy<Arc<usvg::fontdb::Database>> = Lazy::new(|| {
 /// A Svg image.
 #[derive(Debug, Clone)]
 pub struct Svg {
-    /// Svg data String.
-    pub svg_data: String,
-    /// Bounds of the Svg.
-    pub bounds: Aabb,
+    /// SVG text.
+    text: String,
+    /// Size at which the SVG will be drawn.
+    size: Vector2,
+}
+
+impl Drawable for Svg {
+    fn pos(&self) -> Vector2 {
+        Vector2::ZERO
+    }
+
+    fn extents(&self) -> Vector2 {
+        self.size
+    }
+
+    fn draw(&self, cx: &mut RenderContext, image_scale: f64) -> anyhow::Result<()> {
+        let surface_width = (self.size.x * image_scale).round() as u32;
+        let surface_height = (self.size.y * image_scale).round() as u32;
+        let surface = cairo::ImageSurface::create(
+                cairo::Format::ARgb32,
+                surface_width as i32,
+                surface_height as i32,
+            )
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "creating ImageSurface with dimensions ({surface_width}, {surface_height}) failed, Err: {e:?}"
+                )
+            })?;
+
+        // Context in new scope, else accessing the surface data fails with a borrow error
+        {
+            let svg_doc = self.as_svg_document();
+            let cairo_cx =
+                cairo::Context::new(&surface).context("rreating cairo context failed.")?;
+            let stream =
+                gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(svg_doc.into_bytes()));
+            let handle = rsvg::Loader::new()
+                .with_unlimited_size(true)
+                .read_stream::<gio::MemoryInputStream, gio::File, gio::Cancellable>(
+                    &stream, None, None,
+                )
+                .context("reading stream to rsvg loader failed.")?;
+            let renderer = rsvg::CairoRenderer::new(&handle);
+            cairo_cx.scale(
+                surface_width as f64 / self.size.x,
+                surface_height as f64 / self.size.y,
+            );
+            renderer
+                .render_document(
+                    &cairo_cx,
+                    &cairo::Rectangle::new(0., 0., self.size.x, self.size.y),
+                )
+                .context("rendering rsvg document failed")?;
+        }
+
+        Image::try_from_cairo_surface_argb(surface, Aabb::new(Vector2::ZERO, self.size))?
+            .draw(cx, image_scale)
+    }
+
+    /// `image_scale` does not have any meaning here, as the content is vector-based.
+    fn draw_to_cairo(&self, cx: &cairo::Context, _image_scale: f64) -> anyhow::Result<()> {
+        let svg_doc = self.as_svg_document();
+        let stream =
+            gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(svg_doc.into_bytes()));
+        let handle = rsvg::Loader::new()
+            .with_unlimited_size(true)
+            .read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
+            .context("reading stream to rsvg loader failed")?;
+        let renderer = rsvg::CairoRenderer::new(&handle);
+        renderer
+            .render_document(cx, &cairo::Rectangle::new(0., 0., self.size.x, self.size.y))
+            .context("rendering rsvg document failed")
+    }
 }
 
 impl Svg {
     pub const MIME_TYPE: &'static str = "image/svg+xml";
 
-    pub fn merge<T>(&mut self, other: T)
-    where
-        T: IntoIterator<Item = Self>,
-    {
-        for svg in other {
-            self.svg_data += format!("\n{}", svg.svg_data).as_str();
-            self.bounds.merge(&svg.bounds);
-        }
+    pub fn new(text: String, size: Vector2) -> Self {
+        let size = size.abs();
+        let text = remove_xml_header(&text);
+        Self { text, size }
     }
 
-    /// Returns [Svg::svg_data] as a complete document, including xml headers and a svg
-    /// root element that uses the current bounds for both the viewport and the viewbox.
-    pub fn to_document(&self) -> String {
-        rnote_compose::utils::add_xml_header(&rnote_compose::utils::wrap_svg_root(
-            self.svg_data.as_str(),
-            Some(self.bounds),
-            Some(self.bounds),
-            false,
-        ))
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn size(&self) -> Vector2 {
+        self.size
+    }
+
+    pub fn extend_text(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
+
+    /// Generate an SVG through cairo's SvgSurface.
+    ///
+    /// Because cairo only draws elements with positive coordinates, make sure to apply translations in the drawing
+    /// function if necessary.
+    pub fn gen_with_cairo<F>(draw_func: F, size: Vector2) -> anyhow::Result<Self>
+    where
+        F: FnOnce(&cairo::Context) -> anyhow::Result<()>,
+    {
+        let size = size.abs();
+        let mut svg_surface = cairo::SvgSurface::for_stream(size.x, size.y, Vec::new())
+            .context("Creating svg surface with dimensions ({width}, {height}) failed")?;
+        svg_surface.set_document_unit(cairo::SvgUnit::Px);
+
+        {
+            let cairo_cx = cairo::Context::new(&svg_surface)?;
+            // apply the draw function
+            draw_func(&cairo_cx)?;
+        }
+
+        let data = *svg_surface
+            .finish_output_stream()
+            .map_err(|e| anyhow::anyhow!("Finishing Svg surface output stream failed, Err: {e:?}"))?
+            .downcast::<Vec<u8>>()
+            .map_err(|e| anyhow::anyhow!("Downcasting Svg surface content failed, Err: {e:?}"))?;
+        let text = remove_xml_header(&String::from_utf8(data)?);
+
+        Ok(Self { text, size })
     }
 
     /// Simplify the Svg by passing it through [usvg].
@@ -58,7 +154,7 @@ impl Svg {
         const TRANSFORMS_PREC: u8 = 8;
 
         let xml_options = usvg::WriteOptions {
-            id_prefix: Some(rnote_compose::utils::svg_random_id_prefix()),
+            id_prefix: Some(svg_random_id_prefix()),
             preserve_text: true,
             coordinates_precision: COORDINATES_PREC,
             transforms_precision: TRANSFORMS_PREC,
@@ -66,16 +162,9 @@ impl Svg {
             indent: xmlwriter::Indent::None,
             attributes_indent: xmlwriter::Indent::None,
         };
-        let bounds_simplified = Aabb::new(Vector2::ZERO, self.bounds.extents());
-        let svg_data_wrapped = rnote_compose::utils::wrap_svg_root(
-            &rnote_compose::utils::remove_xml_header(&self.svg_data),
-            Some(bounds_simplified),
-            Some(self.bounds),
-            false,
-        );
-
+        let text = wrap_svg_root(self.text.clone(), Some(self.size), None);
         let usvg_tree = usvg::Tree::from_str(
-            &svg_data_wrapped,
+            &text,
             &usvg::Options {
                 fontdb: Arc::clone(&USVG_FONTDB),
                 image_href_resolver: usvg::ImageHrefResolver {
@@ -86,172 +175,114 @@ impl Svg {
             },
         )?;
 
-        // usvg writes a complete document, but Svg.svg_data is a fragment
-        self.svg_data = rnote_compose::utils::remove_svg_root(&usvg_tree.to_string(&xml_options));
-        self.bounds = bounds_simplified;
+        // usvg writes a complete document, but Svg.text is a fragment
+        self.text = remove_svg_root(&usvg_tree.to_string(&xml_options));
 
         Ok(())
     }
 
-    /// Generate an Svg through cairo's SvgSurface.
-    pub fn gen_with_cairo<F>(draw_func: F, mut bounds: Aabb) -> anyhow::Result<Self>
-    where
-        F: FnOnce(&cairo::Context) -> anyhow::Result<()>,
-    {
-        bounds.ensure_positive();
-        bounds.assert_valid()?;
-
-        let width = bounds.extents()[0];
-        let height = bounds.extents()[1];
-        let mut svg_surface =
-            cairo::SvgSurface::for_stream(width, height, Vec::new()).map_err(|e| {
-                anyhow::anyhow!(
-                    "Creating svg surface with dimensions ({width}, {height}) failed, Err: {e:?}"
-                )
-            })?;
-        svg_surface.set_document_unit(cairo::SvgUnit::Px);
-
-        {
-            let cairo_cx = cairo::Context::new(&svg_surface)?;
-            // cairo only draws elements with positive coordinates, so we need to translate the content here
-            cairo_cx.translate(-bounds.mins[0], -bounds.mins[1]);
-            // apply the draw function
-            draw_func(&cairo_cx)?;
-        }
-
-        let content = String::from_utf8(
-            *svg_surface
-                .finish_output_stream()
-                .map_err(|e| {
-                    anyhow::anyhow!("Finishing Svg surface output stream failed, Err: {e:?}")
-                })?
-                .downcast::<Vec<u8>>()
-                .map_err(|e| {
-                    anyhow::anyhow!("Downcasting Svg surface content failed, Err: {e:?}")
-                })?,
-        )?;
-        let svg_data = rnote_compose::utils::remove_xml_header(&content);
-        let mut group = svg::node::element::Group::new().add(svg::node::Blob::new(svg_data));
-        // translate the content back to it's original position
-        group.assign(
-            "transform",
-            format!("translate({} {})", bounds.mins[0], bounds.mins[1]),
-        );
-
-        Ok(Self {
-            svg_data: rnote_compose::utils::svg_node_to_string(&group)?,
-            bounds,
-        })
+    /// Returns a complete SVG document, including XML header and a top-level SVG root element that imposes a size.
+    pub fn as_svg_document(&self) -> String {
+        add_xml_header(&wrap_svg_root(self.text.clone(), Some(self.size), None))
     }
 
-    /// Generate an Svg with piet, using the `piet_cairo` backend and cairo's SvgSurface.
-    ///
-    /// This might be preferable to the `piet_svg` backend, because especially text alignment and sizes can be different
-    /// with it.
-    pub fn gen_with_piet_cairo_backend<F>(draw_func: F, bounds: Aabb) -> anyhow::Result<Self>
-    where
-        F: FnOnce(&mut piet_cairo::CairoRenderContext) -> anyhow::Result<()>,
-    {
-        let cairo_draw_fn = |cairo_cx: &cairo::Context| {
-            let mut piet_cx = piet_cairo::CairoRenderContext::new(cairo_cx);
-            // Apply the draw function
-            draw_func(&mut piet_cx)?;
-            piet_cx
-                .finish()
-                .map_err(|e| anyhow::anyhow!("finishing piet context failed, Err: {e:?}"))
-        };
-
-        Self::gen_with_cairo(cairo_draw_fn, bounds)
+    /// Render itself as bitmap image.
+    pub fn render_as_image(&self, image_scale: f64) -> Result<Image, anyhow::Error> {
+        Image::gen_with_vello(
+            |cx| self.draw(cx, image_scale),
+            Aabb::new(Vector2::ZERO, self.size),
+            image_scale,
+        )
     }
+}
 
-    pub fn draw_to_cairo(&self, cx: &cairo::Context) -> anyhow::Result<()> {
-        let svg_data = self.to_document();
-        let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg_data.as_bytes()));
-        let handle = rsvg::Loader::new()
-            .with_unlimited_size(true)
-            .read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
-            .context("reading stream to rsvg loader failed.")?;
-        let renderer = rsvg::CairoRenderer::new(&handle);
-        renderer
-            .render_document(
-                cx,
-                &cairo::Rectangle::new(
-                    self.bounds.mins[0],
-                    self.bounds.mins[1],
-                    self.bounds.extents()[0],
-                    self.bounds.extents()[1],
-                ),
-            )
-            .map_err(|e| anyhow::anyhow!("rendering rsvg document failed, Err: {e:?}"))?;
-        Ok(())
+/// Write a [svg::Node] as a String.
+pub fn svg_node_to_string<N>(node: &N) -> Result<String, anyhow::Error>
+where
+    N: svg::Node,
+{
+    let mut document_buffer = Vec::<u8>::new();
+    svg::write(&mut document_buffer, node)?;
+    Ok(String::from_utf8(document_buffer)?)
+}
+
+/// Generate a alphanumeric random prefix for SVG ID's to avoid ID collisions.
+pub fn svg_random_id_prefix() -> String {
+    rand::rng()
+        .sample_iter(&rand::distr::Alphanumeric)
+        .take(8)
+        .map(char::from)
+        .collect::<String>()
+}
+
+/// Prepend a XML header to the supplied SVG string
+fn add_xml_header(svg_text: &str) -> String {
+    let re = regex::Regex::new(XML_HEADER_REGEX).unwrap();
+    if !re.is_match(svg_text) {
+        String::from(r#"<?xml version="1.0" standalone="no"?>"#) + "\n" + svg_text
+    } else {
+        String::from(svg_text)
     }
+}
 
-    /// Generate an image from an Svg.
-    ///
-    /// Using rsvg for rendering.
-    pub fn gen_image(&self, image_scale: f64) -> Result<Image, anyhow::Error> {
-        let svg_data = self.to_document();
-        let width_scaled = (self.bounds.extents()[0] * image_scale).round() as u32;
-        let height_scaled = (self.bounds.extents()[1] * image_scale).round() as u32;
+/// Remove the XML header from the supplied SVG string, if present.
+fn remove_xml_header(svg_text: &str) -> String {
+    let re = regex::Regex::new(XML_HEADER_REGEX).unwrap();
+    String::from(re.replace_all(svg_text, ""))
+}
 
-        let mut surface = cairo::ImageSurface::create(
-                cairo::Format::ARgb32,
-                width_scaled as i32,
-                height_scaled as i32,
-            )
-            .map_err(|e| {
-                anyhow::anyhow!(
-                    "creating ImageSurface with dimensions ({width_scaled}, {height_scaled}) failed, Err: {e:?}"
-                )
-            })?;
-
-        // Context in new scope, else accessing the surface data fails with a borrow error
-        {
-            let cx =
-                cairo::Context::new(&surface).context("creating new cairo::Context failed.")?;
-            cx.scale(image_scale, image_scale);
-            cx.translate(-self.bounds.mins[0], -self.bounds.mins[1]);
-
-            let stream =
-                gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg_data.as_bytes()));
-
-            let handle = rsvg::Loader::new()
-                .with_unlimited_size(true)
-                .read_stream::<gio::MemoryInputStream, gio::File, gio::Cancellable>(
-                    &stream, None, None,
-                )
-                .context("read stream to rsvg loader failed.")?;
-
-            let renderer = rsvg::CairoRenderer::new(&handle);
-            renderer
-                .render_document(
-                    &cx,
-                    &cairo::Rectangle::new(
-                        self.bounds.mins[0],
-                        self.bounds.mins[1],
-                        self.bounds.extents()[0],
-                        self.bounds.extents()[1],
-                    ),
-                )
-                .map_err(|e| anyhow::anyhow!("rendering rsvg document failed, Err: {e:?}"))?;
-        }
-
-        let data = surface
-            .data()
-            .map_err(|e| anyhow::anyhow!("accessing imagesurface data failed, Err: {e:?}"))?
-            .to_vec();
-
-        Ok(Image {
-            data: glib::Bytes::from_owned(convert_image_bgra_to_rgba(
-                width_scaled,
-                height_scaled,
-                data,
-            )),
-            rectangle: Rectangle::from_p2d_aabb(self.bounds),
-            pixel_width: width_scaled,
-            pixel_height: height_scaled,
-            // cairo renders to bgra8-premultiplied, but we convert it to rgba8-premultiplied
-            memory_format: ImageMemoryFormat::R8g8b8a8Premultiplied,
-        })
+/// Remove the root `<svg>..</svg>` element from a SVG string, leaving only its content.
+/// Returns the (header-free) input unchanged if it does not contain a `<svg>..</svg>` root element.
+fn remove_svg_root(svg_text: &str) -> String {
+    let svg = remove_xml_header(svg_text);
+    let svg = svg.trim_start();
+    let Some(root_open_end) = svg.find('>') else {
+        return String::from(svg);
+    };
+    let root_open = &svg[..root_open_end];
+    if !root_open.starts_with("<svg") {
+        return String::from(svg);
     }
+    if root_open.ends_with('/') {
+        // self-closing root element without content
+        return String::new();
+    }
+    let content = &svg[root_open_end + 1..];
+    match content.rfind("</svg>") {
+        Some(root_close_start) => String::from(&content[..root_close_start]),
+        None => String::from(svg),
+    }
+}
+
+/// Wrap a `<svg>..</svg>` root element around the supplied SVG string.
+fn wrap_svg_root(svg_text: String, size: Option<Vector2>, viewbox: Option<Aabb>) -> String {
+    let (width, height) = if let Some(size) = size {
+        let width = format!("{:.3}", size.x);
+        let height = format!("{:.3}", size.y);
+        (width, height)
+    } else {
+        (String::from("100%"), String::from("100%"))
+    };
+    let viewbox = if let Some(viewbox) = viewbox {
+        format!(
+            "{:.3} {:.3} {:.3} {:.3}",
+            viewbox.mins.x,
+            viewbox.mins.y,
+            viewbox.extents().x,
+            viewbox.extents().y
+        )
+    } else {
+        String::from("")
+    };
+    let svg_root = svg::node::element::SVG::new()
+        .set("xmlns", "http://www.w3.org/2000/svg")
+        .set("xmlns:svg", "http://www.w3.org/2000/svg")
+        .set("xmlns:xlink", "http://www.w3.org/1999/xlink")
+        .set("width", width.as_str())
+        .set("height", height.as_str())
+        .set("viewBox", viewbox.as_str())
+        .set("preserveAspectRatio", "none")
+        .add(svg::node::Blob::new(svg_text));
+    // Can't panic because we know its a valid SVG.
+    svg_node_to_string(&svg_root).unwrap()
 }

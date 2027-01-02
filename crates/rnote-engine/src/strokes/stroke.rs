@@ -1,28 +1,26 @@
 // Imports
 use super::bitmapimage::BitmapImage;
 use super::brushstroke::BrushStroke;
-use super::content::GeneratedContentImages;
+use super::content::RenderedContent;
 use super::shapestroke::ShapeStroke;
 use super::vectorimage::VectorImage;
 use super::{Content, TextStroke};
 use crate::Engine;
 use crate::Image;
-use crate::Svg;
 use crate::fileformats::xoppformat::{self, XoppColor};
 use crate::store::chrono_comp::StrokeLayer;
 use crate::strokes::textstroke::TextStyle;
 use crate::{Drawable, utils};
 use p2d::bounding_volume::Aabb;
-use p2d::glamx::DAffine2;
 use p2d::math::Vector2;
 use rnote_compose::Transformable;
-use rnote_compose::ext::AabbExt;
 use rnote_compose::penpath::Element;
-use rnote_compose::shapes::{Rectangle, Shapeable};
+use rnote_compose::shapes::Shapeable;
 use rnote_compose::style::smooth::SmoothOptions;
 use rnote_compose::{Color, PenPath, Style};
 use serde::{Deserialize, Serialize};
 use tracing::error;
+use vello_cpu::RenderContext;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename = "stroke")]
@@ -40,35 +38,21 @@ pub enum Stroke {
 }
 
 impl Content for Stroke {
-    fn gen_svg(&self) -> Result<Svg, anyhow::Error> {
-        match self {
-            Stroke::BrushStroke(brushstroke) => brushstroke.gen_svg(),
-            Stroke::ShapeStroke(shapestroke) => shapestroke.gen_svg(),
-            Stroke::TextStroke(textstroke) => textstroke.gen_svg(),
-            Stroke::VectorImage(vectorimage) => vectorimage.gen_svg(),
-            Stroke::BitmapImage(bitmapimage) => bitmapimage.gen_svg(),
-        }
-    }
-
-    fn gen_images(
+    fn render_images(
         &self,
         viewport: Aabb,
         image_scale: f64,
-    ) -> Result<GeneratedContentImages, anyhow::Error> {
+    ) -> Result<RenderedContent, anyhow::Error> {
         match self {
-            Stroke::BrushStroke(brushstroke) => brushstroke.gen_images(viewport, image_scale),
-            Stroke::ShapeStroke(shapestroke) => shapestroke.gen_images(viewport, image_scale),
-            Stroke::TextStroke(textstroke) => textstroke.gen_images(viewport, image_scale),
-            Stroke::VectorImage(vectorimage) => vectorimage.gen_images(viewport, image_scale),
-            Stroke::BitmapImage(bitmapimage) => bitmapimage.gen_images(viewport, image_scale),
+            Stroke::BrushStroke(brushstroke) => brushstroke.render_images(viewport, image_scale),
+            Stroke::ShapeStroke(shapestroke) => shapestroke.render_images(viewport, image_scale),
+            Stroke::TextStroke(textstroke) => textstroke.render_images(viewport, image_scale),
+            Stroke::VectorImage(vectorimage) => vectorimage.render_images(viewport, image_scale),
+            Stroke::BitmapImage(bitmapimage) => bitmapimage.render_images(viewport, image_scale),
         }
     }
 
-    fn draw_highlight(
-        &self,
-        cx: &mut impl piet::RenderContext,
-        total_zoom: f64,
-    ) -> anyhow::Result<()> {
+    fn draw_highlight(&self, cx: &mut RenderContext, total_zoom: f64) -> anyhow::Result<()> {
         match self {
             Stroke::BrushStroke(brushstroke) => brushstroke.draw_highlight(cx, total_zoom),
             Stroke::ShapeStroke(shapestroke) => shapestroke.draw_highlight(cx, total_zoom),
@@ -90,7 +74,27 @@ impl Content for Stroke {
 }
 
 impl Drawable for Stroke {
-    fn draw(&self, cx: &mut impl piet::RenderContext, image_scale: f64) -> anyhow::Result<()> {
+    fn pos(&self) -> Vector2 {
+        match self {
+            Stroke::BrushStroke(brushstroke) => Drawable::pos(brushstroke),
+            Stroke::ShapeStroke(shapestroke) => Drawable::pos(shapestroke),
+            Stroke::TextStroke(textstroke) => Drawable::pos(textstroke),
+            Stroke::VectorImage(vectorimage) => Drawable::pos(vectorimage),
+            Stroke::BitmapImage(bitmapimage) => Drawable::pos(bitmapimage),
+        }
+    }
+
+    fn extents(&self) -> Vector2 {
+        match self {
+            Stroke::BrushStroke(brushstroke) => Drawable::extents(brushstroke),
+            Stroke::ShapeStroke(shapestroke) => Drawable::extents(shapestroke),
+            Stroke::TextStroke(textstroke) => Drawable::extents(textstroke),
+            Stroke::VectorImage(vectorimage) => Drawable::extents(vectorimage),
+            Stroke::BitmapImage(bitmapimage) => Drawable::extents(bitmapimage),
+        }
+    }
+
+    fn draw(&self, cx: &mut RenderContext, image_scale: f64) -> anyhow::Result<()> {
         match self {
             Stroke::BrushStroke(brushstroke) => brushstroke.draw(cx, image_scale),
             Stroke::ShapeStroke(shapestroke) => shapestroke.draw(cx, image_scale),
@@ -227,13 +231,13 @@ impl Stroke {
                 if let Some(color) = brush_stroke.style.stroke_color() {
                     brush_stroke
                         .style
-                        .set_stroke_color(color.to_inverted_brightness_color());
+                        .set_stroke_color(color.into_inverted_brightness_color());
                 }
 
                 if let Some(color) = brush_stroke.style.fill_color() {
                     brush_stroke
                         .style
-                        .set_fill_color(color.to_inverted_brightness_color());
+                        .set_fill_color(color.into_inverted_brightness_color());
                 }
 
                 true
@@ -242,20 +246,22 @@ impl Stroke {
                 if let Some(color) = shape_stroke.style.stroke_color() {
                     shape_stroke
                         .style
-                        .set_stroke_color(color.to_inverted_brightness_color());
+                        .set_stroke_color(color.into_inverted_brightness_color());
                 }
 
                 if let Some(color) = shape_stroke.style.fill_color() {
                     shape_stroke
                         .style
-                        .set_fill_color(color.to_inverted_brightness_color());
+                        .set_fill_color(color.into_inverted_brightness_color());
                 }
 
                 true
             }
             Stroke::TextStroke(text_stroke) => {
-                text_stroke.text_style.color =
-                    text_stroke.text_style.color.to_inverted_brightness_color();
+                text_stroke.text_style.color = text_stroke
+                    .text_style
+                    .color
+                    .into_inverted_brightness_color();
 
                 true
             }
@@ -273,11 +279,13 @@ impl Stroke {
                 if let Some(color) = brush_stroke.style.stroke_color() {
                     brush_stroke
                         .style
-                        .set_stroke_color(color.to_darkest_color());
+                        .set_stroke_color(color.into_darkest_color());
                 }
 
                 if let Some(color) = brush_stroke.style.fill_color() {
-                    brush_stroke.style.set_fill_color(color.to_darkest_color());
+                    brush_stroke
+                        .style
+                        .set_fill_color(color.into_darkest_color());
                 }
 
                 true
@@ -286,17 +294,19 @@ impl Stroke {
                 if let Some(color) = shape_stroke.style.stroke_color() {
                     shape_stroke
                         .style
-                        .set_stroke_color(color.to_darkest_color());
+                        .set_stroke_color(color.into_darkest_color());
                 }
 
                 if let Some(color) = shape_stroke.style.fill_color() {
-                    shape_stroke.style.set_fill_color(color.to_darkest_color());
+                    shape_stroke
+                        .style
+                        .set_fill_color(color.into_darkest_color());
                 }
 
                 true
             }
             Stroke::TextStroke(text_stroke) => {
-                text_stroke.text_style.color = text_stroke.text_style.color.to_darkest_color();
+                text_stroke.text_style.color = text_stroke.text_style.color.into_darkest_color();
 
                 true
             }
@@ -391,8 +401,8 @@ impl Stroke {
         offset: Vector2,
         target_dpi: f64,
     ) -> Result<Self, anyhow::Error> {
-        let bounds = Aabb::new(
-            Vector2::new(
+        let mins = offset
+            + Vector2::new(
                 crate::utils::convert_value_dpi(
                     xopp_image.left,
                     xoppformat::XoppFile::DPI,
@@ -403,8 +413,9 @@ impl Stroke {
                     xoppformat::XoppFile::DPI,
                     target_dpi,
                 ),
-            ),
-            Vector2::new(
+            );
+        let maxs = offset
+            + Vector2::new(
                 crate::utils::convert_value_dpi(
                     xopp_image.right,
                     xoppformat::XoppFile::DPI,
@@ -415,20 +426,16 @@ impl Stroke {
                     xoppformat::XoppFile::DPI,
                     target_dpi,
                 ),
-            ),
-        )
-        .translate(offset);
-
-        let bytes =
+            );
+        let extents = maxs - mins;
+        let data =
             base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &xopp_image.data)?;
+        let mut image = Image::try_from_encoded_image(&data)?;
+        let intrinsic_size = image.intrinsic_size();
+        image.scale(extents / intrinsic_size);
+        image.translate(mins);
 
-        let rectangle = Rectangle {
-            cuboid: p2d::shape::Cuboid::new(bounds.half_extents()),
-            affine: DAffine2::from_translation(bounds.center()),
-        };
-        let image = Image::try_from_encoded_bytes(&bytes)?;
-
-        Ok(Stroke::BitmapImage(BitmapImage { image, rectangle }))
+        Ok(Stroke::BitmapImage(BitmapImage::new(image)))
     }
 
     pub fn from_xopptext(

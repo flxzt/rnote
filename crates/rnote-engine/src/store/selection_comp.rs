@@ -2,7 +2,7 @@
 use super::render_comp::RenderCompState;
 use super::{StrokeKey, StrokeStore};
 use crate::strokes::Stroke;
-use crate::strokes::content::GeneratedContentImages;
+use crate::strokes::content::RenderedContent;
 use p2d::bounding_volume::{Aabb, BoundingVolume};
 use p2d::math::Vector2;
 use rnote_compose::shapes::Shapeable;
@@ -114,12 +114,12 @@ impl StrokeStore {
                     if let RenderCompState::ForViewport(viewport) = render_comp.state {
                         self.replace_rendering_with_images(
                             new_key,
-                            GeneratedContentImages::Partial { images, viewport },
+                            RenderedContent::Partial { images, viewport },
                         );
                     } else if render_comp.state == RenderCompState::Complete {
                         self.replace_rendering_with_images(
                             new_key,
-                            GeneratedContentImages::Full(images),
+                            RenderedContent::Full(images),
                         );
                     }
                 }

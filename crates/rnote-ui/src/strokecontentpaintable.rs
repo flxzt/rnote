@@ -5,6 +5,7 @@ use gtk4::{gdk, glib, glib::clone, gsk, prelude::*, subclass::prelude::*};
 use once_cell::sync::Lazy;
 use p2d::bounding_volume::{Aabb, BoundingVolume};
 use p2d::math::Vector2;
+use rnote_compose::Color;
 use rnote_engine::Image;
 use rnote_engine::engine::StrokeContent;
 use rnote_engine::ext::GdkRGBAExt;
@@ -229,7 +230,7 @@ mod imp {
                         0.,
                     ),
                     &[1.5; 4],
-                    &[gdk::RGBA::from_piet_color(Self::CONTENT_BORDER_COLOR); 4],
+                    &[gdk::RGBA::from_compose_color(Self::CONTENT_BORDER_COLOR); 4],
                 );
             }
         }
@@ -243,19 +244,11 @@ mod imp {
         }
 
         pub(super) fn replace_paint_cache(&self, image: Image) {
-            match image.to_memtexture() {
-                Ok(texture) => {
-                    self.paint_cache.replace(Some(image));
-                    self.paint_cache_texture.replace(Some(texture));
-                    self.obj().invalidate_contents();
-                    self.obj().invalidate_size();
-                }
-                Err(e) => {
-                    error!(
-                        "StrokeContentPaintable creating memory texture from new cache image failed, Err: {e:?}"
-                    );
-                }
-            }
+            let texture = image.to_memtexture();
+            self.paint_cache.replace(Some(image));
+            self.paint_cache_texture.replace(Some(texture));
+            self.obj().invalidate_contents();
+            self.obj().invalidate_size();
         }
     }
 
@@ -289,22 +282,22 @@ mod imp {
             // Draw the content
             stroke_content.draw_to_cairo(
                 &cairo_cx,
+                image_scale,
                 draw_background,
                 draw_pattern,
                 optimize_printing,
                 margin,
-                image_scale,
             )?;
         }
 
-        Image::try_from_cairo_surface(
+        Image::try_from_cairo_surface_argb(
             target_surface,
             Aabb::new(Vector2::ZERO, Vector2::new(width, height)),
         )
     }
 
     impl StrokeContentPaintable {
-        const CONTENT_BORDER_COLOR: piet::Color = rnote_compose::color::GNOME_BRIGHTS[4];
+        const CONTENT_BORDER_COLOR: Color = rnote_compose::color::GNOME_BRIGHTS[4];
     }
 }
 
@@ -433,19 +426,13 @@ impl StrokeContentPaintable {
             self.imp().optimize_printing.get(),
             self.imp().margin.get(),
         ) {
-            Ok(image) => match image.to_memtexture() {
-                Ok(texture) => {
-                    self.imp().paint_cache.replace(Some(image));
-                    self.imp().paint_cache_texture.replace(Some(texture));
-                    self.invalidate_contents();
-                    self.invalidate_size();
-                }
-                Err(e) => {
-                    error!(
-                        "StrokeContentPaintable creating memory texture from repainted cache image failed, Err: {e:?}"
-                    );
-                }
-            },
+            Ok(image) => {
+                let texture = image.to_memtexture();
+                self.imp().paint_cache.replace(Some(image));
+                self.imp().paint_cache_texture.replace(Some(texture));
+                self.invalidate_contents();
+                self.invalidate_size();
+            }
             Err(e) => {
                 error!("Repainting StrokeContentPaintable cache image failed, Err: {e:?}");
             }

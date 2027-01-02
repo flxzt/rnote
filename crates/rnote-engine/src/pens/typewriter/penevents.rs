@@ -3,7 +3,7 @@ use super::{ModifyState, SelectionMode, Typewriter, TypewriterState};
 use crate::engine::EngineViewMut;
 use crate::pens::PenBehaviour;
 use crate::strokes::{Stroke, TextStroke};
-use crate::{DrawableOnDoc, StrokeStore, WidgetFlags};
+use crate::{Previewable, StrokeStore, WidgetFlags};
 use rnote_compose::eventresult::{EventPropagation, EventResult};
 use rnote_compose::penevent::{KeyboardKey, ModifierKey, PenProgress};
 use rnote_compose::penpath::Element;
@@ -21,7 +21,7 @@ impl Typewriter {
         engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
         let mut widget_flags = WidgetFlags::default();
-        let typewriter_bounds = self.bounds_on_doc(&engine_view.as_im());
+        let typewriter_bounds = self.preview_bounds(&engine_view.as_im());
         let text_width = engine_view
             .config
             .pens_config
@@ -47,15 +47,7 @@ impl Typewriter {
                     if let Some(Stroke::TextStroke(textstroke)) =
                         engine_view.store.get_stroke_ref(stroke_key)
                     {
-                        let cursor = if let Ok(new_cursor) =
-                            // get the cursor for the current position
-                            textstroke.get_cursor_for_global_coord(element.pos)
-                        {
-                            new_cursor
-                        } else {
-                            GraphemeCursor::new(0, textstroke.text.len(), true)
-                        };
-
+                        let cursor = textstroke.get_cursor_for_global_coord(element.pos);
                         engine_view.store.update_chrono_to_last(stroke_key);
 
                         new_state = TypewriterState::Modifying {
@@ -148,26 +140,24 @@ impl Typewriter {
                                 && let Some(Stroke::TextStroke(textstroke)) =
                                     engine_view.store.get_stroke_ref(*stroke_key)
                             {
-                                if let Ok(new_cursor) =
-                                    textstroke.get_cursor_for_global_coord(element.pos)
-                                {
-                                    if new_cursor.cur_cursor() != cursor.cur_cursor() && *pen_down {
-                                        // switch to selecting state
-                                        self.state = TypewriterState::Modifying {
-                                            modify_state: ModifyState::Selecting {
-                                                selection_cursor: cursor.clone(),
-                                                mode: SelectionMode::Caret,
-                                                finished: false,
-                                            },
-                                            stroke_key: *stroke_key,
-                                            cursor: cursor.clone(),
-                                            pen_down: true,
-                                        };
-                                    } else {
-                                        *cursor = new_cursor;
-                                        *pen_down = true;
-                                        self.reset_blink();
-                                    }
+                                let new_cursor =
+                                    textstroke.get_cursor_for_global_coord(element.pos);
+                                if new_cursor.cur_cursor() != cursor.cur_cursor() && *pen_down {
+                                    // switch to selecting state
+                                    self.state = TypewriterState::Modifying {
+                                        modify_state: ModifyState::Selecting {
+                                            selection_cursor: cursor.clone(),
+                                            mode: SelectionMode::Caret,
+                                            finished: false,
+                                        },
+                                        stroke_key: *stroke_key,
+                                        cursor: cursor.clone(),
+                                        pen_down: true,
+                                    };
+                                } else {
+                                    *cursor = new_cursor;
+                                    *pen_down = true;
+                                    self.reset_blink();
                                 }
                             } else {
                                 // If we click outside, reset to idle
@@ -207,65 +197,59 @@ impl Typewriter {
                                     engine_view.store.get_stroke_ref(*stroke_key)
                                 {
                                     if *finished {
-                                        if let Ok(new_cursor) =
-                                            textstroke.get_cursor_for_global_coord(element.pos)
-                                        {
-                                            // If selecting is finished, return to modifying with the current pen position as cursor
-                                            self.state = TypewriterState::Modifying {
-                                                modify_state: ModifyState::Idle,
-                                                stroke_key: *stroke_key,
-                                                cursor: new_cursor,
-                                                pen_down: true,
-                                            };
-                                            self.reset_blink();
-                                        }
+                                        let new_cursor =
+                                            textstroke.get_cursor_for_global_coord(element.pos);
+                                        // If selecting is finished, return to modifying with the current pen position as cursor
+                                        self.state = TypewriterState::Modifying {
+                                            modify_state: ModifyState::Idle,
+                                            stroke_key: *stroke_key,
+                                            cursor: new_cursor,
+                                            pen_down: true,
+                                        };
+                                        self.reset_blink();
                                     } else {
                                         // Updating the cursor for the clicked position
-                                        if let Ok(new_cursor) =
-                                            textstroke.get_cursor_for_global_coord(element.pos)
-                                        {
-                                            let previous_cursor_position = cursor.cur_cursor();
-                                            *cursor = new_cursor;
+                                        let new_cursor =
+                                            textstroke.get_cursor_for_global_coord(element.pos);
+                                        let previous_cursor_position = cursor.cur_cursor();
+                                        *cursor = new_cursor;
 
-                                            match mode {
-                                                SelectionMode::Word(start, end) => {
-                                                    let mouse_position = cursor.cur_cursor();
+                                        match mode {
+                                            SelectionMode::Word(start, end) => {
+                                                let mouse_position = cursor.cur_cursor();
 
-                                                    if mouse_position <= *start {
-                                                        selection_cursor.set_cursor(*end);
-                                                        textstroke
-                                                            .move_cursor_word_boundary_back(cursor);
-                                                    } else if mouse_position >= *end {
-                                                        selection_cursor.set_cursor(*start);
-                                                        textstroke
-                                                            .move_cursor_word_boundary_forward(
-                                                                cursor,
-                                                            );
-                                                    } else {
-                                                        selection_cursor.set_cursor(*start);
-                                                        cursor.set_cursor(*end);
-                                                    }
+                                                if mouse_position <= *start {
+                                                    selection_cursor.set_cursor(*end);
+                                                    textstroke
+                                                        .move_cursor_word_boundary_back(cursor);
+                                                } else if mouse_position >= *end {
+                                                    selection_cursor.set_cursor(*start);
+                                                    textstroke
+                                                        .move_cursor_word_boundary_forward(cursor);
+                                                } else {
+                                                    selection_cursor.set_cursor(*start);
+                                                    cursor.set_cursor(*end);
                                                 }
-                                                SelectionMode::Line(start, end) => {
-                                                    let mouse_position = cursor.cur_cursor();
+                                            }
+                                            SelectionMode::Line(start, end) => {
+                                                let mouse_position = cursor.cur_cursor();
 
-                                                    if mouse_position < *start {
-                                                        selection_cursor.set_cursor(*end);
-                                                        textstroke.move_cursor_line_start(cursor);
-                                                    } else if mouse_position > *end {
-                                                        selection_cursor.set_cursor(*start);
-                                                        textstroke.move_cursor_line_end(cursor);
-                                                    } else {
-                                                        selection_cursor.set_cursor(*start);
-                                                        cursor.set_cursor(*end);
-                                                    }
+                                                if mouse_position < *start {
+                                                    selection_cursor.set_cursor(*end);
+                                                    textstroke.move_cursor_line_start(cursor);
+                                                } else if mouse_position > *end {
+                                                    selection_cursor.set_cursor(*start);
+                                                    textstroke.move_cursor_line_end(cursor);
+                                                } else {
+                                                    selection_cursor.set_cursor(*start);
+                                                    cursor.set_cursor(*end);
                                                 }
-                                                SelectionMode::Caret => {}
                                             }
+                                            SelectionMode::Caret => {}
+                                        }
 
-                                            if previous_cursor_position != cursor.cur_cursor() {
-                                                self.reset_blink();
-                                            }
+                                        if previous_cursor_position != cursor.cur_cursor() {
+                                            self.reset_blink();
                                         }
                                     }
                                 }
@@ -549,7 +533,7 @@ impl Typewriter {
                         text_style.ranged_text_attributes.clear();
                         text_style.set_max_width(Some(text_width));
                         let textstroke = TextStroke::new(String::from(keychar), *pos, text_style);
-                        let mut cursor = GraphemeCursor::new(0, textstroke.text.len(), true);
+                        let mut cursor = GraphemeCursor::new(0, textstroke.text().len(), true);
 
                         textstroke.move_cursor_forward(&mut cursor);
                         let stroke_key = engine_view
@@ -630,12 +614,12 @@ impl Typewriter {
                                     if keychar == 'a'
                                         && modifier_keys.contains(&ModifierKey::KeyboardCtrl)
                                     {
-                                        cursor.set_cursor(textstroke.text.len());
+                                        cursor.set_cursor(textstroke.text().len());
                                         // Select entire text
                                         *modify_state = ModifyState::Selecting {
                                             selection_cursor: GraphemeCursor::new(
                                                 0,
-                                                textstroke.text.len(),
+                                                textstroke.text().len(),
                                                 true,
                                             ),
                                             mode: SelectionMode::Caret,

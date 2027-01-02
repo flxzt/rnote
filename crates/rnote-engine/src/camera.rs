@@ -380,7 +380,7 @@ mod tests {
     use approx::assert_relative_eq;
 
     #[test]
-    fn transform_vec() {
+    fn transform_point() {
         let offset = Vector2::new(4.0, 2.0);
         let zoom = 1.5;
         let camera = Camera::default().with_zoom(zoom).with_offset(offset);

@@ -1,11 +1,12 @@
 // Imports
-use super::content::GeneratedContentImages;
-use super::resize::{ImageSizeOption, calculate_resize_ratio};
+use super::content::RenderedContent;
+use super::resize::ImageSizeOption;
 use super::{Content, Stroke};
 use crate::Image;
 use crate::document::Format;
 use crate::engine::import::{PdfImportPageSpacing, PdfImportPrefs};
-use crate::svg::USVG_FONTDB;
+use crate::strokes::resize::calculate_resize_ratio;
+use crate::svg::{USVG_FONTDB, svg_random_id_prefix};
 use crate::{Drawable, Svg};
 use anyhow::anyhow;
 use hayro::{hayro_interpret, hayro_syntax};
@@ -16,75 +17,46 @@ use p2d::math::Vector2;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use rnote_compose::Transformable;
 use rnote_compose::ext::{AabbExt, DAffine2Ext};
-use rnote_compose::shapes::Rectangle;
 use rnote_compose::shapes::Shapeable;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 use std::sync::Arc;
+use vello_cpu::RenderContext;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename = "vectorimage")]
 pub struct VectorImage {
-    #[serde(rename = "svg_data")]
-    pub svg_data: String,
+    #[serde(rename = "svg_text", alias = "svg_data")]
+    pub svg_text: String,
     #[serde(
         rename = "intrinsic_size",
         with = "rnote_compose::serialize::glam_vector2_dp3"
     )]
     pub intrinsic_size: Vector2,
-    #[serde(rename = "rectangle")]
-    pub rectangle: Rectangle,
+    #[serde(rename = "affine")]
+    pub affine: DAffine2,
 }
 
 impl Default for VectorImage {
     fn default() -> Self {
         Self {
-            svg_data: String::default(),
+            svg_text: String::default(),
             intrinsic_size: Vector2::ZERO,
-            rectangle: Rectangle::default(),
+            affine: DAffine2::IDENTITY,
         }
     }
 }
 
 impl Content for VectorImage {
-    fn gen_svg(&self) -> Result<Svg, anyhow::Error> {
-        let svg_root = svg::node::element::SVG::new()
-            .set("x", -self.rectangle.cuboid.half_extents[0])
-            .set("y", -self.rectangle.cuboid.half_extents[1])
-            .set("width", 2.0 * self.rectangle.cuboid.half_extents[0])
-            .set("height", 2.0 * self.rectangle.cuboid.half_extents[1])
-            .set(
-                "viewBox",
-                format!(
-                    "{:.3} {:.3} {:.3} {:.3}",
-                    0.0, 0.0, self.intrinsic_size[0], self.intrinsic_size[1]
-                ),
-            )
-            .set("preserveAspectRatio", "none")
-            .add(svg::node::Blob::new(self.svg_data.clone()));
-        let group = svg::node::element::Group::new()
-            .set(
-                "transform",
-                self.rectangle.affine.to_svg_transform_attr_str(),
-            )
-            .add(svg_root);
-        let svg_data = rnote_compose::utils::svg_node_to_string(&group)?;
-        let svg = Svg {
-            bounds: self.rectangle.bounds(),
-            svg_data,
-        };
-        Ok(svg)
-    }
-
-    fn gen_images(
+    fn render_images(
         &self,
         _viewport: Aabb,
         image_scale: f64,
-    ) -> Result<GeneratedContentImages, anyhow::Error> {
+    ) -> Result<RenderedContent, anyhow::Error> {
         let bounds = self.bounds();
         // always generate full stroke images for vectorimages, they are too expensive to be repeatedly rendered
-        Ok(GeneratedContentImages::Full(vec![Image::gen_with_piet(
-            |piet_cx| self.draw(piet_cx, image_scale),
+        Ok(RenderedContent::Full(vec![Image::gen_with_vello(
+            |cx| self.draw(cx, image_scale),
             bounds,
             image_scale,
         )?]))
@@ -93,25 +65,40 @@ impl Content for VectorImage {
     fn update_geometry(&mut self) {}
 }
 
-// Because it is currently not possible to render SVGs directly with piet, the default gen_svg() implementation is
-// overwritten and called in `draw()` and `draw_to_cairo()`. There the rsvg renderer is used to generate bitmap
-// images. This way it is ensured that an actual Svg is generated when calling `gen_svg()`, but it is also possible to
-// to be drawn to piet.
 impl Drawable for VectorImage {
-    fn draw(&self, cx: &mut impl piet::RenderContext, image_scale: f64) -> anyhow::Result<()> {
-        let image = self.gen_svg()?.gen_image(image_scale)?;
-        // image_scale does not have a meaning here
-        image.draw(cx, image_scale)
+    fn pos(&self) -> Vector2 {
+        self.affine.translation
     }
 
-    fn draw_to_cairo(&self, cx: &cairo::Context, _image_scale: f64) -> anyhow::Result<()> {
-        self.gen_svg()?.draw_to_cairo(cx)
+    fn extents(&self) -> Vector2 {
+        self.bounds().extents()
+    }
+
+    fn draw(&self, cx: &mut RenderContext, image_scale: f64) -> anyhow::Result<()> {
+        let state = cx.save_current_state();
+
+        cx.set_transform(*cx.transform() * self.affine.to_kurbo());
+        Svg::new(self.svg_text.clone(), self.intrinsic_size).draw(cx, image_scale)?;
+
+        cx.restore_state(state);
+        Ok(())
+    }
+
+    fn draw_to_cairo(&self, cx: &cairo::Context, image_scale: f64) -> anyhow::Result<()> {
+        cx.save()?;
+
+        cx.transform(self.affine.to_cairo());
+        Svg::new(self.svg_text.clone(), self.intrinsic_size).draw_to_cairo(cx, image_scale)?;
+
+        cx.restore()?;
+        Ok(())
     }
 }
 
 impl Shapeable for VectorImage {
     fn bounds(&self) -> Aabb {
-        self.rectangle.bounds()
+        self.affine
+            .transform_aabb(Aabb::new(Vector2::ZERO, self.intrinsic_size))
     }
 
     fn hitboxes(&self) -> Vec<Aabb> {
@@ -119,27 +106,27 @@ impl Shapeable for VectorImage {
     }
 
     fn outline_path(&self) -> kurbo::BezPath {
-        self.bounds().to_kurbo_rect().to_path(0.25)
+        self.bounds().to_kurbo_rect().into_path(0.1)
     }
 }
 
 impl Transformable for VectorImage {
     fn translate(&mut self, offset: Vector2) {
-        self.rectangle.translate(offset);
+        self.affine.append_translation_mut(offset);
     }
 
     fn rotate(&mut self, angle: f64, center: Vector2) {
-        self.rectangle.rotate(angle, center);
+        self.affine.append_rotation_wrt_center_mut(angle, center);
     }
 
     fn scale(&mut self, scale: Vector2) {
-        self.rectangle.scale(scale);
+        self.affine.append_scale_mut(scale);
     }
 }
 
 impl VectorImage {
     pub fn from_svg_str(
-        svg_data: &str,
+        text: &str,
         pos: Vector2,
         size_option: ImageSizeOption,
     ) -> Result<Self, anyhow::Error> {
@@ -147,7 +134,7 @@ impl VectorImage {
         const TRANSFORMS_PREC: u8 = 8;
 
         let xml_options = usvg::WriteOptions {
-            id_prefix: Some(rnote_compose::utils::svg_random_id_prefix()),
+            id_prefix: Some(svg_random_id_prefix()),
             preserve_text: true,
             coordinates_precision: COORDINATES_PREC,
             transforms_precision: TRANSFORMS_PREC,
@@ -156,7 +143,7 @@ impl VectorImage {
             attributes_indent: xmlwriter::Indent::None,
         };
         let svg_tree = usvg::Tree::from_str(
-            svg_data,
+            text,
             &usvg::Options {
                 fontdb: Arc::clone(&USVG_FONTDB),
                 image_href_resolver: usvg::ImageHrefResolver {
@@ -166,46 +153,31 @@ impl VectorImage {
                 ..Default::default()
             },
         )?;
-
         let intrinsic_size = Vector2::new(
             svg_tree.size().width() as f64,
             svg_tree.size().height() as f64,
         );
-        let svg_data = svg_tree.to_string(&xml_options);
-
-        let mut affine = DAffine2::IDENTITY;
-        let rectangle = match size_option {
+        let svg_text = svg_tree.to_string(&xml_options);
+        let affine = match size_option {
             ImageSizeOption::RespectOriginalSize => {
                 // Size not given : use the intrinsic size
-                affine.append_translation_mut(pos + intrinsic_size * 0.5);
-                Rectangle {
-                    cuboid: p2d::shape::Cuboid::new(intrinsic_size * 0.5),
-                    affine,
-                }
+                DAffine2::from_translation(pos)
             }
             ImageSizeOption::ImposeSize(given_size) => {
                 // Size given : use the given size
-                affine.append_translation_mut(pos + given_size * 0.5);
-                Rectangle {
-                    cuboid: p2d::shape::Cuboid::new(given_size * 0.5),
-                    affine,
-                }
+                let scale = given_size / intrinsic_size;
+                DAffine2::from_translation(pos) * DAffine2::from_scale(scale)
             }
-            ImageSizeOption::ResizeImage(resize_struct) => {
-                // Resize : calculate the ratio
-                let resize_ratio = calculate_resize_ratio(resize_struct, intrinsic_size, pos);
-                affine.append_translation_mut(pos + intrinsic_size * resize_ratio * 0.5);
-                Rectangle {
-                    cuboid: p2d::shape::Cuboid::new(intrinsic_size * resize_ratio * 0.5),
-                    affine,
-                }
+            ImageSizeOption::ResizeImage(constraints) => {
+                let ratio = calculate_resize_ratio(constraints, intrinsic_size, pos);
+                DAffine2::from_translation(pos) * DAffine2::from_scale(Vector2::splat(ratio))
             }
         };
 
         Ok(Self {
-            svg_data,
+            svg_text,
             intrinsic_size,
-            rectangle,
+            affine,
         })
     }
 
@@ -281,10 +253,8 @@ impl VectorImage {
                 } else {
                     x
                 };
-                let bounds = Aabb::new(
-                    Vector2::new(page_x, y),
-                    Vector2::new(page_x + width, y + height),
-                );
+                let pos = Vector2::new(page_x, y);
+                let size = Vector2::new(width, height);
 
                 y += match pdf_import_prefs.page_spacing {
                     PdfImportPageSpacing::Continuous => {
@@ -302,25 +272,20 @@ impl VectorImage {
                         }
                     }
                 };
-                let svg_data = hayro_svg::convert(
+                let svg_text = hayro_svg::convert(
                     page,
                     &render_cache,
                     &interpreter_settings,
                     &render_settings,
                 );
-                let svg = Svg { svg_data, bounds };
 
-                Some(svg)
+                Some((Svg::new(svg_text, size), pos))
             })
-            .collect::<Vec<Svg>>();
+            .collect::<Vec<(Svg, Vector2)>>();
 
         svgs.into_par_iter()
-            .map(|svg| {
-                Self::from_svg_str(
-                    svg.svg_data.as_str(),
-                    svg.bounds.mins,
-                    ImageSizeOption::ImposeSize(svg.bounds.extents()),
-                )
+            .map(|(svg, pos)| {
+                Self::from_svg_str(svg.text(), pos, ImageSizeOption::ImposeSize(svg.size()))
             })
             .collect()
     }

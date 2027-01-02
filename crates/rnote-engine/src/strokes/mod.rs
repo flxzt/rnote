@@ -12,7 +12,7 @@ pub mod vectorimage;
 pub use bitmapimage::BitmapImage;
 pub use brushstroke::BrushStroke;
 pub use content::Content;
-pub use resize::Resize;
+pub use resize::ResizeConstraints;
 pub use shapestroke::ShapeStroke;
 pub use stroke::Stroke;
 pub use textstroke::TextStroke;

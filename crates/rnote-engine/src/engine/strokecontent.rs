@@ -20,6 +20,31 @@ pub struct LayeredStroke {
     pub layer: StrokeLayer,
 }
 
+impl LayeredStroke {
+    fn draw_to_cairo(
+        &self,
+        image_bounds: &[Aabb],
+        cairo_cx: &cairo::Context,
+        image_scale: f64,
+        optimize_printing: bool,
+    ) -> anyhow::Result<()> {
+        if optimize_printing
+            && image_bounds
+                .iter()
+                .all(|bounds| !bounds.contains(&self.stroke.bounds()))
+        {
+            // Using the stroke's bounds instead of hitboxes works for inclusion.
+            // If this is changed to intersection, all hitboxes must be checked individually.
+
+            let mut darkest_color_stroke = self.stroke.as_ref().clone();
+            darkest_color_stroke.set_to_darkest_color();
+            darkest_color_stroke.draw_to_cairo(cairo_cx, image_scale)
+        } else {
+            self.stroke.draw_to_cairo(cairo_cx, image_scale)
+        }
+    }
+}
+
 /// Stroke content.
 ///
 /// Used when exporting and pasting/copying/cutting from/into the clipboard.
@@ -72,13 +97,14 @@ impl StrokeContent {
         self.bounds().map(|b| b.extents())
     }
 
-    /// Generate a Svg from the content.
+    /// Generate a SVG from the content.
     ///
     /// Moves the bounds to mins: [0.0, 0.0], maxs: extents.
     ///
     /// Returns Ok(None) if there is no content stored.
     pub fn gen_svg(
         &self,
+        image_scale: f64,
         draw_background: bool,
         draw_pattern: bool,
         optimize_printing: bool,
@@ -92,16 +118,20 @@ impl StrokeContent {
         // The background and all strokes that are not on the highlighter layer.
         let mut svg = Svg::gen_with_cairo(
             |cairo_cx| {
+                cairo_cx.save()?;
+                cairo_cx.translate(-bounds_loosened.mins.x, -bounds_loosened.mins.y);
                 self.draw_back_to_cairo(
                     cairo_cx,
+                    image_scale,
                     draw_background,
                     draw_pattern,
                     optimize_printing,
                     margin,
-                    1.0,
-                )
+                )?;
+                cairo_cx.restore()?;
+                Ok(())
             },
-            bounds_loosened,
+            bounds_loosened.extents(),
         )?;
 
         svg.simplify()
@@ -126,18 +156,18 @@ impl StrokeContent {
                 let mut fragment = Svg::gen_with_cairo(
                     |cairo_cx| {
                         cairo_cx.save()?;
+                        cairo_cx.translate(-bounds_loosened.mins.x, -bounds_loosened.mins.y);
                         cairo_clip_bounds(cairo_cx, bounds);
-                        let draw_res = Self::draw_layered_stroke_to_cairo(
-                            stroke,
+                        let draw_res = stroke.draw_to_cairo(
                             &image_bounds,
                             cairo_cx,
-                            1.0,
+                            image_scale,
                             optimize_printing,
                         );
                         cairo_cx.restore()?;
                         draw_res
                     },
-                    bounds_loosened,
+                    bounds_loosened.extents(),
                 )?;
 
                 // Each usvg pass assigns its own random id prefix (so IDs can't collide) and puts everything into the same coordinate space.
@@ -145,9 +175,9 @@ impl StrokeContent {
                     .simplify()
                     .context("simplifying a highlighter stroke Svg fragment failed")?;
 
-                svg.svg_data.push_str(&format!(
+                svg.extend_text(&format!(
                     "\n<g style=\"mix-blend-mode:multiply\">{}</g>",
-                    fragment.svg_data
+                    fragment.text()
                 ));
             }
         }
@@ -159,11 +189,11 @@ impl StrokeContent {
     pub fn draw_to_cairo(
         &self,
         cairo_cx: &cairo::Context,
+        image_scale: f64,
         draw_background: bool,
         draw_pattern: bool,
         optimize_printing: bool,
         margin: f64,
-        image_scale: f64,
     ) -> anyhow::Result<()> {
         let Some(bounds) = self.bounds() else {
             return Ok(());
@@ -171,11 +201,11 @@ impl StrokeContent {
 
         self.draw_back_to_cairo(
             cairo_cx,
+            image_scale,
             draw_background,
             draw_pattern,
             optimize_printing,
             margin,
-            image_scale,
         )?;
 
         cairo_cx.save()?;
@@ -188,13 +218,7 @@ impl StrokeContent {
             .iter()
             .filter(|s| s.layer == StrokeLayer::Highlighter)
         {
-            Self::draw_layered_stroke_to_cairo(
-                stroke,
-                &image_bounds,
-                cairo_cx,
-                image_scale,
-                optimize_printing,
-            )?;
+            stroke.draw_to_cairo(&image_bounds, cairo_cx, image_scale, optimize_printing)?;
         }
 
         cairo_cx.restore()?;
@@ -206,75 +230,39 @@ impl StrokeContent {
     fn draw_back_to_cairo(
         &self,
         cairo_cx: &cairo::Context,
+        image_scale: f64,
         draw_background: bool,
         draw_pattern: bool,
         optimize_printing: bool,
         margin: f64,
-        image_scale: f64,
     ) -> anyhow::Result<()> {
         let Some(bounds) = self.bounds() else {
             return Ok(());
         };
         let bounds_loosened = bounds.loosened(margin);
+        let image_bounds = self.image_bounds();
 
         cairo_cx.save()?;
         cairo_clip_bounds(cairo_cx, bounds_loosened);
-
         if draw_background && let Some(background) = &self.background {
-            background.draw_to_cairo(cairo_cx, bounds_loosened, draw_pattern, optimize_printing)?;
+            background
+                .gen_svg(bounds_loosened, draw_pattern, optimize_printing)?
+                .draw_to_cairo(cairo_cx, image_scale)?;
         }
-
         cairo_cx.restore()?;
+
         cairo_cx.save()?;
         cairo_clip_bounds(cairo_cx, bounds);
-
-        let image_bounds = self.image_bounds();
         for stroke in self
             .strokes
             .iter()
             .filter(|s| s.layer != StrokeLayer::Highlighter)
         {
-            Self::draw_layered_stroke_to_cairo(
-                stroke,
-                &image_bounds,
-                cairo_cx,
-                image_scale,
-                optimize_printing,
-            )?;
+            stroke.draw_to_cairo(&image_bounds, cairo_cx, image_scale, optimize_printing)?;
         }
-
         cairo_cx.restore()?;
 
         Ok(())
-    }
-
-    // Draw a single LayeredStroke to a cairo context.
-    fn draw_layered_stroke_to_cairo(
-        stroke_content_stroke: &LayeredStroke,
-        image_bounds: &[Aabb],
-        cairo_cx: &cairo::Context,
-        image_scale: f64,
-        optimize_printing: bool,
-    ) -> anyhow::Result<()> {
-        let stroke_bounds = stroke_content_stroke.stroke.bounds();
-
-        if optimize_printing
-            && image_bounds
-                .iter()
-                .all(|bounds| !bounds.contains(&stroke_bounds))
-        {
-            // Using the stroke's bounds instead of hitboxes works for inclusion.
-            // If this is changed to intersection, all hitboxes must be checked individually.
-
-            let mut darkest_color_stroke = stroke_content_stroke.stroke.as_ref().clone();
-            darkest_color_stroke.set_to_darkest_color();
-
-            darkest_color_stroke.draw_to_cairo(cairo_cx, image_scale)
-        } else {
-            stroke_content_stroke
-                .stroke
-                .draw_to_cairo(cairo_cx, image_scale)
-        }
     }
 
     /// Bounds of the bitmap / vector image strokes.
@@ -283,8 +271,8 @@ impl StrokeContent {
             .iter()
             .filter_map(
                 |stroke_content_stroke| match stroke_content_stroke.stroke.as_ref() {
-                    Stroke::BitmapImage(image) => Some(image.rectangle.bounds()),
-                    Stroke::VectorImage(image) => Some(image.rectangle.bounds()),
+                    Stroke::BitmapImage(image) => Some(image.bounds()),
+                    Stroke::VectorImage(image) => Some(image.bounds()),
                     _ => None,
                 },
             )

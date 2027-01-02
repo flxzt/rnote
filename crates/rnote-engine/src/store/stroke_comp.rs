@@ -14,8 +14,6 @@ use rnote_compose::Transformable;
 use rnote_compose::penpath::Element;
 use rnote_compose::shapes::Shapeable;
 use std::sync::Arc;
-#[cfg(feature = "ui")]
-use tracing::error;
 
 /// Systems that are related to the stroke components.
 impl StrokeStore {
@@ -241,13 +239,9 @@ impl StrokeStore {
                 }
 
                 #[cfg(feature = "ui")]
-                match crate::Image::images_to_rendernodes(&render_comp.images) {
-                    Ok(rendernodes) => {
-                        render_comp.rendernodes = rendernodes;
-                    }
-                    Err(e) => error!(
-                        "Generating rendernodes from images failed while translating stroke images , Err: {e:?}"
-                    ),
+                {
+                    render_comp.rendernodes =
+                        crate::Image::images_to_rendernodes(&render_comp.images);
                 }
             }
         });
@@ -396,13 +390,9 @@ impl StrokeStore {
                 }
 
                 #[cfg(feature = "ui")]
-                match crate::Image::images_to_rendernodes(&render_comp.images) {
-                    Ok(rendernodes) => {
-                        render_comp.rendernodes = rendernodes;
-                    }
-                    Err(e) => error!(
-                        "Generating rendernodes from images failed while rotating stroke images , Err: {e:?}"
-                    ),
+                {
+                    render_comp.rendernodes =
+                        crate::Image::images_to_rendernodes(&render_comp.images);
                 }
             }
         });
@@ -439,13 +429,9 @@ impl StrokeStore {
                 }
 
                 #[cfg(feature = "ui")]
-                match crate::Image::images_to_rendernodes(&render_comp.images) {
-                    Ok(rendernodes) => {
-                        render_comp.rendernodes = rendernodes;
-                    }
-                    Err(e) => error!(
-                        "Generating rendernodes from images failed while scaling stroke images, Err: {e:?}"
-                    ),
+                {
+                    render_comp.rendernodes =
+                        crate::Image::images_to_rendernodes(&render_comp.images);
                 }
             }
         });

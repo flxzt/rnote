@@ -9,22 +9,22 @@ use crate::engine::{EngineTask, EngineView, EngineViewMut};
 use crate::store::StrokeKey;
 use crate::strokes::textstroke::{RangedTextAttribute, TextAttribute, TextStyle};
 use crate::strokes::{Stroke, TextStroke};
-use crate::{Camera, DrawableOnDoc, WidgetFlags};
+use crate::{Camera, Previewable, WidgetFlags};
 use futures::channel::oneshot;
+use kurbo::Shape;
 use p2d::bounding_volume::{Aabb, BoundingVolume};
-use p2d::glamx::DAffine2;
 use p2d::math::Vector2;
-use piet::RenderContext;
-use rnote_compose::EventResult;
 use rnote_compose::color;
 use rnote_compose::ext::{AabbExt, Vector2Ext};
 use rnote_compose::penevent::{PenEvent, PenProgress, PenState};
 use rnote_compose::shapes::Shapeable;
 use rnote_compose::style::indicators;
+use rnote_compose::{Color, EventResult};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 use tracing::error;
 use unicode_segmentation::GraphemeCursor;
+use vello_cpu::RenderContext;
 
 #[derive(Debug, Clone)]
 pub(super) enum SelectionMode {
@@ -93,8 +93,8 @@ impl Default for Typewriter {
     }
 }
 
-impl DrawableOnDoc for Typewriter {
-    fn bounds_on_doc(&self, engine_view: &EngineView) -> Option<Aabb> {
+impl Previewable for Typewriter {
+    fn preview_bounds(&self, engine_view: &EngineView) -> Option<Aabb> {
         let total_zoom = engine_view.camera.total_zoom();
 
         match &self.state {
@@ -136,47 +136,41 @@ impl DrawableOnDoc for Typewriter {
         }
     }
 
-    fn draw_on_doc(
-        &self,
-        cx: &mut piet_cairo::CairoRenderContext,
-        engine_view: &EngineView,
-    ) -> anyhow::Result<()> {
-        cx.save().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    fn preview_draw(&self, cx: &mut RenderContext, engine_view: &EngineView) -> anyhow::Result<()> {
         let total_zoom = engine_view.camera.total_zoom();
 
-        let draw_text_outline = |cx: &mut piet_cairo::CairoRenderContext, bounds: Aabb| {
+        let draw_text_outline = |cx: &mut RenderContext, bounds: Aabb| {
             let stroke_width = Self::TEXT_OUTLINE_STROKE_WIDTH / total_zoom;
-
-            cx.stroke(
-                bounds.tightened(stroke_width * 0.5).to_kurbo_rect(),
-                &Self::TEXT_OUTLINE_COLOR,
-                stroke_width,
+            cx.set_paint(Self::TEXT_OUTLINE_COLOR);
+            cx.set_stroke(kurbo::Stroke::new(stroke_width));
+            cx.stroke_path(
+                &bounds
+                    .tightened(stroke_width * 0.5)
+                    .to_kurbo_rect()
+                    .into_path(0.1),
             );
         };
 
         match &self.state {
             TypewriterState::Idle => {}
             TypewriterState::Start(pos) => {
-                if let Some(bounds) = self.bounds_on_doc(engine_view) {
+                if let Some(bounds) = self.preview_bounds(engine_view) {
                     // Draw the initial outline
                     draw_text_outline(cx, bounds);
 
                     // Draw the cursor
                     if self.cursor_visible {
-                        let cursor_text = String::from('|');
-                        let cursor_text_len = cursor_text.len();
-                        engine_view
-                            .config
-                            .pens_config
-                            .typewriter_config
-                            .text_style
-                            .draw_cursor(
-                                cx,
-                                cursor_text,
-                                &GraphemeCursor::new(0, cursor_text_len, true),
-                                &DAffine2::from_translation(*pos),
-                                engine_view.camera,
-                            )?;
+                        draw_initial_cursor(
+                            cx,
+                            *pos,
+                            engine_view
+                                .config
+                                .pens_config
+                                .typewriter_config
+                                .text_style
+                                .font_size,
+                            engine_view.camera,
+                        );
                     }
                 }
             }
@@ -204,25 +198,17 @@ impl DrawableOnDoc for Typewriter {
                         selection_cursor, ..
                     } = modify_state
                     {
-                        textstroke.text_style.draw_text_selection(
+                        textstroke.draw_text_selection(
                             cx,
-                            textstroke.text.clone(),
                             cursor,
                             selection_cursor,
-                            &textstroke.affine,
                             engine_view.camera,
                         );
                     }
 
                     // Draw the cursor
                     if self.cursor_visible {
-                        textstroke.text_style.draw_cursor(
-                            cx,
-                            textstroke.text.clone(),
-                            cursor,
-                            &textstroke.affine,
-                            engine_view.camera,
-                        )?;
+                        textstroke.draw_cursor(cx, cursor, engine_view.camera)?;
                     }
 
                     // Draw the text width adjust node
@@ -257,11 +243,11 @@ impl DrawableOnDoc for Typewriter {
                         ),
                         Self::ADJUST_TEXT_WIDTH_NODE_SIZE / total_zoom,
                         total_zoom,
-                        piet::Color::from(engine_view.document.config.background.color),
+                        engine_view.document.config.background.color,
                     );
 
                     // Draw the translate Node
-                    if let Some(typewriter_bounds) = self.bounds_on_doc(engine_view) {
+                    if let Some(typewriter_bounds) = self.preview_bounds(engine_view) {
                         let translate_node_bounds =
                             Self::translate_node_bounds(typewriter_bounds, engine_view.camera);
                         let translate_node_state = match modify_state {
@@ -285,14 +271,13 @@ impl DrawableOnDoc for Typewriter {
                             translate_node_state,
                             translate_node_bounds,
                             total_zoom,
-                            piet::Color::from(engine_view.document.config.background.color),
+                            engine_view.document.config.background.color,
                         );
                     }
                 }
             }
         }
 
-        cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
         Ok(())
     }
 }
@@ -570,14 +555,14 @@ fn update_cursors_for_textstroke(
     selection_cursor: Option<&mut GraphemeCursor>,
 ) {
     *cursor = GraphemeCursor::new(
-        cursor.cur_cursor().min(textstroke.text.len()),
-        textstroke.text.len(),
+        cursor.cur_cursor().min(textstroke.text().len()),
+        textstroke.text().len(),
         true,
     );
     if let Some(selection_cursor) = selection_cursor {
         *selection_cursor = GraphemeCursor::new(
-            selection_cursor.cur_cursor().min(textstroke.text.len()),
-            textstroke.text.len(),
+            selection_cursor.cur_cursor().min(textstroke.text().len()),
+            textstroke.text().len(),
             true,
         );
     }
@@ -599,7 +584,7 @@ impl Typewriter {
     /// The time for the cursor blink.
     const BLINK_TIME: Duration = Duration::from_millis(800);
     /// The outline color when drawing a text box outline
-    const TEXT_OUTLINE_COLOR: piet::Color = color::GNOME_BRIGHTS[4].with_a8(240);
+    const TEXT_OUTLINE_COLOR: Color = color::GNOME_BRIGHTS[4].with_a8(240);
 
     pub(crate) fn toggle_cursor_visibility(&mut self) {
         self.cursor_visible = !self.cursor_visible;
@@ -633,7 +618,7 @@ impl Typewriter {
 
     /// The bounds of the text rect enclosing the textstroke.
     fn text_rect_bounds(text_width: f64, textstroke: &TextStroke) -> Aabb {
-        let origin = textstroke.affine.translation;
+        let origin = textstroke.pos();
         Aabb::new(origin, Vector2::new(origin[0] + text_width, origin[1]))
             .merged(&textstroke.bounds())
     }
@@ -701,7 +686,7 @@ impl Typewriter {
                 text_style.ranged_text_attributes.clear();
                 text_style.set_max_width(Some(text_width));
                 let textstroke = TextStroke::new(text, pos, text_style);
-                let cursor = GraphemeCursor::new(text_len, textstroke.text.len(), true);
+                let cursor = GraphemeCursor::new(text_len, textstroke.text().len(), true);
 
                 let stroke_key = engine_view
                     .store
@@ -728,7 +713,7 @@ impl Typewriter {
                 text_style.ranged_text_attributes.clear();
                 text_style.set_max_width(Some(text_width));
                 let textstroke = TextStroke::new(text, *pos, text_style);
-                let cursor = GraphemeCursor::new(text_len, textstroke.text.len(), true);
+                let cursor = GraphemeCursor::new(text_len, textstroke.text().len(), true);
 
                 let stroke_key = engine_view
                     .store
@@ -969,6 +954,26 @@ impl Typewriter {
         }
         self.cursor_visible = true;
     }
+}
+
+fn draw_initial_cursor(
+    cx: &mut vello_cpu::RenderContext,
+    pos: Vector2,
+    font_size: f64,
+    camera: &Camera,
+) {
+    let offset = 5. / camera.total_zoom();
+    let start = pos + Vector2::new(offset, 0.);
+    let end = pos + Vector2::new(offset, font_size);
+    let width = TextStroke::CURSOR_WIDTH / camera.total_zoom();
+    let line = kurbo::Line::new(start.to_kurbo_point(), end.to_kurbo_point()).into_path(0.1);
+
+    cx.set_paint(TextStroke::CURSOR_OUTLINE_COLOR);
+    cx.set_stroke(kurbo::Stroke::new(width));
+    cx.stroke_path(&line);
+    cx.set_paint(TextStroke::CURSOR_COLOR);
+    cx.set_stroke(kurbo::Stroke::new(width * 0.8));
+    cx.stroke_path(&line);
 }
 
 #[cfg(feature = "ui")]

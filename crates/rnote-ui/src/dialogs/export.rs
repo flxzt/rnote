@@ -474,10 +474,6 @@ pub(crate) async fn dialog_export_doc_pages_w_prefs(appwindow: &RnAppWindow, can
             .unwrap(),
     );
     page_order_row.set_selected(initial_doc_pages_export_prefs.page_order.to_u32().unwrap());
-    bitmap_scalefactor_row.set_sensitive(
-        initial_doc_pages_export_prefs.export_format == DocPagesExportFormat::Png
-            || initial_doc_pages_export_prefs.export_format == DocPagesExportFormat::Jpeg,
-    );
     bitmap_scalefactor_row.set_value(initial_doc_pages_export_prefs.bitmap_scalefactor);
     jpeg_quality_row
         .set_sensitive(initial_doc_pages_export_prefs.export_format == DocPagesExportFormat::Jpeg);
@@ -600,8 +596,6 @@ pub(crate) async fn dialog_export_doc_pages_w_prefs(appwindow: &RnAppWindow, can
         #[weak]
         export_files_stemname_entryrow,
         #[weak]
-        bitmap_scalefactor_row,
-        #[weak]
         jpeg_quality_row,
         #[weak]
         appwindow,
@@ -614,11 +608,6 @@ pub(crate) async fn dialog_export_doc_pages_w_prefs(appwindow: &RnAppWindow, can
                 .doc_pages_export_prefs
                 .export_format = export_format;
 
-            // Set the bitmap scalefactor sensitive only when exporting to a bitmap image
-            bitmap_scalefactor_row.set_sensitive(
-                export_format == DocPagesExportFormat::Png
-                    || export_format == DocPagesExportFormat::Jpeg,
-            );
             // Set the jpeg quality pref only sensitive when jpeg is actually selected
             jpeg_quality_row.set_sensitive(export_format == DocPagesExportFormat::Jpeg);
             // update file naming preview
@@ -886,10 +875,6 @@ pub(crate) async fn dialog_export_selection_w_prefs(appwindow: &RnAppWindow, can
             .to_u32()
             .unwrap(),
     );
-    bitmap_scalefactor_row.set_sensitive(
-        initial_selection_export_prefs.export_format == SelectionExportFormat::Png
-            || initial_selection_export_prefs.export_format == SelectionExportFormat::Jpeg,
-    );
     bitmap_scalefactor_row.set_value(initial_selection_export_prefs.bitmap_scalefactor);
     jpeg_quality_row
         .set_sensitive(initial_selection_export_prefs.export_format == SelectionExportFormat::Jpeg);
@@ -996,8 +981,6 @@ pub(crate) async fn dialog_export_selection_w_prefs(appwindow: &RnAppWindow, can
         #[strong]
         selected_file,
         #[weak]
-        bitmap_scalefactor_row,
-        #[weak]
         jpeg_quality_row,
         #[weak]
         export_file_label,
@@ -1017,11 +1000,6 @@ pub(crate) async fn dialog_export_selection_w_prefs(appwindow: &RnAppWindow, can
             button_confirm.set_sensitive(false);
             selected_file.replace(None);
 
-            // Set the bitmap scalefactor sensitive only when exporting to a bitmap image
-            bitmap_scalefactor_row.set_sensitive(
-                export_format == SelectionExportFormat::Png
-                    || export_format == SelectionExportFormat::Jpeg,
-            );
             // Set the jpeg quality pref only sensitive when jpeg is actually selected
             jpeg_quality_row.set_sensitive(export_format == SelectionExportFormat::Jpeg);
         }

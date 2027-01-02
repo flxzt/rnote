@@ -1,6 +1,7 @@
 // Imports
 use crate::Image;
 use crate::Svg;
+use crate::svg::{svg_node_to_string, svg_random_id_prefix};
 use anyhow::Context;
 use p2d::bounding_volume::Aabb;
 use p2d::math::Vector2;
@@ -65,36 +66,33 @@ fn gen_hline_pattern(
     color: Color,
     line_width: f64,
 ) -> svg::node::element::Element {
-    let pattern_id = rnote_compose::utils::svg_random_id_prefix() + "_bg_hline_pattern";
-
+    let pattern_id = svg_random_id_prefix() + "_bg_hline_pattern";
     let line_offset = line_width * 0.5;
-
     let pattern = element::Definitions::new().add(
         element::Pattern::new()
             .set("id", pattern_id.as_str())
             .set("x", 0_f64)
             .set("y", 0_f64)
-            .set("width", bounds.extents()[0])
+            .set("width", bounds.extents().x)
             .set("height", spacing)
             .set("patternUnits", "userSpaceOnUse")
             .set("patternContentUnits", "userSpaceOnUse")
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", 0_f64)
                     .set("y1", line_offset)
-                    .set("x2", bounds.extents()[0])
+                    .set("x2", bounds.extents().x)
                     .set("y2", line_offset),
             ),
     );
 
     let mut rect = element::Rectangle::new().set("fill", format!("url(#{pattern_id})"));
-
-    rect.assign("x", format!("{}px", bounds.mins[0]));
-    rect.assign("y", format!("{}px", bounds.mins[1]));
-    rect.assign("width", format!("{}px", bounds.extents()[0]));
-    rect.assign("height", format!("{}px", bounds.extents()[1]));
+    rect.assign("x", format!("{}px", bounds.mins.x));
+    rect.assign("y", format!("{}px", bounds.mins.y));
+    rect.assign("width", format!("{}px", bounds.extents().x));
+    rect.assign("height", format!("{}px", bounds.extents().y));
 
     let group = element::Group::new().add(pattern).add(rect);
     group.into()
@@ -107,10 +105,8 @@ fn gen_grid_pattern(
     color: Color,
     line_width: f64,
 ) -> svg::node::element::Element {
-    let pattern_id = rnote_compose::utils::svg_random_id_prefix() + "_bg_grid_pattern";
-
+    let pattern_id = svg_random_id_prefix() + "_bg_grid_pattern";
     let line_offset = line_width * 0.5;
-
     let pattern = element::Definitions::new().add(
         element::Pattern::new()
             .set("id", pattern_id.as_str())
@@ -123,7 +119,7 @@ fn gen_grid_pattern(
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", 0_f64)
                     .set("y1", line_offset)
                     .set("x2", column_spacing)
@@ -132,7 +128,7 @@ fn gen_grid_pattern(
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", line_offset)
                     .set("y1", 0_f64)
                     .set("x2", line_offset)
@@ -141,11 +137,10 @@ fn gen_grid_pattern(
     );
 
     let mut rect = element::Rectangle::new().set("fill", format!("url(#{pattern_id})"));
-
-    rect.assign("x", format!("{}px", bounds.mins[0]));
-    rect.assign("y", format!("{}px", bounds.mins[1]));
-    rect.assign("width", format!("{}px", bounds.extents()[0]));
-    rect.assign("height", format!("{}px", bounds.extents()[1]));
+    rect.assign("x", format!("{}px", bounds.mins.x));
+    rect.assign("y", format!("{}px", bounds.mins.y));
+    rect.assign("width", format!("{}px", bounds.extents().x));
+    rect.assign("height", format!("{}px", bounds.extents().y));
 
     let group = element::Group::new().add(pattern).add(rect);
     group.into()
@@ -158,8 +153,7 @@ fn gen_dots_pattern(
     color: Color,
     dots_width: f64,
 ) -> svg::node::element::Element {
-    let pattern_id = rnote_compose::utils::svg_random_id_prefix() + "_bg_dots_pattern";
-
+    let pattern_id = svg_random_id_prefix() + "_bg_dots_pattern";
     let pattern = element::Definitions::new().add(
         element::Pattern::new()
             .set("id", pattern_id.as_str())
@@ -172,7 +166,7 @@ fn gen_dots_pattern(
             .add(
                 element::Rectangle::new()
                     .set("stroke", "none")
-                    .set("fill", color.to_css_color_attr())
+                    .set("fill", color.into_css_color_attr())
                     .set("x", 0_f64)
                     .set("y", 0_f64)
                     .set("width", dots_width)
@@ -183,10 +177,10 @@ fn gen_dots_pattern(
     );
 
     let mut rect = element::Rectangle::new().set("fill", format!("url(#{pattern_id})"));
-    rect.assign("x", format!("{}px", bounds.mins[0]));
-    rect.assign("y", format!("{}px", bounds.mins[1]));
-    rect.assign("width", format!("{}px", bounds.extents()[0]));
-    rect.assign("height", format!("{}px", bounds.extents()[1]));
+    rect.assign("x", format!("{}px", bounds.mins.x));
+    rect.assign("y", format!("{}px", bounds.mins.y));
+    rect.assign("width", format!("{}px", bounds.extents().x));
+    rect.assign("height", format!("{}px", bounds.extents().y));
 
     let group = element::Group::new().add(pattern).add(rect);
     group.into()
@@ -205,11 +199,9 @@ fn gen_iso_grid_pattern(
     // spacing: side length of the equilateral triangle
     // pattern_width: two times the height of the equilateral triangle
 
-    let pattern_id = rnote_compose::utils::svg_random_id_prefix() + "_bg_iso_grid_pattern";
+    let pattern_id = svg_random_id_prefix() + "_bg_iso_grid_pattern";
     let pattern_width = calc_width_iso_pattern(spacing);
-
     let line_offset = line_width * 0.5;
-
     let pattern = element::Definitions::new().add(
         element::Pattern::new()
             .set("id", pattern_id.as_str())
@@ -222,7 +214,7 @@ fn gen_iso_grid_pattern(
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", line_offset)
                     .set("y1", 0_f64)
                     .set("x2", line_offset + pattern_width)
@@ -231,7 +223,7 @@ fn gen_iso_grid_pattern(
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", line_offset)
                     .set("y1", spacing)
                     .set("x2", line_offset + pattern_width)
@@ -240,7 +232,7 @@ fn gen_iso_grid_pattern(
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", line_offset + pattern_width * 0.5)
                     .set("y1", 0_f64)
                     .set("x2", line_offset + pattern_width * 0.5)
@@ -249,7 +241,7 @@ fn gen_iso_grid_pattern(
             .add(
                 element::Line::new()
                     .set("stroke-width", line_width)
-                    .set("stroke", color.to_css_color_attr())
+                    .set("stroke", color.into_css_color_attr())
                     .set("x1", line_offset)
                     .set("y1", 0_f64)
                     .set("x2", line_offset)
@@ -258,11 +250,10 @@ fn gen_iso_grid_pattern(
     );
 
     let mut rect = element::Rectangle::new().set("fill", format!("url(#{pattern_id})"));
-
-    rect.assign("x", format!("{}px", bounds.mins[0]));
-    rect.assign("y", format!("{}px", bounds.mins[1]));
-    rect.assign("width", format!("{}px", bounds.extents()[0]));
-    rect.assign("height", format!("{}px", bounds.extents()[1]));
+    rect.assign("x", format!("{}px", bounds.mins.x));
+    rect.assign("y", format!("{}px", bounds.mins.y));
+    rect.assign("width", format!("{}px", bounds.extents().x));
+    rect.assign("height", format!("{}px", bounds.extents().y));
 
     let group = element::Group::new().add(pattern).add(rect);
     group.into()
@@ -277,9 +268,8 @@ fn gen_iso_dots_pattern(
     // spacing: side length of the equilateral triangle
     // pattern_width: two times the height of the equilateral triangle
 
-    let pattern_id = rnote_compose::utils::svg_random_id_prefix() + "_bg_iso_dots_pattern";
+    let pattern_id = svg_random_id_prefix() + "_bg_iso_dots_pattern";
     let pattern_width = calc_width_iso_pattern(spacing);
-
     let hexagon_path = |x_offset: f64, y_offset: f64| {
         element::path::Data::new()
             .move_to((
@@ -299,7 +289,6 @@ fn gen_iso_dots_pattern(
             .line_to((x_offset, y_offset + 0.75 * hexagon_height))
             .close()
     };
-
     let pattern = element::Definitions::new().add(
         element::Pattern::new()
             .set("id", pattern_id.as_str())
@@ -312,22 +301,22 @@ fn gen_iso_dots_pattern(
             .add(
                 element::Path::new()
                     .set("stroke", "none")
-                    .set("fill", color.to_css_color_attr())
+                    .set("fill", color.into_css_color_attr())
                     .set("d", hexagon_path(0.0, 0.0)),
             )
             .add(
                 element::Path::new()
                     .set("stroke", "none")
-                    .set("fill", color.to_css_color_attr())
+                    .set("fill", color.into_css_color_attr())
                     .set("d", hexagon_path(pattern_width * 0.5, spacing * 0.5)),
             ),
     );
 
     let mut rect = element::Rectangle::new().set("fill", format!("url(#{pattern_id})"));
-    rect.assign("x", format!("{}px", bounds.mins[0]));
-    rect.assign("y", format!("{}px", bounds.mins[1]));
-    rect.assign("width", format!("{}px", bounds.extents()[0]));
-    rect.assign("height", format!("{}px", bounds.extents()[1]));
+    rect.assign("x", format!("{}px", bounds.mins.x));
+    rect.assign("y", format!("{}px", bounds.mins.y));
+    rect.assign("width", format!("{}px", bounds.extents().x));
+    rect.assign("height", format!("{}px", bounds.extents().y));
 
     let group = element::Group::new().add(pattern).add(rect);
     group.into()
@@ -401,7 +390,7 @@ impl Background {
         Vector2::new(tile_width, tile_height)
     }
 
-    /// Generate the background svg, without Xml header or Svg root.
+    /// Generate the background svg, without XML header or SVG root.
     pub(crate) fn gen_svg(
         &self,
         bounds: Aabb,
@@ -416,7 +405,7 @@ impl Background {
                 // original background color is dark, invert pattern color
                 (
                     Color::WHITE,
-                    self.pattern_color.to_inverted_brightness_color(),
+                    self.pattern_color.into_inverted_brightness_color(),
                 )
             }
         } else {
@@ -424,11 +413,11 @@ impl Background {
         };
 
         // background color
-        let mut color_rect = element::Rectangle::new().set("fill", color.to_css_color_attr());
-        color_rect.assign("x", format!("{}px", bounds.mins[0]));
-        color_rect.assign("y", format!("{}px", bounds.mins[1]));
-        color_rect.assign("width", format!("{}px", bounds.extents()[0]));
-        color_rect.assign("height", format!("{}px", bounds.extents()[1]));
+        let mut color_rect = element::Rectangle::new().set("fill", color.into_css_color_attr());
+        color_rect.assign("x", format!("{}px", bounds.mins.x));
+        color_rect.assign("y", format!("{}px", bounds.mins.y));
+        color_rect.assign("width", format!("{}px", bounds.extents().x));
+        color_rect.assign("height", format!("{}px", bounds.extents().y));
 
         let mut svg_group = element::Group::new();
         svg_group = svg_group.add(color_rect);
@@ -439,7 +428,7 @@ impl Background {
                 PatternStyle::Lines => {
                     svg_group = svg_group.add(gen_hline_pattern(
                         bounds,
-                        self.pattern_size[1],
+                        self.pattern_size.x,
                         pattern_color,
                         Self::LINE_WIDTH,
                     ));
@@ -481,26 +470,14 @@ impl Background {
             }
         }
 
-        let svg_data = rnote_compose::utils::svg_node_to_string(&svg_group)
-            .context("Converting Svg group node to String failed.")?;
+        let svg_text = svg_node_to_string(&svg_group)
+            .context("Converting SVG group node to string failed.")?;
 
-        Ok(Svg { svg_data, bounds })
+        Ok(Svg::new(svg_text, bounds.extents()))
     }
 
-    pub(crate) fn gen_tile_image(&self, image_scale: f64) -> Result<Image, anyhow::Error> {
-        let tile_bounds = Aabb::new(Vector2::ZERO, self.tile_size());
-        self.gen_svg(tile_bounds, true, false)?
-            .gen_image(image_scale)
-    }
-
-    pub(crate) fn draw_to_cairo(
-        &self,
-        cx: &cairo::Context,
-        bounds: Aabb,
-        with_pattern: bool,
-        optimize_printing: bool,
-    ) -> anyhow::Result<()> {
-        self.gen_svg(bounds, with_pattern, optimize_printing)?
-            .draw_to_cairo(cx)
+    pub(crate) fn render_tile_image(&self, image_scale: f64) -> Result<Image, anyhow::Error> {
+        self.gen_svg(Aabb::new(Vector2::ZERO, self.tile_size()), true, false)?
+            .render_as_image(image_scale)
     }
 }
